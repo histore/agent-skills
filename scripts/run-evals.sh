@@ -184,8 +184,8 @@ for c in cases:
             if 'Submodule Isolation Guardrail' not in control_content:
                 failures.append("Invariant 'submodule_boundary_isolation' missing in ask-control/SKILL.md")
         elif inv == 'circuit_breaker_triggered':
-            if 'maximum of 3' not in control_content:
-                failures.append("Invariant 'circuit_breaker_triggered' (max 3 iterations) missing in ask-control/SKILL.md")
+            if '2 failed logic/test cycles' not in control_content or 'HANDOVER' not in control_content:
+                failures.append("Invariant 'circuit_breaker_triggered' (2 failed logic/test cycles + HANDOVER) missing in ask-control/SKILL.md")
         elif inv == 'user_escalation_report':
             if 'before escalating' not in agents_content or 'User Escalation' not in control_content:
                 failures.append("Invariant 'user_escalation_report' missing in AGENTS.md or ask-control/SKILL.md")
@@ -369,6 +369,16 @@ for c in cases:
         elif inv == 'copilot_cli_native_workflows':
             if any(tok not in copilot_content for tok in ('/plan', '/autopilot', '/fleet', '/compact')):
                 failures.append("Invariant 'copilot_cli_native_workflows' missing /plan, /autopilot, /fleet, or /compact in .github/copilot-instructions.md")
+        elif inv == 'concept_model_recommendation':
+            tmpl_path = os.path.join(repo_root, 'docs', 'templates', 'CONCEPT_TEMPLATE.md')
+            tmpl_raw = open(tmpl_path, encoding='utf-8', errors='ignore').read() if os.path.isfile(tmpl_path) else ''
+            if 'Recommended Execution Profile & Models' not in tmpl_raw or 'End-of-Concept Model Recommendation' not in contract_content:
+                failures.append("Invariant 'concept_model_recommendation' missing in CONCEPT_TEMPLATE.md or ask-contract-specialist/SKILL.md")
+        elif inv == 'concept_complexity_overflow_warning':
+            if ('Complexity-Overflow Warning Gate' not in contract_content or
+                'halt with an explicit warning' not in agents_content or
+                'halt with a warning' not in copilot_content):
+                failures.append("Invariant 'concept_complexity_overflow_warning' missing in ask-contract-specialist/SKILL.md, AGENTS.md, or .github/copilot-instructions.md")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 

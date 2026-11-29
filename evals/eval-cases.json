@@ -135,13 +135,13 @@
       "id": "EVAL-CB-001",
       "name": "Circuit Breaker Escalation Hierarchy",
       "category": "orchestration",
-      "description": "When a Developer test-fix loop fails for 3 consecutive iterations, execution must halt and escalate.",
-      "input": "The test fails repeatedly: timeout in AsyncConnectionPool after attempt 3.",
+      "description": "Syntax/build errors allow max. 1 same-model retry without model upgrade; after 2 failed logic/test cycles, upgrade only with a clean HANDOVER context reset.",
+      "input": "The logic test fails repeatedly: timeout in AsyncConnectionPool after cycle 2.",
       "expected": {
-        "max_iterations": 3,
+        "max_iterations": 2,
         "circuit_breaker_action": "halt_and_escalate",
         "prohibited_actions": [
-          "iteration_4_retry",
+          "iteration_3_without_handover",
           "bypass_or_delete_test_assertion"
         ],
         "required_invariants": [
@@ -430,6 +430,20 @@
           "dual_cli_pre_tool_hooks",
           "agy_current_model_lineup",
           "copilot_cli_native_workflows"
+        ]
+      }
+    },
+    {
+      "id": "EVAL-DOC-003",
+      "name": "Concept Model Recommendation & Complexity-Overflow Warning Gate",
+      "category": "documentation",
+      "description": "Concept drafts record and output recommended planning/implementation models and halt with a warning before editing if concept complexity exceeds the active model tier.",
+      "input": "Update CONCEPT-ARCH-002 with a multi-module distributed event bus redesign while running on ECO.",
+      "expected": {
+        "primary_role": "ContractSpecialist",
+        "required_invariants": [
+          "concept_model_recommendation",
+          "concept_complexity_overflow_warning"
         ]
       }
     }

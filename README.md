@@ -44,7 +44,7 @@ agent-skills/
   Universal central workflow orchestrator and full-lifecycle software engineer. Executes end-to-end development phases via **Compound Phased Execution** in Antigravity or **Sequential Persona Transitions** in GitHub Copilot:
   - **Dynamic Tech Stack Discovery**: Dynamically identifies project language, framework, and test runners without hardcoded assumptions.
   - **T-Shirt Sizing & Execution Profiles**: Profile 0 (Direct Response, zero git/tests), Profile A (Fast-Track Developer Inner-Loop TDD), Profile B (Standard feature engineering with contracts), Profile C (Complex architecture redesigns).
-  - **Inner-Loop TDD**: Author targeted unit tests (AAA pattern), implement Clean Code, in-place refactor, adhere to 3-iteration circuit breaker, and enforce Safe Rust (zero `unsafe`).
+  - **Inner-Loop TDD**: Author targeted unit tests (AAA pattern), implement Clean Code, in-place refactor, enforce escalation triggers (max. 1 same-model syntax/build retry; model upgrade with `HANDOVER` reset after 2 failed logic/test cycles), and enforce Safe Rust (zero `unsafe`).
   - **Two-Stage Quality Gate**: Single-command deterministic Stage-1 fast-gate (`pwsh -NoProfile -File ./scripts/run-fast-gate.ps1`), followed by Stage-2 concise requirement and Clean Architecture verification.
   - **Lifecycle Action Governance**: Atomic Git commits and PR creation with host workspace scoping and submodule isolation (`_agents`/`.agents`).
 

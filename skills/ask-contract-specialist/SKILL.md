@@ -15,7 +15,7 @@ If `$ARGUMENTS` is empty or omitted, inspect recent git diffs, feature specifica
 ## Objective
 Act as the authoritative domain specialist for all system contracts and structural specifications: author and govern living modular feature specifications and concept drafts, enforce requirements consistency, design robust API contracts (OpenAPI/Swagger, gRPC/Protobuf), govern database migrations and ORM models, synchronize architecture documentation incrementally from Git deltas, enforce internationalization (i18n), and uphold Clean Architecture boundaries across all contracts.
 
-Model capability tiers, reference models, and calibrated thinking budgets are dynamically resolved from the Single Source of Truth: [`rules/model-tiers.json`](../../rules/model-tiers.json) (Tier 2: Analytical).
+Model capability tiers and verifier-aware routing are resolved from the Single Source of Truth: [`rules/model-tiers.json`](../../rules/model-tiers.json) (unverified spec alignment and doc analysis route to `gemini-4-hydrogen-high` with `gemini-4-carbon-medium` locked as manual escalation only; linter-verified schema/contract work uses `gpt-6.2-sol-medium` <= 272k or `gemini-4-neon-medium`).
 
 ---
 
@@ -26,7 +26,9 @@ Model capability tiers, reference models, and calibrated thinking budgets are dy
 - **Zero-Test Concept Guardrail**: Authoring concepts and feature specifications touches non-executable documentation only (`docs/concepts/`, `docs/features/`). Zero compiler, test-runner, or fast-gate invocations are permitted during contract and specification work.
 - **Concept Workflows & Mandatory Schema Enforceability**:
   - Drafts are authored in `docs/concepts/drafts/` (`inspect-feature-specs.ps1 -NewConcept`) and iterated interactively with the user.
-  - **Mandatory Schema**: Must strictly adhere to [`docs/templates/CONCEPT_TEMPLATE.md`](../../docs/templates/CONCEPT_TEMPLATE.md) including YAML frontmatter, Problem Statement, Solution Approaches & Trade-Offs, High-Level Architecture, Phased Implementation Plan, Open Questions, and Given-When-Then Distillation Preview. Free-form drafts are strictly prohibited.
+  - **Mandatory Schema**: Must strictly adhere to [`docs/templates/CONCEPT_TEMPLATE.md`](../../docs/templates/CONCEPT_TEMPLATE.md) including YAML frontmatter, Problem Statement, Solution Approaches & Trade-Offs, High-Level Architecture, Phased Implementation Plan, Open Questions, and Given-When-Then Distillation Preview with Recommended Execution Profile & Models. Free-form drafts are strictly prohibited.
+  - **End-of-Concept Model Recommendation**: At the end of every concept creation or update, explicitly state the recommended models from [`rules/model-tiers.json`](../../rules/model-tiers.json) for **Feature Planning / Distillation** (unverified: `Gemini 4 Hydrogen (High)`) and **Implementation** (local-verifier-backed: `Profile A: GPT-6.1 Terra (Low) / GPT-6.2 Sol (Low)`, `Profile B: GPT-6.2 Sol (Medium) <=272k / Gemini 4 Neon (Medium)`, `Profile C: GPT-6.2 Sol (High/xhigh) <=272k / Gemini 4 Neon (High) >272k`).
+  - **Complexity-Overflow Warning Gate (Pre-Edit Halt)**: Before editing an existing concept whose requested scope exceeds the active model's capability tier (e.g., `Profile C`, multi-module redesign, or `> 272k` context on an `ECO`/undersized model), **halt with an explicit warning** rather than writing flawed architecture, and offer: `[1] Switch to recommended model`, `[2] Split concept into smaller Profile B phases`, or `[3] Proceed anyway (explicit user override)`.
   - Standard directory structure is plural `docs/concepts/` (`docs/concepts/drafts/`, `docs/concepts/archive/`), with tooling compatibility for legacy singular `docs/concept/`.
   - Supports two identical tracks across all clients (Antigravity and Copilot):
     1. **Track A: `concept > req > impl` (Standard & Complex Features)**:

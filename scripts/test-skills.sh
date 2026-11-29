@@ -1527,12 +1527,31 @@ fi
 
 SSOT_MAX_COST=$(jq -r '.cost_efficiency_policy.cost_guardrail.routine_task_thresholds.max_cost_class // ""' "$MODEL_TIERS_FILE")
 PROBE_54_JSON=$(bash "$REPO_ROOT/scripts/detect-models.sh" --cache-path "$TEMP_RATCHET_DIR/model-cache.json" --force)
-if echo "$PROBE_54_JSON" | grep -Fq "\"max_routine_cost_class\": \"${SSOT_MAX_COST}\"" && ! grep -Fq '"versatile"' "$REPO_ROOT/scripts/detect-models.sh" && ! grep -Fq '"versatile"' "$REPO_ROOT/scripts/detect-models.ps1" && grep -Fq 'gpt-6\.[12]-sol' "$REPO_ROOT/scripts/detect-models.sh"; then
+if echo "$PROBE_54_JSON" | grep -Fq "\"max_routine_cost_class\": \"${SSOT_MAX_COST}\"" && ! grep -Fq '"versatile"' "$REPO_ROOT/scripts/detect-models.sh" && ! grep -Fq '"versatile"' "$REPO_ROOT/scripts/detect-models.ps1" && grep -Fq 'gpt-6\.2-sol' "$REPO_ROOT/scripts/detect-models.sh"; then
     assert_condition 0 "detect-models.sh/.ps1 syncs max_routine_cost_class ('${SSOT_MAX_COST}') and gpt-6.2-sol with model-tiers.json" "detect-models out of sync with model-tiers.json"
 else
     assert_condition 1 "detect-models.sh/.ps1 syncs max_routine_cost_class ('${SSOT_MAX_COST}') and gpt-6.2-sol with model-tiers.json" "detect-models out of sync with model-tiers.json"
 fi
 rm -rf "$TEMP_RATCHET_DIR"
+
+# 55. Validating Multi-Model Routing v2 (272k Gate, Verifier Split, Pareto Exclusions & HANDOVER)
+echo -e "\n\033[33m55. Validating Multi-Model Routing v2 (272k Gate, Verifier Split, Pareto Exclusions & HANDOVER)...\033[0m"
+SOL_LIMIT_55=$(jq -r '.cost_efficiency_policy.task_appraisal_and_model_classes.context_window_routing.gpt_6_2_sol_hard_input_limit_tokens // 0' "$MODEL_TIERS_FILE")
+UNVERIFIED_DEF_55=$(jq -r '.cost_efficiency_policy.task_appraisal_and_model_classes.verifier_routing.without_local_verifier.default_model // ""' "$MODEL_TIERS_FILE")
+BUILD_RETRY_55=$(jq -r '.cost_efficiency_policy.task_appraisal_and_model_classes.escalation_and_handover_policy.syntax_and_build_errors.max_retries_same_model // 0' "$MODEL_TIERS_FILE")
+LOGIC_CYCLES_55=$(jq -r '.cost_efficiency_policy.task_appraisal_and_model_classes.escalation_and_handover_policy.logic_and_test_failures.failed_cycles_before_upgrade // 0' "$MODEL_TIERS_FILE")
+ACTIVE_TIERS_55=$(jq -r '[.cost_efficiency_policy.task_appraisal_and_model_classes.classes[].models.antigravity, .cost_efficiency_policy.task_appraisal_and_model_classes.classes[].models.copilot, .platform_preferences.antigravity.tier_1[], .platform_preferences.antigravity.tier_2[], .platform_preferences.antigravity.tier_3[], .platform_preferences.antigravity.tier_4[], .platform_preferences.copilot.tier_1[], .platform_preferences.copilot.tier_2[], .platform_preferences.copilot.tier_3[], .platform_preferences.copilot.tier_4[]] | join(" | ")' "$MODEL_TIERS_FILE")
+if [ "$SOL_LIMIT_55" = "272000" ] && [ "$UNVERIFIED_DEF_55" = "gemini-4-hydrogen-high" ] && [ "$BUILD_RETRY_55" = "1" ] && [ "$LOGIC_CYCLES_55" = "2" ] && echo "$ACTIVE_TIERS_55" | grep -Fq 'gpt-6.1-terra-low' && echo "$ACTIVE_TIERS_55" | grep -Fq 'gemini-4-neon-medium' && ! echo "$ACTIVE_TIERS_55" | grep -Eq 'argon|hydrogen-xhigh|terra-max|carbon-low|carbon-high|neon-xhigh|carbon-medium' && grep -Fq 'HANDOVER' "$REPO_ROOT/AGENTS.md" && grep -Fq '272k' "$REPO_ROOT/AGENTS.md"; then
+    assert_condition 0 "Multi-Model Routing v2 (272k gate, verifier split, Terra/Sol/Neon sweet spots, Pareto exclusions, HANDOVER reset) verified" "Multi-Model Routing v2 check failed"
+else
+    assert_condition 1 "Multi-Model Routing v2 (272k gate, verifier split, Terra/Sol/Neon sweet spots, Pareto exclusions, HANDOVER reset) verified" "Multi-Model Routing v2 check failed: limit=$SOL_LIMIT_55 unverified=$UNVERIFIED_DEF_55 active=$ACTIVE_TIERS_55"
+fi
+
+if grep -Fq 'Recommended Execution Profile & Models' "$REPO_ROOT/docs/templates/CONCEPT_TEMPLATE.md" && grep -Fq 'Complexity-Overflow Warning Gate' "$REPO_ROOT/.github/instructions/concepts.instructions.md" && grep -Fq 'End-of-Concept Model Recommendation' "$REPO_ROOT/skills/ask-contract-specialist/SKILL.md" && grep -Fq 'Complexity-Overflow Warning Gate' "$REPO_ROOT/skills/ask-contract-specialist/SKILL.md"; then
+    assert_condition 0 "Concept workflow enforces end-of-concept model recommendations and pre-edit Complexity-Overflow Warning Gate" "Missing concept model recommendation or Complexity-Overflow Warning Gate"
+else
+    assert_condition 1 "Concept workflow enforces end-of-concept model recommendations and pre-edit Complexity-Overflow Warning Gate" "Missing concept model recommendation or Complexity-Overflow Warning Gate"
+fi
 
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"

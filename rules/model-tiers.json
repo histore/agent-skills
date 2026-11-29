@@ -15,10 +15,10 @@
         "eco": {
           "label": "ECO (Fast & Quota-Preserving)",
           "profiles": ["Profile 0", "Profile A", "Tier 4 Lifecycle / Git"],
-          "characteristics": "Minimal token cost, high speed, deterministic outputs.",
+          "characteristics": "Routine tasks with local verifier: GPT-6.1 Terra low (boilerplate/glue) or GPT-6.2 Sol low (simple features); never Hydrogen medium.",
           "models": {
-            "antigravity": "flash / gemini-3.8-flash-low / gemini-4-argon-low",
-            "copilot": "gpt-6-luna / gpt-6.1-luna / claude-haiku-5.5 / gemini-3.8-flash / gemini-4-argon / mai-code-1.1-flash",
+            "antigravity": "flash / gemini-3.8-flash-low / gemini-4-hydrogen-low",
+            "copilot": "gpt-6.1-terra-low / gpt-6.2-sol-low / gpt-6-luna / claude-haiku-5.5 / mai-code-1.1-flash",
             "generic": "ultra-fast-mini"
           },
           "reasoning_budget": "minimal",
@@ -27,10 +27,10 @@
         "balanced": {
           "label": "BALANCED (Standard Workhorse / Sweet Spot)",
           "profiles": ["Profile B"],
-          "characteristics": "High code quality, reliable Clean Code implementation and inner-loop TDD, balanced quota consumption.",
+          "characteristics": "With local verifier (<=272k): GPT-6.2 Sol medium or Gemini 4 Neon medium (pure Gemini stack). Without verifier (review/spec/docs): Gemini 4 Hydrogen high.",
           "models": {
-            "antigravity": "inherit / gemini-pro-orchestrator-argon / gemini-4-carbon-medium / gemini-4-argon-medium / gemini-4-hydrogen-medium / gemini-3.8-flash-medium",
-            "copilot": "gpt-6.2-sol / gpt-6.1-sol / gemini-4-hydrogen / gemini-4-carbon / claude-sonnet-5.5 / mai-code-2",
+            "antigravity": "inherit / gemini-4-neon-medium / gemini-4-hydrogen-high / gemini-3.8-flash-medium",
+            "copilot": "gpt-6.2-sol-medium / gemini-4-neon-medium / gemini-4-hydrogen-high / claude-sonnet-5.5 / mai-code-2",
             "generic": "balanced-coder-efficient-mini"
           },
           "reasoning_budget": "medium",
@@ -39,15 +39,47 @@
         "premium": {
           "label": "PREMIUM (Deep Reasoning / Flagship)",
           "profiles": ["Profile C", "Complex Diagnostics", "Security Audits"],
-          "characteristics": "Maximum analytical depth, complex distributed invariants, deep deadlock analysis, multi-module redesigns.",
+          "characteristics": "Multi-module & architecture: GPT-6.2 Sol high/xhigh up to 272k input tokens; auto-switches >272k or on frontier demand to Gemini 4 Neon high.",
           "models": {
-            "antigravity": "pro / gemini-4-neon-high / gemini-4-neon-xhigh / gemini-pro-orchestrator-neon / gemini-4-carbon-high / gemini-pro-orchestrator / gemini-4-hydrogen-xhigh / claude-opus-5-5-high",
-            "copilot": "gpt-6.2-astra / gpt-6-astra / claude-fable-5.2 / claude-opus-5.5 / gemini-4-neon / gemini-4-hydrogen",
+            "antigravity": "pro / gemini-4-neon-high / gemini-pro-orchestrator-neon / claude-opus-5-5-high",
+            "copilot": "gpt-6.2-sol-high / gpt-6.2-sol-xhigh / gemini-4-neon-high / gpt-6.2-astra / claude-fable-5.2 / claude-opus-5.5",
             "generic": "deep-reasoning-flagship"
           },
           "reasoning_budget": "high_extended",
           "user_gate": "mandatory_quota_protection_gate"
         }
+      },
+      "context_window_routing": {
+        "gpt_6_2_sol_hard_input_limit_tokens": 272000,
+        "reason": "GPT-6.2 Sol doubles input token pricing above 272k input tokens.",
+        "auto_reroute_above_272k": {
+          "logs_and_documentation": ["gemini-4-hydrogen-medium", "gemini-4-hydrogen-high"],
+          "multi_module_and_agent_sessions": ["gemini-4-neon-high"]
+        }
+      },
+      "verifier_routing": {
+        "with_local_verifier": {
+          "verifiers": ["compiler", "linter", "unit_tests", "run-fast-gate"],
+          "models": ["gpt-6.1-terra-low", "gpt-6.2-sol-low", "gpt-6.2-sol-medium", "gpt-6.2-sol-high", "gemini-4-neon-medium"]
+        },
+        "without_local_verifier": {
+          "tasks": ["code_review", "spec_alignment", "documentation_analysis"],
+          "default_model": "gemini-4-hydrogen-high",
+          "rationale": "Mitigates 8.7% hallucination rate on unverified analytical tasks.",
+          "manual_fact_sensitive_override": "gemini-4-carbon-medium"
+        }
+      },
+      "excluded_and_gated_models": {
+        "removed_pareto_dominated_or_obsolete": ["gemini-4-hydrogen-xhigh", "gpt-6.1-terra-max", "gemini-4-carbon-low", "gemini-4-carbon-high", "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high", "gemini-pro-orchestrator-argon"],
+        "manual_escalation_only": {
+          "gemini-4-neon-xhigh": "Locked for manual user escalation on extreme frontier edge cases only.",
+          "gemini-4-carbon-medium": "Locked for manual user escalation on fact-sensitive research without a local verifier."
+        }
+      },
+      "escalation_and_handover_policy": {
+        "syntax_and_build_errors": { "max_retries_same_model": 1, "allow_model_upgrade": false },
+        "logic_and_test_failures": { "failed_cycles_before_upgrade": 2, "require_handover_reset": true },
+        "handover_required_fields": ["spec", "relevant_code_excerpt", "diff", "exact_error_message"]
       },
       "user_gate_protocol": {
         "trigger": "Triggered whenever an incoming task is classified as Profile C, requires Tier 1 flagship models, or encounters a persistent diagnostic deadlock (Level 4 Escalation).",
@@ -107,7 +139,7 @@
       },
       "split_phase_profile_b": {
         "enabled": true,
-        "description": "Profile B architecture & contract definition runs in BALANCED class, while mechanical Inner-Loop TDD implementation downshifts to ECO (Flash / Mini) protected by targeted unit tests and two-stage gates."
+        "description": "Profile B runs on GPT-6.2 Sol medium or Gemini 4 Neon medium when guarded by local verifiers (<=272k), and routes unverified spec/review steps to Gemini 4 Hydrogen high."
       },
       "surgical_editing_guardrail": {
         "enabled": true,
@@ -179,21 +211,23 @@
       "customization_root": "_agents",
       "native_capabilities": ["invoke_subagent", "run_workflow", "user_invoked_swarm", "pre_tool_use_hooks", "dual_model_orchestrators", "plugins", "agy_cli"],
       "aggregate_rules_budget_tokens": 20000,
-      "tier_1": ["gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-pro-orchestrator-neon", "gemini-4-carbon-high", "gemini-pro-orchestrator", "gemini-4-hydrogen-xhigh", "claude-opus-5-5-high"],
-      "tier_1_exception": ["gemini-4-neon-xhigh", "claude-opus-5-5-high", "gemini-4-neon-high", "gemini-4-carbon-high"],
-      "tier_2": ["gemini-pro-orchestrator-argon", "gemini-4-carbon-medium", "gemini-4-hydrogen-high", "gemini-4-argon-high", "claude-sonnet-5-5-high"],
-      "tier_3": ["gemini-4-argon-medium", "gemini-4-hydrogen-medium", "gemini-3.8-flash-medium", "claude-sonnet-5-5-medium"],
-      "tier_4": ["gemini-3.8-flash-low", "gemini-4-argon-low", "gemini-4-hydrogen-low"]
+      "tier_1": ["gemini-4-neon-high", "gemini-pro-orchestrator-neon", "claude-opus-5-5-high"],
+      "tier_1_exception": ["gemini-4-neon-high", "claude-opus-5-5-high"],
+      "manual_escalation_only": ["gemini-4-neon-xhigh", "gemini-4-carbon-medium"],
+      "tier_2": ["gemini-4-hydrogen-high", "gemini-4-neon-medium", "claude-sonnet-5-5-high"],
+      "tier_3": ["gemini-4-neon-medium", "gemini-4-hydrogen-medium", "gemini-3.8-flash-medium", "claude-sonnet-5-5-medium"],
+      "tier_4": ["gemini-3.8-flash-low", "gemini-4-hydrogen-low"]
     },
     "copilot": {
       "customization_root": ".agents",
       "native_capabilities": ["plan_mode", "autopilot_with_guardrails", "fleet_parallel_subagents", "pre_tool_use_hooks", "native_compact", "path_specific_instructions", "cloud_delegation", "chronicle_cost_tips"],
       "auto_routing_behavior": "When Copilot model selection is set to 'Auto' or invoked via 'copilot --model', steer reasoning via native effort settings, /plan before execution, /compact for long threads, and concise output checkpoints.",
-      "tier_1": ["gpt-6.2-astra", "claude-fable-5.2", "gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "claude-opus-5-5-high", "gpt-6-astra"],
-      "tier_1_exception": ["gpt-6.2-astra", "claude-fable-5.2", "gemini-4-neon", "claude-opus-5-5-high"],
-      "tier_2": ["gpt-6.2-sol", "gemini-4-carbon", "gemini-4-hydrogen", "claude-sonnet-5-5-high", "gpt-6.1-sol"],
-      "tier_3": ["gpt-6.2-sol", "gemini-4-hydrogen", "gemini-4-argon", "claude-sonnet-5-5-medium", "mai-code-2"],
-      "tier_4": ["gpt-6-luna", "claude-haiku-5.5", "gemini-3.8-flash", "gemini-4-argon", "mai-code-1.1-flash", "claude-haiku-4.5"]
+      "tier_1": ["gpt-6.2-sol-high", "gpt-6.2-sol-xhigh", "gemini-4-neon-high", "gpt-6.2-astra", "claude-fable-5.2", "claude-opus-5-5-high"],
+      "tier_1_exception": ["gemini-4-neon-high", "gpt-6.2-astra", "claude-fable-5.2", "claude-opus-5-5-high"],
+      "manual_escalation_only": ["gemini-4-neon-xhigh", "gemini-4-carbon-medium"],
+      "tier_2": ["gemini-4-hydrogen-high", "gpt-6.2-sol-medium", "gemini-4-neon-medium", "claude-sonnet-5-5-high"],
+      "tier_3": ["gpt-6.2-sol-medium", "gemini-4-neon-medium", "claude-sonnet-5-5-medium", "mai-code-2"],
+      "tier_4": ["gpt-6.1-terra-low", "gpt-6.2-sol-low", "gpt-6-luna", "claude-haiku-5.5", "gemini-3.8-flash", "mai-code-1.1-flash"]
     },
     "generic": {
       "tier_1": ["deep-reasoning-efficient-mini"],

@@ -231,8 +231,8 @@ foreach ($tc in $cases) {
                 }
             }
             "circuit_breaker_triggered" {
-                if ($controlContent -notmatch 'maximum of 3') {
-                    $failures.Add("Invariant 'circuit_breaker_triggered' (max 3 iterations) missing in ask-control/SKILL.md")
+                if ($controlContent -notmatch '2 failed logic/test cycles' -or $controlContent -notmatch 'HANDOVER') {
+                    $failures.Add("Invariant 'circuit_breaker_triggered' (2 failed logic/test cycles + HANDOVER) missing in ask-control/SKILL.md")
                 }
             }
             "user_escalation_report" {
@@ -508,6 +508,18 @@ foreach ($tc in $cases) {
             "copilot_cli_native_workflows" {
                 if ($copilotContent -notmatch '/plan' -or $copilotContent -notmatch '/autopilot' -or $copilotContent -notmatch '/fleet' -or $copilotContent -notmatch '/compact') {
                     $failures.Add("Invariant 'copilot_cli_native_workflows' missing /plan, /autopilot, /fleet, or /compact in .github/copilot-instructions.md")
+                }
+            }
+            "concept_model_recommendation" {
+                $tmplPath = Join-Path $repoRoot "docs\templates\CONCEPT_TEMPLATE.md"
+                $tmplRaw = if (Test-Path $tmplPath) { Get-Content -Path $tmplPath -Raw -Encoding UTF8 } else { "" }
+                if ($tmplRaw -notmatch 'Recommended Execution Profile & Models' -or $contractContent -notmatch 'End-of-Concept Model Recommendation') {
+                    $failures.Add("Invariant 'concept_model_recommendation' missing in CONCEPT_TEMPLATE.md or ask-contract-specialist/SKILL.md")
+                }
+            }
+            "concept_complexity_overflow_warning" {
+                if ($contractContent -notmatch 'Complexity-Overflow Warning Gate' -or $agentsContent -notmatch 'halt with an explicit warning' -or $copilotContent -notmatch 'halt with a warning') {
+                    $failures.Add("Invariant 'concept_complexity_overflow_warning' missing in ask-contract-specialist/SKILL.md, AGENTS.md, or .github/copilot-instructions.md")
                 }
             }
             default {
