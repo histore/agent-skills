@@ -308,6 +308,11 @@ else
         FILTER_SYNTAX="pwsh -NoProfile -Command 'Invoke-Pester -Output Minimal -FullNameFilter *{filter}*'"
       fi
     fi
+    if command -v pwsh &>/dev/null; then
+      if pwsh -NoProfile -Command "if (Get-Module -ListAvailable -Name PSScriptAnalyzer) { exit 0 } else { exit 1 }" 2>/dev/null; then
+        LINT_CMD="pwsh -NoProfile -Command 'Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error'"
+      fi
+    fi
     MANIFEST="*.ps1"
   elif [[ -n "$SH_SAMPLE" ]]; then
     STACK="shell"

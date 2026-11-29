@@ -264,7 +264,14 @@ if ($Global) {
             if ((Test-Path $agyHookFile) -and (-not $Force)) {
                 Write-Host "  [SKIP] AGY global hooks.json already exists: $agyHookFile (use -Force to overwrite)" -ForegroundColor Yellow
             } else {
-                $agyGuardPath = (Join-Path $agyUserDir "scripts\hook-pre-tool-guard.ps1").Replace('\', '/')
+                $isWindowsHost = ($env:OS -eq 'Windows_NT') -or ([System.Environment]::OSVersion.Platform -eq 'Win32NT')
+                $agyHookCmd = if ($isWindowsHost) {
+                    $agyGuardPath = (Join-Path $agyUserDir "scripts\hook-pre-tool-guard.ps1").Replace('\', '/')
+                    "powershell -NoProfile -ExecutionPolicy Bypass -File `"$agyGuardPath`" -Format agy"
+                } else {
+                    $agyGuardShPath = (Join-Path $agyUserDir "scripts/hook-pre-tool-guard.sh").Replace('\', '/')
+                    "bash `"$agyGuardShPath`" --format agy"
+                }
                 $agyHookObj = [ordered]@{
                     "agent-skills-guard" = [ordered]@{
                         "PreToolUse" = @(
@@ -273,7 +280,7 @@ if ($Global) {
                                 "hooks"   = @(
                                     [ordered]@{
                                         "type"    = "command"
-                                        "command" = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$agyGuardPath`" -Format agy"
+                                        "command" = $agyHookCmd
                                         "timeout" = 10
                                     }
                                 )
@@ -461,19 +468,38 @@ $inlinedBody
     }
 
     if ($setupAgy -and $WithHooks) {
+        $isWindowsHost = ($env:OS -eq 'Windows_NT') -or ([System.Environment]::OSVersion.Platform -eq 'Win32NT')
         $srcAgyHook = Join-Path $repoRoot "hooks\agy-guard.json"
-        if (Test-Path -LiteralPath $srcAgyHook) {
-            $destAgyHookDir = Join-Path $targetFullPath ".agent"
-            if (-not (Test-Path $destAgyHookDir)) {
-                New-Item -ItemType Directory -Path $destAgyHookDir -Force | Out-Null
+        $destAgyHookDir = Join-Path $targetFullPath ".agent"
+        if (-not (Test-Path $destAgyHookDir)) {
+            New-Item -ItemType Directory -Path $destAgyHookDir -Force | Out-Null
+        }
+        $destAgyHook = Join-Path $destAgyHookDir "hooks.json"
+        if ((Test-Path $destAgyHook) -and (-not $Force)) {
+            Write-Host "  [SKIP] .agent/hooks.json already exists (use -Force to overwrite)" -ForegroundColor Yellow
+        } elseif ($isWindowsHost -and (Test-Path -LiteralPath $srcAgyHook)) {
+            Copy-Item -LiteralPath $srcAgyHook -Destination $destAgyHook -Force
+            Write-Host "  [OK] Provisioned AGY PreToolUse guardrail hook: $destAgyHook" -ForegroundColor Green
+        } else {
+            $agyProjHookObj = [ordered]@{
+                "agent-skills-guard" = [ordered]@{
+                    "PreToolUse" = @(
+                        [ordered]@{
+                            "matcher" = "run_command|edit_file|write_file"
+                            "hooks"   = @(
+                                [ordered]@{
+                                    "type"    = "command"
+                                    "command" = "bash ../_agents/scripts/hook-pre-tool-guard.sh --format agy"
+                                    "timeout" = 10
+                                }
+                            )
+                        }
+                    )
+                }
             }
-            $destAgyHook = Join-Path $destAgyHookDir "hooks.json"
-            if ((Test-Path $destAgyHook) -and (-not $Force)) {
-                Write-Host "  [SKIP] .agent/hooks.json already exists (use -Force to overwrite)" -ForegroundColor Yellow
-            } else {
-                Copy-Item -LiteralPath $srcAgyHook -Destination $destAgyHook -Force
-                Write-Host "  [OK] Provisioned AGY PreToolUse guardrail hook: $destAgyHook" -ForegroundColor Green
-            }
+            $nl = [System.Environment]::NewLine
+            [System.IO.File]::WriteAllText($destAgyHook, (($agyProjHookObj | ConvertTo-Json -Depth 6) -replace "`r?`n", $nl) + $nl, (New-Object System.Text.UTF8Encoding($false)))
+            Write-Host "  [OK] Provisioned AGY PreToolUse guardrail hook: $destAgyHook" -ForegroundColor Green
         }
     }
 

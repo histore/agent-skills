@@ -340,7 +340,7 @@ for file in "${FILES[@]}"; do
   IS_TEXT=false
   if [[ -s "$file" ]]; then
     file_name="$(basename "$file")"
-    if [[ "$file_name" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|json|md|yml|yaml|toml|ps1|psm1|psd1|sh|bash|bat|cmd|axaml|props|targets|xml|txt|csproj|fsproj|vcxproj|config|sln|editorconfig|gitattributes|gitignore|manifest)$ ]] || \
+    if [[ "$file_name" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|json|md|yml|yaml|toml|ps1|psm1|psd1|sh|bash|bat|cmd|axaml|props|targets|xml|txt|csproj|fsproj|vcxproj|config|sln|editorconfig|gitattributes|gitignore|manifest)$ ]] || \
        [[ "$file_name" =~ ^(LICENSE|NOTICE|AUTHORS|CODEOWNERS)$ ]]; then
       IS_TEXT=true
     elif command -v file >/dev/null 2>&1; then

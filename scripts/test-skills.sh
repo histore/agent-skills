@@ -1486,6 +1486,54 @@ else
 fi
 rm -rf "$TEMP_SCRIPT_DIR"
 
+# 54. Validating Audit Ratchet (prepare-commit parity, cross-OS hooks, Java/Batch outlines, detect-models SSOT)
+echo -e "\n\033[33m54. Validating Audit Ratchet (prepare-commit parity, cross-OS hooks, Java/Batch outlines, detect-models SSOT)...\033[0m"
+TEMP_RATCHET_DIR=$(mktemp -d)
+mkdir -p "$TEMP_RATCHET_DIR/prep-bat"
+git -C "$TEMP_RATCHET_DIR/prep-bat" init -q 2>/dev/null || true
+git -C "$TEMP_RATCHET_DIR/prep-bat" config user.email "test@example.com"
+git -C "$TEMP_RATCHET_DIR/prep-bat" config user.name "Test User"
+git -C "$TEMP_RATCHET_DIR/prep-bat" config core.autocrlf false
+if [ "$EXPECTED_OS_EOL" = "CRLF" ]; then
+    RATCHET_WRONG_NL=$'\n'
+else
+    RATCHET_WRONG_NL=$'\r\n'
+fi
+printf '@echo off%secho ok%s' "$RATCHET_WRONG_NL" "$RATCHET_WRONG_NL" > "$TEMP_RATCHET_DIR/prep-bat/run.bat"
+printf 'function Export-Mod { 1 }%s' "$RATCHET_WRONG_NL" > "$TEMP_RATCHET_DIR/prep-bat/mod.psm1"
+printf '<configuration></configuration>%s' "$RATCHET_WRONG_NL" > "$TEMP_RATCHET_DIR/prep-bat/app.config"
+PREP_BAT_JSON=$(bash "$REPO_ROOT/scripts/prepare-commit.sh" --repo-root "$TEMP_RATCHET_DIR/prep-bat" --direct --json 2>/dev/null || true)
+if echo "$PREP_BAT_JSON" | grep -q '"status":"ready"' && echo "$PREP_BAT_JSON" | grep -q '"normalized_count":3' && echo "$PREP_BAT_JSON" | grep -q '"host_files":\[' && echo "$PREP_BAT_JSON" | grep -q '"format_check":{'; then
+    assert_condition 0 "prepare-commit.sh normalizes .bat/.psm1/.config EOL and emits unified array+count JSON schema" "Unexpected prepare-commit.sh JSON: $PREP_BAT_JSON"
+else
+    assert_condition 1 "prepare-commit.sh normalizes .bat/.psm1/.config EOL and emits unified array+count JSON schema" "Unexpected prepare-commit.sh JSON: $PREP_BAT_JSON"
+fi
+
+if grep -Fq '$isWindowsHost' "$REPO_ROOT/scripts/setup-agent-skills.ps1" && grep -Fq 'MINGW|MSYS|CYGWIN' "$REPO_ROOT/scripts/setup-agent-skills.sh"; then
+    assert_condition 0 "setup-agent-skills.ps1 and .sh select OS-appropriate AGY hook runner across Windows and Unix" "Missing cross-OS AGY hook selection"
+else
+    assert_condition 1 "setup-agent-skills.ps1 and .sh select OS-appropriate AGY hook runner across Windows and Unix" "Missing cross-OS AGY hook selection"
+fi
+
+printf 'public class OrderService {\n    public String createOrder(int id) { return ""; }\n}\n' > "$TEMP_RATCHET_DIR/OrderService.java"
+printf '@echo off\r\n:: comment\r\n:build_step\r\necho building\r\ngoto :eof\r\n' > "$TEMP_RATCHET_DIR/deploy.cmd"
+JAVA_OUT_SH=$(bash "$REPO_ROOT/scripts/get-code-outline.sh" --path "$TEMP_RATCHET_DIR/OrderService.java" --json)
+CMD_OUT_SH=$(bash "$REPO_ROOT/scripts/get-code-outline.sh" --path "$TEMP_RATCHET_DIR/deploy.cmd" --json)
+if echo "$JAVA_OUT_SH" | grep -q 'OrderService' && echo "$JAVA_OUT_SH" | grep -q 'createOrder' && echo "$CMD_OUT_SH" | grep -q ':build_step' && grep -q 'PSScriptAnalyzer' "$REPO_ROOT/scripts/detect-tech-stack.sh"; then
+    assert_condition 0 "get-code-outline.sh extracts Java & Batch signatures and detect-tech-stack.sh checks PSScriptAnalyzer" "Missing Java/Batch outline or PSScriptAnalyzer parity"
+else
+    assert_condition 1 "get-code-outline.sh extracts Java & Batch signatures and detect-tech-stack.sh checks PSScriptAnalyzer" "Missing Java/Batch outline or PSScriptAnalyzer parity: java=$JAVA_OUT_SH cmd=$CMD_OUT_SH"
+fi
+
+SSOT_MAX_COST=$(jq -r '.cost_efficiency_policy.cost_guardrail.routine_task_thresholds.max_cost_class // ""' "$MODEL_TIERS_FILE")
+PROBE_54_JSON=$(bash "$REPO_ROOT/scripts/detect-models.sh" --cache-path "$TEMP_RATCHET_DIR/model-cache.json" --force)
+if echo "$PROBE_54_JSON" | grep -Fq "\"max_routine_cost_class\": \"${SSOT_MAX_COST}\"" && ! grep -Fq '"versatile"' "$REPO_ROOT/scripts/detect-models.sh" && ! grep -Fq '"versatile"' "$REPO_ROOT/scripts/detect-models.ps1" && grep -Fq 'gpt-6\.[12]-sol' "$REPO_ROOT/scripts/detect-models.sh"; then
+    assert_condition 0 "detect-models.sh/.ps1 syncs max_routine_cost_class ('${SSOT_MAX_COST}') and gpt-6.2-sol with model-tiers.json" "detect-models out of sync with model-tiers.json"
+else
+    assert_condition 1 "detect-models.sh/.ps1 syncs max_routine_cost_class ('${SSOT_MAX_COST}') and gpt-6.2-sol with model-tiers.json" "detect-models out of sync with model-tiers.json"
+fi
+rm -rf "$TEMP_RATCHET_DIR"
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

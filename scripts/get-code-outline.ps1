@@ -64,7 +64,7 @@ if (-not (Test-Path $targetPath)) {
 }
 
 # 2. Collect Candidate Files
-$supportedExts = @('.cs', '.rs', '.ts', '.tsx', '.js', '.py', '.go', '.kt', '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp', '.hxx', '.qml', '.ps1', '.psm1', '.sh', '.bash')
+$supportedExts = @('.cs', '.rs', '.ts', '.tsx', '.js', '.jsx', '.py', '.go', '.kt', '.java', '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp', '.hxx', '.qml', '.ps1', '.psm1', '.sh', '.bash', '.bat', '.cmd')
 $filesToScan = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
 
 if ((Get-Item $targetPath) -is [System.IO.FileInfo]) {
@@ -92,9 +92,11 @@ function Parse-Signatures {
         '.ts'   { 'typescript' }
         '.tsx'  { 'typescript' }
         '.js'   { 'javascript' }
+        '.jsx'  { 'javascript' }
         '.py'   { 'python' }
         '.go'   { 'go' }
         '.kt'   { 'kotlin' }
+        '.java' { 'java' }
         '.c'    { 'cpp' }
         '.cpp'  { 'cpp' }
         '.cc'   { 'cpp' }
@@ -107,6 +109,8 @@ function Parse-Signatures {
         '.psm1' { 'powershell' }
         '.sh'   { 'bash' }
         '.bash' { 'bash' }
+        '.bat'  { 'batch' }
+        '.cmd'  { 'batch' }
         default { 'unknown' }
     }
 
@@ -257,6 +261,24 @@ function Parse-Signatures {
                 } elseif ($trimmed -match '^([A-Za-z_][A-Za-z0-9_-]*)\s*\(\s*\)\s*\{?') {
                     $kind = "function"
                     $sig = $trimmed.TrimEnd('{').Trim()
+                    $vis = "public"
+                }
+            }
+            'java' {
+                if ($trimmed -match '^(public|protected|private)?\s*(static\s+|abstract\s+|final\s+|sealed\s+|non-sealed\s+)*(class|interface|enum|record)\s+([A-Za-z0-9_<>]+)') {
+                    $kind = $matches[3]
+                    $sig = $trimmed.TrimEnd('{').Trim()
+                    $vis = if ($matches[1]) { $matches[1] } else { "package" }
+                } elseif ($trimmed -match '^(public|protected)\s+(static\s+|final\s+|synchronized\s+|abstract\s+|default\s+)*[\w<>[\],.?&\s]+\s+([A-Za-z0-9_]+)\s*\(' -and $trimmed -notmatch '\b(if|while|for|switch|catch)\b') {
+                    $kind = "method"
+                    $sig = $trimmed.TrimEnd('{', ';').Trim()
+                    $vis = $matches[1]
+                }
+            }
+            'batch' {
+                if ($trimmed -match '^:([A-Za-z_][A-Za-z0-9_-]*)\b' -and -not $trimmed.StartsWith('::') -and $matches[1] -notmatch '^(?i)eof$') {
+                    $kind = "label"
+                    $sig = ":" + $matches[1]
                     $vis = "public"
                 }
             }
