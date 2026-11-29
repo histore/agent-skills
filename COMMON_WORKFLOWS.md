@@ -41,7 +41,7 @@ Explain the architecture of the authentication module and the token refresh flow
 ## 2. Fast-Track Bugfix & Localized Tweaks (Profile A)
 
 Small fixes, compiler warning resolutions, minor documentation updates.
-**Invariants**: Bypass upfront requirements/architecture ceremony. Red-Green-Refactor inner loop (max 3 iterations). Zero tests for markdown-only changes.
+**Invariants**: Bypass upfront requirements/architecture ceremony (`gpt-6.1-terra-low` / `gpt-6.2-sol-low`). Red-Green-Refactor inner loop (max. 1 same-model retry on syntax/build errors; upgrade with `HANDOVER` reset after 2 failed logic/test cycles). Zero tests for markdown-only changes.
 
 ### Antigravity (AGY)
 ```text

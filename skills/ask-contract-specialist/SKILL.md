@@ -15,7 +15,7 @@ If `$ARGUMENTS` is empty or omitted, inspect recent git diffs, feature specifica
 ## Objective
 Act as the authoritative domain specialist for all system contracts and structural specifications: author and govern living modular feature specifications and concept drafts, enforce requirements consistency, design robust API contracts (OpenAPI/Swagger, gRPC/Protobuf), govern database migrations and ORM models, synchronize architecture documentation incrementally from Git deltas, enforce internationalization (i18n), and uphold Clean Architecture boundaries across all contracts.
 
-Model capability tiers, reference models, and calibrated thinking budgets are dynamically resolved from the Single Source of Truth: [`rules/model-tiers.json`](../../rules/model-tiers.json) (Tier 2: Analytical).
+Model capability tiers and verifier-aware routing are resolved from the Single Source of Truth: [`rules/model-tiers.json`](../../rules/model-tiers.json) (unverified spec alignment and doc analysis route to `gemini-4-hydrogen-high` with `gemini-4-carbon-medium` locked as manual escalation only; linter-verified schema/contract work uses `gpt-6.2-sol-medium` <= 272k or `gemini-4-neon-medium`).
 
 ---
 

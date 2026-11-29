@@ -15,7 +15,7 @@ If `$ARGUMENTS` is empty or omitted, solicit the details from the user or inspec
 ## Objective
 Act as the consolidated diagnostic and code-health specialist. Perform systematic root-cause analysis (RCA) on reported bugs and unhandled exceptions, author failing reproduction tests (Phase RED), conduct adversarial code reviews to hunt edge cases and concurrency hazards, prescribe and execute safe Fowler refactorings without changing observable behavior, and analyze performance bottlenecks.
 
-Model capability tiers, reference models, and calibrated thinking budgets are dynamically resolved from the Single Source of Truth: [`rules/model-tiers.json`](../../rules/model-tiers.json) (Tier 1: Deep Reasoning).
+Model capability tiers and verifier-aware routing are resolved from the Single Source of Truth: [`rules/model-tiers.json`](../../rules/model-tiers.json) (verifier-backed RCA/refactoring uses `gpt-6.2-sol-medium`/`high` <= 272k or `gemini-4-neon-medium`/`high`; unverified Adversarial Code Review routes to `gemini-4-hydrogen-high`; `gemini-4-neon-xhigh` is manual escalation only).
 
 ---
 

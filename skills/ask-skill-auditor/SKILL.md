@@ -14,7 +14,7 @@ When `$ARGUMENTS` is provided (e.g. via `/ask-skill-auditor <scope>`), treat it 
 ## Objective
 Ensure the `agent-skills` toolkit achieves its documented core mission with **100% deterministic reproducibility and zero back-and-forth churn (anti-oscillation)**. Evaluate skills, governance files, and automation scripts against fixed, measurable target goals; classify findings into Corrections `[K]`, Redundancies `[R]`, and Improvements `[V]`; reject stylistic or oscillating changes via a strict Value-vs-Churn Gate; and continuously adapt the skillset and this auditor itself to real-world LLM capability evolution.
 
-Model capability tiers, reference models, and calibrated thinking budgets are dynamically resolved from the Single Source of Truth: [`rules/model-tiers.json`](../../rules/model-tiers.json) (Tier 2: Analytical, escalating to Tier 1 for deep cross-system audits).
+Model capability tiers and verifier-aware routing are resolved from the Single Source of Truth: [`rules/model-tiers.json`](../../rules/model-tiers.json) (`gemini-4-hydrogen-high` for unverified doc/spec audits; `gpt-6.2-sol-medium`/`high` <= 272k or `gemini-4-neon-high` > 272k for script-verified cross-system audits).
 
 ---
 
@@ -25,7 +25,7 @@ Every audit measures the actual implementation strictly against three non-negoti
 ### Goal G1: Maximum Engineering Result Quality
 1. **Clean Architecture Invariant**: Strict inward dependency flow enforced declaratively via [`rules/clean-architecture.json`](../../rules/clean-architecture.json) and verified by `lint-clean-architecture.ps1/.sh` (including `.rs`, `.cs`, `.ts`, `.tsx`, `.js`, `.jsx`, `.py`, `.go` and host-project `.agent-lint.json` overrides).
 2. **Clean Code & Safe Rust Invariant**: SOLID, DRY, KISS, YAGNI, English comments, portable relative markdown links (`lint-docs.ps1/.sh`), and **zero `unsafe` constructs** in Rust codebases (blocks, functions, traits, `extern`, and Rust 2024 `#[unsafe(...)]` attributes enforced via `scan-guardrails.ps1/.sh`).
-3. **Inner-Loop TDD & Two-Stage Shift-Left Gates**: Targeted Arrange-Act-Assert unit tests, 3-iteration circuit breaker, and single-command Stage-1 Fast-Gate (`run-fast-gate.ps1/.sh`) before Stage-2 traceability verification.
+3. **Inner-Loop TDD & Two-Stage Shift-Left Gates**: Targeted Arrange-Act-Assert unit tests, escalation guardrail (max. 1 same-model retry on syntax/build errors; model upgrade after 2 failed logic/test cycles via `HANDOVER` reset), and single-command Stage-1 Fast-Gate (`run-fast-gate.ps1/.sh`) before Stage-2 traceability verification.
 4. **Living Modular Documentation**: Isolated feature specs (`docs/features/FEAT-*.md`), mandatory concept schema ([`docs/templates/CONCEPT_TEMPLATE.md`](../../docs/templates/CONCEPT_TEMPLATE.md)), and dual tracks (`concept > req > impl` and `concept > impl`).
 5. **Zero-Data-Loss Git & Atomic Lifecycle Governance**: Pre-mutation backup snapshots (`diagnose-git-state.ps1 -CreateSnapshot`), strict atomic scope, *Prepare Commit* vs. *Direct Commit* separation (`prepare-commit.ps1/.sh`), submodule isolation, and clean release tagging on `main`.
 
@@ -33,7 +33,7 @@ Every audit measures the actual implementation strictly against three non-negoti
 1. **Two-Zone Prompt Cache Continuity**: Zone 1 (Static Frozen Prefix: `AGENTS.md`, `rules/subagents.md`, `.github/copilot-instructions.md`) remains byte-stable across turns to unlock 75–90% KV-cache discounts.
 2. **Hard Byte-Budget Cap**: Both `AGENTS.md` and `rules/subagents.md` must stay strictly below the **24,000-byte** Antigravity rule limit (target sweet spot: **14 KB – 18 KB** each, zero intra-file duplication).
 3. **Zero-Reload Core Invariant**: Profile 0, A, and B tasks execute directly from embedded core rules without spending tool calls reading `SKILL.md` files; `SKILL.md` files load strictly on demand for the 5 specialist capability packs.
-4. **Adaptive T-Shirt Sizing & Reasoning Clamping**: Dynamic right-sizing into `ECO`, `BALANCED` (with Split-Phase ECO/Flash inner-loop), and `PREMIUM` (protected by the Mandatory Quota Protection User Gate); `minimal` reasoning during mechanical coding, test runs, and Git lifecycle actions.
+4. **Adaptive T-Shirt Sizing, 272k Gate & Verifier Routing**: Right-sizing into `ECO` (`terra-low` / `sol-low`), `BALANCED` (`sol-medium` / `neon-medium` with verifier; `hydrogen-high` without verifier), and `PREMIUM` (`sol-high`/`xhigh` <= 272k, auto-switching > 272k to `neon-high`; `neon-xhigh` & `carbon-medium` locked as manual escalation only); `minimal` reasoning during mechanical coding, test runs, and Git lifecycle actions.
 5. **Zero-Token Deterministic Offloading & Surgical Edits**: Offload build/test log compaction (`collect-test-failures.ps1/.sh`), AST signature inspection (`get-code-outline.ps1/.sh`), and formatting/OS-native line-ending normalization (`CRLF` on Windows, `LF` on Linux/macOS unless `.gitattributes`/`.editorconfig` requires otherwise via `prepare-commit.ps1/.sh`) to local scripts; always use surgical block edits (`edit_file`) over full-file rewrites (`write_file`).
 
 ### Goal G3: 100% Cross-Platform & Dual-Client Parity

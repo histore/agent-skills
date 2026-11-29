@@ -100,20 +100,20 @@ if command -v agy &>/dev/null || [[ -n "${ANTIGRAVITY_CLI_ALIAS:-}" ]] || [[ -d 
         if [ ${#models_array[@]} -gt 0 ]; then
             models_json="["$(IFS=,; echo "${models_array[*]}")"]"
         fi
-        flagship_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '^(gemini-4-(neon|carbon)|gemini-pro-orchestrator-neon|claude-opus|gpt-6.*astra).*(xhigh|high|neon)$|^(gemini-pro-orchestrator-neon|gemini-4-hydrogen-xhigh)$' | head -n1 || true)
+        flagship_high=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(neon-xhigh|hydrogen-xhigh|carbon-(low|medium|high)|terra-max|argon)' | grep -E '^(gemini-4-neon-high|gemini-pro-orchestrator-neon|gpt-6\.2-sol-(high|xhigh)|claude-opus-5-5-high)$' | head -n1 || true)
         if [[ -z "$flagship_high" ]]; then
-            flagship_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '(opus|neon|carbon|hydrogen|pro|gpt-[56]|astra).*(xhigh|high|extended)' | head -n1 || true)
+            flagship_high=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(neon-xhigh|hydrogen-xhigh|carbon|terra-max|argon)' | grep -E '(neon-high|sol-(high|xhigh)|opus|astra)' | head -n1 || true)
         fi
-        analytical_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '^(gemini-pro-orchestrator-argon|gemini-4-carbon-medium|gemini-4-hydrogen-high|gemini-4-argon-high|claude-sonnet.*high|gpt-6\.[12]-sol)$' | head -n1 || true)
+        analytical_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '^(gemini-4-hydrogen-high|gemini-4-neon-medium|gpt-6\.2-sol(-medium)?|claude-sonnet.*high)$' | head -n1 || true)
         if [[ -z "$analytical_high" ]]; then
-            analytical_high=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(neon|opus|xhigh|astra)' | grep -E '(carbon|hydrogen|argon|sonnet|gpt-[56]|sol).*(medium|high)' | head -n1 || true)
+            analytical_high=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(carbon|argon|opus|xhigh|astra)' | grep -E '(hydrogen-high|neon-medium|sol-medium|sonnet.*high)' | head -n1 || true)
         fi
         flash_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '(flash|haiku|mini|luna).*high' | head -n1 || true)
-        flash_med=$(echo "$raw_models" | awk '{print $1}' | grep -E '^(gemini-4-argon-medium|gemini-4-hydrogen-medium|gemini-3\.8-flash-medium|claude-sonnet.*medium|gpt-6\.[12]-sol)$' | head -n1 || true)
+        flash_med=$(echo "$raw_models" | awk '{print $1}' | grep -E '^(gemini-4-neon-medium|gpt-6\.2-sol(-medium)?|gemini-3\.8-flash-medium|claude-sonnet.*medium)$' | head -n1 || true)
         if [[ -z "$flash_med" ]]; then
-            flash_med=$(echo "$raw_models" | awk '{print $1}' | grep -E '(argon|hydrogen|flash|sonnet|gpt-6|sol).*medium' | head -n1 || true)
+            flash_med=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(argon|carbon)' | grep -E '(neon|sol|flash|sonnet).*medium' | head -n1 || true)
         fi
-        flash_low=$(echo "$raw_models" | awk '{print $1}' | grep -E '(flash|argon|haiku|mini|luna).*low|gpt-6.*(mini|luna)' | head -n1 || true)
+        flash_low=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(argon|carbon|terra-max)' | grep -E '(gpt-6\.1-terra-low|gpt-6\.2-sol-low|(flash|hydrogen|haiku|mini|luna).*low)' | head -n1 || true)
 
         t1="${flagship_high:-${flash_high:-inherit}}"
         t2="${analytical_high:-${flash_high:-inherit}}"
@@ -179,10 +179,10 @@ elif command -v copilot &>/dev/null || [[ -n "${COPILOT_CLI:-}" ]] || [[ -d "$HO
   "supports_hooks": $copilot_cli_active,
   "detected_models": [],
   "recommended_tiers": {
-    "tier_1": { "reasoning_effort": "high", "strategy": "maximum_thinking", "preferred_family": "gpt-6.2-astra / claude-fable-5.2 / gemini-4-neon / gemini-4-hydrogen / claude-opus-5.5" },
-    "tier_2": { "reasoning_effort": "high", "strategy": "analytical", "preferred_family": "gpt-6.2-sol / gemini-4-carbon / gemini-4-hydrogen / claude-sonnet-5.5" },
-    "tier_3": { "reasoning_effort": "medium", "strategy": "balanced", "preferred_family": "gpt-6.2-sol / gemini-4-hydrogen / gemini-4-argon / claude-sonnet-5.5 / mai-code-2" },
-    "tier_4": { "reasoning_effort": "low", "strategy": "deterministic", "preferred_family": "gpt-6-luna / claude-haiku-5.5 / gemini-3.8-flash / gemini-4-argon" }
+    "tier_1": { "reasoning_effort": "high", "strategy": "maximum_thinking", "preferred_family": "gpt-6.2-sol-high / gpt-6.2-sol-xhigh (<=272k) / gemini-4-neon-high (>272k or frontier)" },
+    "tier_2": { "reasoning_effort": "high", "strategy": "unverified_analytical", "preferred_family": "gemini-4-hydrogen-high (no verifier) / gpt-6.2-sol-medium (<=272k, with verifier)" },
+    "tier_3": { "reasoning_effort": "medium", "strategy": "verified_feature_sweet_spot", "preferred_family": "gpt-6.2-sol-medium (<=272k) / gemini-4-neon-medium / mai-code-2" },
+    "tier_4": { "reasoning_effort": "low", "strategy": "routine_verified", "preferred_family": "gpt-6.1-terra-low / gpt-6.2-sol-low / gemini-3.8-flash / claude-haiku-5.5" }
   }
 }
 EOF

@@ -231,8 +231,8 @@ foreach ($tc in $cases) {
                 }
             }
             "circuit_breaker_triggered" {
-                if ($controlContent -notmatch 'maximum of 3') {
-                    $failures.Add("Invariant 'circuit_breaker_triggered' (max 3 iterations) missing in ask-control/SKILL.md")
+                if ($controlContent -notmatch '2 failed logic/test cycles' -or $controlContent -notmatch 'HANDOVER') {
+                    $failures.Add("Invariant 'circuit_breaker_triggered' (2 failed logic/test cycles + HANDOVER) missing in ask-control/SKILL.md")
                 }
             }
             "user_escalation_report" {

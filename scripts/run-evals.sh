@@ -184,8 +184,8 @@ for c in cases:
             if 'Submodule Isolation Guardrail' not in control_content:
                 failures.append("Invariant 'submodule_boundary_isolation' missing in ask-control/SKILL.md")
         elif inv == 'circuit_breaker_triggered':
-            if 'maximum of 3' not in control_content:
-                failures.append("Invariant 'circuit_breaker_triggered' (max 3 iterations) missing in ask-control/SKILL.md")
+            if '2 failed logic/test cycles' not in control_content or 'HANDOVER' not in control_content:
+                failures.append("Invariant 'circuit_breaker_triggered' (2 failed logic/test cycles + HANDOVER) missing in ask-control/SKILL.md")
         elif inv == 'user_escalation_report':
             if 'before escalating' not in agents_content or 'User Escalation' not in control_content:
                 failures.append("Invariant 'user_escalation_report' missing in AGENTS.md or ask-control/SKILL.md")

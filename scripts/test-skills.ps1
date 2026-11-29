@@ -1645,10 +1645,49 @@ try {
     $ssotMaxCostClass = $modelTiersData.cost_efficiency_policy.cost_guardrail.routine_task_thresholds.max_cost_class
     $probe57Cache = Join-Path $tempRatchetDir "model-cache.json"
     $probe57 = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-models.ps1") -CachePath $probe57Cache -Force | ConvertFrom-Json
-    Assert-Condition ($probe57.cost_guardrail.max_routine_cost_class -eq $ssotMaxCostClass -and (-not $detectModelsPs1Raw.Contains('"versatile"')) -and (-not $detectModelsShRaw.Contains('"versatile"')) -and $detectModelsPs1Raw.Contains('gpt-6\.[12]-sol') -and $detectModelsShRaw.Contains('gpt-6\.[12]-sol')) "detect-models.ps1/.sh syncs max_routine_cost_class ('$ssotMaxCostClass') and gpt-6.2-sol with model-tiers.json" "detect-models out of sync with model-tiers.json"
+    Assert-Condition ($probe57.cost_guardrail.max_routine_cost_class -eq $ssotMaxCostClass -and (-not $detectModelsPs1Raw.Contains('"versatile"')) -and (-not $detectModelsShRaw.Contains('"versatile"')) -and $detectModelsPs1Raw.Contains('gpt-6\.2-sol') -and $detectModelsShRaw.Contains('gpt-6\.2-sol')) "detect-models.ps1/.sh syncs max_routine_cost_class ('$ssotMaxCostClass') and gpt-6.2-sol with model-tiers.json" "detect-models out of sync with model-tiers.json"
 } finally {
     if (Test-Path $tempRatchetDir) { Remove-Item -LiteralPath $tempRatchetDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
+
+# 58. Validating Multi-Model Routing v2 (272k Gate, Verifier Split, Sweet-Spot Profiles, Pareto Exclusions & HANDOVER Escalation)
+Write-Host "`n58. Validating Multi-Model Routing v2 (272k Gate, Verifier Split, Pareto Exclusions & HANDOVER)..." -ForegroundColor Yellow
+$mt58 = $modelTiersData.cost_efficiency_policy.task_appraisal_and_model_classes
+$agyPrefs58 = $modelTiersData.platform_preferences.antigravity
+$copPrefs58 = $modelTiersData.platform_preferences.copilot
+$agentsRaw58 = Get-Content -Path (Join-Path $repoRoot "AGENTS.md") -Raw -Encoding UTF8
+$subRaw58 = Get-Content -Path (Join-Path $repoRoot "rules\subagents.md") -Raw -Encoding UTF8
+$copRaw58 = Get-Content -Path (Join-Path $repoRoot ".github\copilot-instructions.md") -Raw -Encoding UTF8
+$ctrlRaw58 = Get-Content -Path (Join-Path $repoRoot "skills\ask-control\SKILL.md") -Raw -Encoding UTF8
+
+# 58a. Hard 272k input-token threshold & auto-reroute
+$has272kGate = ($mt58.context_window_routing.gpt_6_2_sol_hard_input_limit_tokens -eq 272000 -and ($mt58.context_window_routing.auto_reroute_above_272k.logs_and_documentation -contains 'gemini-4-hydrogen-high') -and ($mt58.context_window_routing.auto_reroute_above_272k.multi_module_and_agent_sessions -contains 'gemini-4-neon-high') -and $agentsRaw58.Contains('272k') -and $subRaw58.Contains('272k') -and $copRaw58.Contains('272k') -and $ctrlRaw58.Contains('272k'))
+Assert-Condition $has272kGate "Hard 272k GPT-6.2 Sol input threshold and Hydrogen/Neon auto-reroute enforced across SSOT and governance" "Missing 272k context gate or Hydrogen/Neon reroute"
+
+# 58b. Verifier-availability routing split (Sol/Neon with verifier vs. Hydrogen high without verifier)
+$hasVerifierSplit = ($mt58.verifier_routing.without_local_verifier.default_model -eq 'gemini-4-hydrogen-high' -and ($mt58.verifier_routing.with_local_verifier.models -contains 'gemini-4-neon-medium') -and ($mt58.verifier_routing.with_local_verifier.models -contains 'gpt-6.2-sol-medium') -and $agentsRaw58.Contains('Verifier-Based Routing'))
+Assert-Condition $hasVerifierSplit "Verifier-availability routing separates local-verifier tasks (Sol/Neon) from unverified tasks (Hydrogen high)" "Missing verifier-availability routing split"
+
+# 58c. T-Shirt Profiles A-C aligned to Terra low / Sol low / Sol medium / Neon medium / Sol high+xhigh / Neon high
+$hasSweetSpotProfiles = ($mt58.classes.eco.models.copilot.Contains('gpt-6.1-terra-low') -and $mt58.classes.eco.models.copilot.Contains('gpt-6.2-sol-low') -and (-not $mt58.classes.eco.models.antigravity.Contains('hydrogen-medium')) -and $mt58.classes.balanced.models.copilot.Contains('gpt-6.2-sol-medium') -and $mt58.classes.balanced.models.antigravity.Contains('gemini-4-neon-medium') -and $mt58.classes.premium.models.copilot.Contains('gpt-6.2-sol-high') -and $mt58.classes.premium.models.antigravity.Contains('gemini-4-neon-high'))
+Assert-Condition $hasSweetSpotProfiles "T-Shirt Profiles A-C map to Terra low / Sol low, Sol medium / Neon medium, and Sol high/xhigh + Neon high" "T-Shirt profile model mapping mismatch"
+
+# 58d. Pareto-dominated/obsolete tiers removed from active tiers; Neon xhigh & Carbon medium locked as manual escalation only
+$activeTierDump58 = @(
+    $mt58.classes.eco.models.antigravity, $mt58.classes.eco.models.copilot,
+    $mt58.classes.balanced.models.antigravity, $mt58.classes.balanced.models.copilot,
+    $mt58.classes.premium.models.antigravity, $mt58.classes.premium.models.copilot,
+    ($agyPrefs58.tier_1 -join ','), ($agyPrefs58.tier_2 -join ','), ($agyPrefs58.tier_3 -join ','), ($agyPrefs58.tier_4 -join ','),
+    ($copPrefs58.tier_1 -join ','), ($copPrefs58.tier_2 -join ','), ($copPrefs58.tier_3 -join ','), ($copPrefs58.tier_4 -join ',')
+) -join ' | '
+$noDominatedActive = ($activeTierDump58 -notmatch 'argon|hydrogen-xhigh|terra-max|carbon-low|carbon-high|neon-xhigh|carbon-medium')
+$manualGatedOk = (($agyPrefs58.manual_escalation_only -contains 'gemini-4-neon-xhigh') -and ($agyPrefs58.manual_escalation_only -contains 'gemini-4-carbon-medium') -and ($copPrefs58.manual_escalation_only -contains 'gemini-4-neon-xhigh') -and ($copPrefs58.manual_escalation_only -contains 'gemini-4-carbon-medium'))
+Assert-Condition ($noDominatedActive -and $manualGatedOk) "Obsolete/dominated tiers (Argon, Hydrogen xhigh, Carbon low/high, Terra max) excluded from active tiers; Neon xhigh & Carbon medium gated as manual escalation" "Active tiers still contain dominated/obsolete or manual-only models: $activeTierDump58"
+
+# 58e. Escalation triggers (max 1 same-model build retry, 2 failed logic/test cycles) & 4-field HANDOVER reset
+$esc58 = $mt58.escalation_and_handover_policy
+$hasHandoverPolicy = ($esc58.syntax_and_build_errors.max_retries_same_model -eq 1 -and $esc58.syntax_and_build_errors.allow_model_upgrade -eq $false -and $esc58.logic_and_test_failures.failed_cycles_before_upgrade -eq 2 -and $esc58.logic_and_test_failures.require_handover_reset -eq $true -and $esc58.handover_required_fields.Count -eq 4 -and $agentsRaw58.Contains('HANDOVER') -and $subRaw58.Contains('HANDOVER') -and $copRaw58.Contains('HANDOVER') -and $ctrlRaw58.Contains('HANDOVER'))
+Assert-Condition $hasHandoverPolicy "Escalation policy enforces max 1 build retry (no upgrade) and 2 logic/test cycles with 4-field HANDOVER reset" "Missing escalation or HANDOVER reset policy"
 
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
