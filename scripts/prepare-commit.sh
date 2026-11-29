@@ -267,7 +267,7 @@ is_text_file() {
   [[ -s "$target_file" ]] || return 1
   local file_name
   file_name="$(basename "$target_file")"
-  if [[ "$file_name" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|json|md|yml|yaml|toml|ps1|sh|axaml|props|targets|xml|txt|csproj|sln|editorconfig|gitattributes|gitignore|manifest)$ ]] || \
+  if [[ "$file_name" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|json|md|yml|yaml|toml|ps1|psm1|psd1|sh|bash|bat|cmd|axaml|props|targets|xml|txt|csproj|fsproj|vcxproj|config|sln|editorconfig|gitattributes|gitignore|manifest)$ ]] || \
      [[ "$file_name" =~ ^(LICENSE|NOTICE|AUTHORS|CODEOWNERS)$ ]]; then
     return 0
   elif command -v file >/dev/null 2>&1; then
@@ -373,7 +373,7 @@ FORMAT_ERRORS=()
 HAS_EXEC=false
 for f in "${HOST_FILES[@]:-}"; do
   [[ -z "$f" ]] && continue
-  if [[ "$f" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|swift|rb|php|scala|dart|zig|sql)$ ]]; then
+  if [[ "$f" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|swift|rb|php|scala|dart|zig|sql|ps1|psm1|psd1|sh|bash|bat|cmd)$ ]]; then
     HAS_EXEC=true
     break
   fi
@@ -558,11 +558,32 @@ join_csv() {
   printf '%s' "$out"
 }
 
+json_array() {
+  local out="" item
+  for item in "$@"; do
+    [[ -z "$item" ]] && continue
+    [[ -n "$out" ]] && out+=","
+    out+="\"$(json_escape "$item")\""
+  done
+  printf '[%s]' "$out"
+}
+
 MODE_NAME=$([[ "$DIRECT_MODE" == "true" ]] && echo "direct" || echo "prepare")
 
 if [[ "$JSON_OUTPUT" == "true" ]]; then
   escaped_commit=$(json_escape "$SUGGESTED_COMMIT")
-  echo "{\"status\":\"$STATUS\",\"mode\":\"$MODE_NAME\",\"target_eol\":\"$DEFAULT_TARGET_EOL\",\"next_step\":\"$NEXT_STEP\",\"host_files_count\":${#HOST_FILES[@]},\"reverted_whitespace_count\":${#REVERTED_WS_FILES[@]},\"normalized_count\":${#NORMALIZED_FILES[@]},\"whitespace_only_count\":${#WS_ONLY_FILES[@]},\"eol_count\":${#CRLF_FILES[@]},\"crlf_count\":${#CRLF_FILES[@]},\"ambiguous_count\":${#AMBIGUOUS_FILES[@]},\"submodule_count\":${#SUBMODULE_FILES[@]},\"format_status\":\"$FORMAT_STATUS\",\"guardrails_status\":\"$GUARDRAILS_STATUS\",\"arch_status\":\"$ARCH_STATUS\",\"suggested_commit_message\":\"$escaped_commit\"}"
+  escaped_fmt_cmd=$(json_escape "$FORMAT_CMD")
+  can_auto_fmt=$([[ -n "$FORMAT_FIX_CMD" ]] && echo "true" || echo "false")
+  host_json=$(json_array "${HOST_FILES[@]:-}")
+  rev_ws_json=$(json_array "${REVERTED_WS_FILES[@]:-}")
+  norm_json=$(json_array "${NORMALIZED_FILES[@]:-}")
+  ws_json=$(json_array "${WS_ONLY_FILES[@]:-}")
+  eol_json=$(json_array "${CRLF_FILES[@]:-}")
+  ambig_json=$(json_array "${AMBIGUOUS_FILES[@]:-}")
+  submod_json=$(json_array "${SUBMODULE_FILES[@]:-}")
+  fmt_err_json=$(json_array "${FORMAT_ERRORS[@]:-}")
+  err_json=$(json_array "${GUARDRAIL_ERRORS[@]:-}")
+  echo "{\"status\":\"$STATUS\",\"mode\":\"$MODE_NAME\",\"target_eol\":\"$DEFAULT_TARGET_EOL\",\"next_step\":\"$NEXT_STEP\",\"host_files\":$host_json,\"host_files_count\":${#HOST_FILES[@]},\"reverted_whitespace_files\":$rev_ws_json,\"reverted_whitespace_count\":${#REVERTED_WS_FILES[@]},\"normalized_files\":$norm_json,\"normalized_count\":${#NORMALIZED_FILES[@]},\"whitespace_only_files\":$ws_json,\"whitespace_only_count\":${#WS_ONLY_FILES[@]},\"eol_files\":$eol_json,\"eol_count\":${#CRLF_FILES[@]},\"crlf_files\":$eol_json,\"crlf_count\":${#CRLF_FILES[@]},\"ambiguous_files\":$ambig_json,\"ambiguous_count\":${#AMBIGUOUS_FILES[@]},\"submodule_files\":$submod_json,\"submodule_count\":${#SUBMODULE_FILES[@]},\"format_status\":\"$FORMAT_STATUS\",\"format_check\":{\"status\":\"$FORMAT_STATUS\",\"command\":\"$escaped_fmt_cmd\",\"can_auto_format\":$can_auto_fmt,\"errors\":$fmt_err_json},\"guardrails_status\":\"$GUARDRAILS_STATUS\",\"arch_status\":\"$ARCH_STATUS\",\"errors\":$err_json,\"suggested_commit_message\":\"$escaped_commit\"}"
 else
   echo "============================================="
   echo "Commit Preparation ($([[ "$DIRECT_MODE" == "true" ]] && echo "DIRECT" || echo "PREPARE")) [Target EOL: $DEFAULT_TARGET_EOL]"

@@ -104,12 +104,12 @@ if command -v agy &>/dev/null || [[ -n "${ANTIGRAVITY_CLI_ALIAS:-}" ]] || [[ -d 
         if [[ -z "$flagship_high" ]]; then
             flagship_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '(opus|neon|carbon|hydrogen|pro|gpt-[56]|astra).*(xhigh|high|extended)' | head -n1 || true)
         fi
-        analytical_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '^(gemini-pro-orchestrator-argon|gemini-4-carbon-medium|gemini-4-hydrogen-high|gemini-4-argon-high|claude-sonnet.*high|gpt-6\.1-sol)$' | head -n1 || true)
+        analytical_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '^(gemini-pro-orchestrator-argon|gemini-4-carbon-medium|gemini-4-hydrogen-high|gemini-4-argon-high|claude-sonnet.*high|gpt-6\.[12]-sol)$' | head -n1 || true)
         if [[ -z "$analytical_high" ]]; then
             analytical_high=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(neon|opus|xhigh|astra)' | grep -E '(carbon|hydrogen|argon|sonnet|gpt-[56]|sol).*(medium|high)' | head -n1 || true)
         fi
         flash_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '(flash|haiku|mini|luna).*high' | head -n1 || true)
-        flash_med=$(echo "$raw_models" | awk '{print $1}' | grep -E '^(gemini-4-argon-medium|gemini-4-hydrogen-medium|gemini-3\.8-flash-medium|claude-sonnet.*medium|gpt-6\.1-sol)$' | head -n1 || true)
+        flash_med=$(echo "$raw_models" | awk '{print $1}' | grep -E '^(gemini-4-argon-medium|gemini-4-hydrogen-medium|gemini-3\.8-flash-medium|claude-sonnet.*medium|gpt-6\.[12]-sol)$' | head -n1 || true)
         if [[ -z "$flash_med" ]]; then
             flash_med=$(echo "$raw_models" | awk '{print $1}' | grep -E '(argon|hydrogen|flash|sonnet|gpt-6|sol).*medium' | head -n1 || true)
         fi
@@ -131,7 +131,7 @@ if command -v agy &>/dev/null || [[ -n "${ANTIGRAVITY_CLI_ALIAS:-}" ]] || [[ -d 
   "cost_efficiency": true,
   "cost_guardrail": {
     "enabled": true,
-    "max_routine_cost_class": "versatile",
+    "max_routine_cost_class": "balanced",
     "flagship_threshold_input_per_m": 4.00,
     "flagship_threshold_output_per_m": 20.00,
     "throttle_routine_to_cost_efficient": true
@@ -170,7 +170,7 @@ elif command -v copilot &>/dev/null || [[ -n "${COPILOT_CLI:-}" ]] || [[ -d "$HO
   "cost_efficiency": true,
   "cost_guardrail": {
     "enabled": true,
-    "max_routine_cost_class": "versatile",
+    "max_routine_cost_class": "balanced",
     "flagship_threshold_input_per_m": 4.00,
     "flagship_threshold_output_per_m": 20.00,
     "throttle_routine_to_cost_efficient": true
@@ -199,7 +199,7 @@ else
   "cost_efficiency": true,
   "cost_guardrail": {
     "enabled": true,
-    "max_routine_cost_class": "versatile",
+    "max_routine_cost_class": "balanced",
     "flagship_threshold_input_per_m": 4.00,
     "flagship_threshold_output_per_m": 20.00,
     "throttle_routine_to_cost_efficient": true

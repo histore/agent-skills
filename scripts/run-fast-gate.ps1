@@ -273,7 +273,7 @@ if ($buildSuccess -and $testSuccess -and $lintSuccess -and -not $SkipGuardrails)
             $numstatLines = git -C $ProjectRoot diff --numstat HEAD 2>$null
             if ($LASTEXITCODE -eq 0 -and $numstatLines) {
                 $totalDiffLines = 0
-                $codeExtPattern = '\.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|swift|rb|php|scala|dart|zig|sql|ps1|sh)$'
+                $codeExtPattern = '\.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|swift|rb|php|scala|dart|zig|sql|ps1|psm1|psd1|sh|bash|bat|cmd)$'
                 foreach ($nline in ($numstatLines -split "`r?`n")) {
                     if ($nline -match '^(\d+)\s+(\d+)\s+(.+)$') {
                         $added = [int]$Matches[1]

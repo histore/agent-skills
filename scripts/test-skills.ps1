@@ -1602,6 +1602,54 @@ try {
     if (Test-Path $tempScriptStackDir) { Remove-Item -LiteralPath $tempScriptStackDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# 57. Validating Audit Ratchet (prepare-commit/scan-guardrails extension & JSON parity, cross-OS AGY hooks, Java/Batch outlines, detect-models SSOT)
+Write-Host "`n57. Validating Audit Ratchet (prepare-commit parity, cross-OS hooks, Java/Batch outlines, detect-models SSOT)..." -ForegroundColor Yellow
+$tempRatchetDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ask-ratchet-" + [System.Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $tempRatchetDir -Force | Out-Null
+try {
+    $utf8NoBom57 = New-Object System.Text.UTF8Encoding($false)
+
+    # 57a. prepare-commit -Direct normalizes .bat/.psm1/.config non-native EOL without failing scan-guardrails and emits unified JSON keys
+    $prepBatRepo = Join-Path $tempRatchetDir "prep-bat"
+    New-Item -ItemType Directory -Path $prepBatRepo -Force | Out-Null
+    git -C $prepBatRepo init -q 2>$null | Out-Null
+    git -C $prepBatRepo config user.email "test@example.com"
+    git -C $prepBatRepo config user.name "Test User"
+    git -C $prepBatRepo config core.autocrlf false
+    $wrongNl57 = if (($env:OS -eq 'Windows_NT') -or ([System.Environment]::OSVersion.Platform -eq 'Win32NT')) { "`n" } else { "`r`n" }
+    [System.IO.File]::WriteAllText((Join-Path $prepBatRepo "run.bat"), "@echo off${wrongNl57}echo ok${wrongNl57}", $utf8NoBom57)
+    [System.IO.File]::WriteAllText((Join-Path $prepBatRepo "mod.psm1"), "function Export-Mod { 1 }${wrongNl57}", $utf8NoBom57)
+    [System.IO.File]::WriteAllText((Join-Path $prepBatRepo "app.config"), "<configuration></configuration>${wrongNl57}", $utf8NoBom57)
+    $prepBatRes = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\prepare-commit.ps1") -RepoRoot $prepBatRepo -Direct -JsonOutput | ConvertFrom-Json
+    Assert-Condition ($prepBatRes.status -eq "ready" -and $prepBatRes.normalized_count -eq 3 -and $prepBatRes.host_files_count -eq 3 -and $null -ne $prepBatRes.host_files) "prepare-commit.ps1 normalizes .bat/.psm1/.config EOL and emits unified array+count JSON schema" "Unexpected prepare-commit result: $($prepBatRes | ConvertTo-Json -Compress)"
+
+    $prepShRaw = Get-Content -Path (Join-Path $repoRoot "scripts\prepare-commit.sh") -Raw
+    Assert-Condition ($prepShRaw.Contains('\"host_files\":') -and $prepShRaw.Contains('\"ambiguous_files\":') -and $prepShRaw.Contains('\"format_check\":') -and $prepShRaw.Contains('psm1|psd1|sh|bash|bat|cmd')) "prepare-commit.sh shares text-extension and JSON schema parity with prepare-commit.ps1" "prepare-commit.sh missing array JSON keys or script/config text extensions"
+
+    # 57b. Cross-OS AGY hook provisioning check in setup-agent-skills.ps1/.sh
+    $setupPs1Raw = Get-Content -Path (Join-Path $repoRoot "scripts\setup-agent-skills.ps1") -Raw
+    $setupShRaw = Get-Content -Path (Join-Path $repoRoot "scripts\setup-agent-skills.sh") -Raw
+    Assert-Condition ($setupPs1Raw -match '\$isWindowsHost' -and $setupPs1Raw -match 'hook-pre-tool-guard\.sh' -and $setupShRaw -match 'MINGW\|MSYS\|CYGWIN') "setup-agent-skills.ps1 and .sh select OS-appropriate AGY hook runner across Windows and Unix" "setup-agent-skills missing cross-OS AGY hook selection"
+
+    # 57c. Java & Batch outline extraction + detect-tech-stack.sh PSScriptAnalyzer parity
+    [System.IO.File]::WriteAllText((Join-Path $tempRatchetDir "OrderService.java"), "public class OrderService {`r`n    public String createOrder(int id) { return `"`"; }`r`n}`r`n", $utf8NoBom57)
+    [System.IO.File]::WriteAllText((Join-Path $tempRatchetDir "deploy.cmd"), "@echo off`r`n:: comment`r`n:build_step`r`necho building`r`ngoto :eof`r`n", $utf8NoBom57)
+    $javaOut = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\get-code-outline.ps1") -Path (Join-Path $tempRatchetDir "OrderService.java") -RepoRoot $tempRatchetDir -JsonOutput | ConvertFrom-Json
+    $cmdOut = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\get-code-outline.ps1") -Path (Join-Path $tempRatchetDir "deploy.cmd") -RepoRoot $tempRatchetDir -JsonOutput | ConvertFrom-Json
+    $detectShRaw = Get-Content -Path (Join-Path $repoRoot "scripts\detect-tech-stack.sh") -Raw
+    Assert-Condition ($javaOut.total_files -eq 1 -and $javaOut.files[0].signatures_count -ge 2 -and $cmdOut.total_files -eq 1 -and $cmdOut.files[0].signatures[0].signature -eq ":build_step" -and $detectShRaw -match 'PSScriptAnalyzer') "get-code-outline.ps1 extracts Java & Batch signatures and detect-tech-stack.sh checks PSScriptAnalyzer" "Missing Java/Batch outline or PSScriptAnalyzer parity"
+
+    # 57d. detect-models SSOT synchronization (max_routine_cost_class == balanced & gpt-6.2-sol support)
+    $detectModelsPs1Raw = Get-Content -Path (Join-Path $repoRoot "scripts\detect-models.ps1") -Raw
+    $detectModelsShRaw = Get-Content -Path (Join-Path $repoRoot "scripts\detect-models.sh") -Raw
+    $ssotMaxCostClass = $modelTiersData.cost_efficiency_policy.cost_guardrail.routine_task_thresholds.max_cost_class
+    $probe57Cache = Join-Path $tempRatchetDir "model-cache.json"
+    $probe57 = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-models.ps1") -CachePath $probe57Cache -Force | ConvertFrom-Json
+    Assert-Condition ($probe57.cost_guardrail.max_routine_cost_class -eq $ssotMaxCostClass -and (-not $detectModelsPs1Raw.Contains('"versatile"')) -and (-not $detectModelsShRaw.Contains('"versatile"')) -and $detectModelsPs1Raw.Contains('gpt-6\.[12]-sol') -and $detectModelsShRaw.Contains('gpt-6\.[12]-sol')) "detect-models.ps1/.sh syncs max_routine_cost_class ('$ssotMaxCostClass') and gpt-6.2-sol with model-tiers.json" "detect-models out of sync with model-tiers.json"
+} finally {
+    if (Test-Path $tempRatchetDir) { Remove-Item -LiteralPath $tempRatchetDir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
 Write-Host "Test Suite Summary" -ForegroundColor Cyan

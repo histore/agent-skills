@@ -302,7 +302,7 @@ EOF
       TOTAL_DIFF_LINES=0
       while IFS=$'\t' read -r added deleted diff_file; do
         [[ -z "$added" || "$added" == "-" || "$deleted" == "-" ]] && continue
-        if [[ "$diff_file" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|swift|rb|php|scala|dart|zig|sql|ps1|sh)$ ]]; then
+        if [[ "$diff_file" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|swift|rb|php|scala|dart|zig|sql|ps1|psm1|psd1|sh|bash|bat|cmd)$ ]]; then
           TOTAL_DIFF_LINES=$(( TOTAL_DIFF_LINES + added + deleted ))
         fi
       done <<< "$NUMSTAT_OUT"

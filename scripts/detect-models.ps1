@@ -95,7 +95,7 @@ $result = [ordered]@{
     cost_efficiency    = $true
     cost_guardrail     = [ordered]@{
         enabled                            = $true
-        max_routine_cost_class             = "versatile"
+        max_routine_cost_class             = "balanced"
         flagship_threshold_input_per_m     = 4.00
         flagship_threshold_output_per_m    = 20.00
         throttle_routine_to_cost_efficient = $true
@@ -150,12 +150,12 @@ if ($isAntigravityEnv) {
         if (-not $flagshipHigh) {
             $flagshipHigh = ($modelList | Where-Object { $_.id -match '(opus|neon|carbon|hydrogen|pro|gpt-[56]|astra).*(xhigh|high|extended)' } | Select-Object -First 1).id
         }
-        $analyticalHigh = ($modelList | Where-Object { $_.id -match '^(gemini-pro-orchestrator-argon|gemini-4-carbon-medium|gemini-4-hydrogen-high|gemini-4-argon-high|claude-sonnet.*high|gpt-6\.1-sol)$' } | Select-Object -First 1).id
+        $analyticalHigh = ($modelList | Where-Object { $_.id -match '^(gemini-pro-orchestrator-argon|gemini-4-carbon-medium|gemini-4-hydrogen-high|gemini-4-argon-high|claude-sonnet.*high|gpt-6\.[12]-sol)$' } | Select-Object -First 1).id
         if (-not $analyticalHigh) {
             $analyticalHigh = ($modelList | Where-Object { $_.id -notmatch '(neon|opus|xhigh|astra)' -and $_.id -match '(carbon|hydrogen|argon|sonnet|gpt-[56]|sol).*(medium|high)' } | Select-Object -First 1).id
         }
         $flashHigh = ($modelList | Where-Object { $_.id -match '(flash|haiku|mini|luna).*high' } | Select-Object -First 1).id
-        $flashMed = ($modelList | Where-Object { $_.id -match '^(gemini-4-argon-medium|gemini-4-hydrogen-medium|gemini-3\.8-flash-medium|claude-sonnet.*medium|gpt-6\.1-sol)$' } | Select-Object -First 1).id
+        $flashMed = ($modelList | Where-Object { $_.id -match '^(gemini-4-argon-medium|gemini-4-hydrogen-medium|gemini-3\.8-flash-medium|claude-sonnet.*medium|gpt-6\.[12]-sol)$' } | Select-Object -First 1).id
         if (-not $flashMed) {
             $flashMed = ($modelList | Where-Object { $_.id -match '(argon|hydrogen|flash|sonnet|gpt-6|sol).*medium' } | Select-Object -First 1).id
         }

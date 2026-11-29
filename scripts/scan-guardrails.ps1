@@ -277,7 +277,7 @@ foreach ($filePath in $filesToScan) {
     # 2. Text extension check (only analyze text files for line endings and content rules)
     $ext = [System.IO.Path]::GetExtension($filePath).ToLowerInvariant()
     $leafName = [System.IO.Path]::GetFileName($filePath)
-    $textExtensions = @(".rs", ".cs", ".ts", ".tsx", ".js", ".jsx", ".py", ".go", ".java", ".kt", ".kts", ".gradle", ".c", ".cpp", ".h", ".hpp", ".json", ".md", ".yml", ".yaml", ".toml", ".ps1", ".psm1", ".psd1", ".sh", ".bash", ".bat", ".cmd", ".axaml", ".props", ".targets", ".xml", ".txt", ".csproj", ".fsproj", ".vcxproj", ".config", ".sln", ".editorconfig", ".gitattributes", ".gitignore", ".manifest")
+    $textExtensions = @(".rs", ".cs", ".fs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".go", ".java", ".kt", ".kts", ".gradle", ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hxx", ".qml", ".qrc", ".ui", ".json", ".md", ".yml", ".yaml", ".toml", ".ps1", ".psm1", ".psd1", ".sh", ".bash", ".bat", ".cmd", ".axaml", ".props", ".targets", ".xml", ".txt", ".csproj", ".fsproj", ".vcxproj", ".config", ".sln", ".editorconfig", ".gitattributes", ".gitignore", ".manifest")
     if (-not (($textExtensions -contains $ext) -or ($leafName -match '^(LICENSE|NOTICE|AUTHORS|CODEOWNERS)$'))) {
         continue
     }

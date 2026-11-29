@@ -209,6 +209,15 @@ if [[ "$GLOBAL_MODE" == true ]]; then
       if [[ -f "$AGY_HOOK_FILE" && "$FORCE" != true ]]; then
         echo "  [SKIP] AGY global hooks.json already exists: ${AGY_HOOK_FILE} (use --force to overwrite)"
       else
+        OS_UNAME="$(uname -s 2>/dev/null || echo "")"
+        case "$OS_UNAME" in
+          MINGW*|MSYS*|CYGWIN*)
+            AGY_GLOBAL_CMD="powershell -NoProfile -ExecutionPolicy Bypass -File \\\"${AGY_USER_DIR}/scripts/hook-pre-tool-guard.ps1\\\" -Format agy"
+            ;;
+          *)
+            AGY_GLOBAL_CMD="bash \\\"${AGY_USER_DIR}/scripts/hook-pre-tool-guard.sh\\\" --format agy"
+            ;;
+        esac
         cat <<EOF > "$AGY_HOOK_FILE"
 {
   "agent-skills-guard": {
@@ -218,7 +227,7 @@ if [[ "$GLOBAL_MODE" == true ]]; then
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${AGY_USER_DIR}/scripts/hook-pre-tool-guard.sh\" --format agy",
+            "command": "${AGY_GLOBAL_CMD}",
             "timeout": 10
           }
         ]
@@ -391,8 +400,12 @@ else
   if [[ "$SETUP_AGY" == true && "$WITH_HOOKS" == true ]]; then
     mkdir -p "${TARGET_DIR}/.agent"
     DEST_AGY_HOOK="${TARGET_DIR}/.agent/hooks.json"
+    OS_UNAME="$(uname -s 2>/dev/null || echo "")"
     if [[ -f "$DEST_AGY_HOOK" && "$FORCE" != true ]]; then
       echo "  [SKIP] .agent/hooks.json already exists (use --force to overwrite)"
+    elif [[ "$OS_UNAME" =~ ^(MINGW|MSYS|CYGWIN) && -f "${REPO_ROOT}/hooks/agy-guard.json" ]]; then
+      cp -f "${REPO_ROOT}/hooks/agy-guard.json" "$DEST_AGY_HOOK"
+      echo "  [OK] Provisioned AGY PreToolUse guardrail hook: ${DEST_AGY_HOOK}"
     else
       cat <<EOF > "$DEST_AGY_HOOK"
 {

@@ -93,9 +93,11 @@ ext_lang = {
     ".ts": "typescript",
     ".tsx": "typescript",
     ".js": "javascript",
+    ".jsx": "javascript",
     ".py": "python",
     ".go": "go",
     ".kt": "kotlin",
+    ".java": "java",
     ".c": "cpp",
     ".cpp": "cpp",
     ".cc": "cpp",
@@ -108,6 +110,8 @@ ext_lang = {
     ".psm1": "powershell",
     ".sh": "bash",
     ".bash": "bash",
+    ".bat": "batch",
+    ".cmd": "batch",
 }
 ignored_dirs = {".git", "_agents", ".agents", "node_modules", "bin", "obj", "target", ".vs", ".pytest_cache"}
 
@@ -288,6 +292,24 @@ def parse_signatures(filepath):
                     kind = "function"
                     sig = trimmed.rstrip("{").strip()
                     vis = "public"
+        elif lang == "java":
+            m = re.match(r'^(public|protected|private)?\s*(?:static\s+|abstract\s+|final\s+|sealed\s+|non-sealed\s+)*(class|interface|enum|record)\s+([A-Za-z0-9_<>]+)', trimmed)
+            if m:
+                kind = m.group(2)
+                sig = trimmed.rstrip("{").strip()
+                vis = m.group(1) or "package"
+            else:
+                m2 = re.match(r'^(public|protected)\s+(?:static\s+|final\s+|synchronized\s+|abstract\s+|default\s+)*[\w<>[\],.?&\s]+\s+([A-Za-z0-9_]+)\s*\(', trimmed)
+                if m2 and not re.search(r'\b(if|while|for|switch|catch)\b', trimmed):
+                    kind = "method"
+                    sig = trimmed.rstrip("{;").strip()
+                    vis = m2.group(1)
+        elif lang == "batch":
+            m = re.match(r'^:([A-Za-z_][A-Za-z0-9_-]*)\b', trimmed)
+            if m and not trimmed.startswith("::") and m.group(1).lower() != "eof":
+                kind = "label"
+                sig = ":" + m.group(1)
+                vis = "public"
 
         if kind and sig:
             sigs.append({"line": idx, "kind": kind, "visibility": vis, "signature": sig})
@@ -333,12 +355,12 @@ else
     if [[ "$RECURSE" == "true" ]]; then
         while IFS= read -r -d '' file; do
             FILES+=("$file")
-        done < <(find "$TARGET_PATH" -type f \( -name "*.cs" -o -name "*.rs" -o -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.py" -o -name "*.go" \) \
+        done < <(find "$TARGET_PATH" -type f \( -name "*.cs" -o -name "*.rs" -o -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" -o -name "*.py" -o -name "*.go" -o -name "*.kt" -o -name "*.java" -o -name "*.c" -o -name "*.cpp" -o -name "*.h" -o -name "*.hpp" -o -name "*.qml" -o -name "*.ps1" -o -name "*.psm1" -o -name "*.sh" -o -name "*.bash" -o -name "*.bat" -o -name "*.cmd" \) \
             ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/bin/*" ! -path "*/obj/*" ! -path "*/target/*" -print0 2>/dev/null || true)
     else
         while IFS= read -r -d '' file; do
             FILES+=("$file")
-        done < <(find "$TARGET_PATH" -maxdepth 1 -type f \( -name "*.cs" -o -name "*.rs" -o -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.py" -o -name "*.go" \) \
+        done < <(find "$TARGET_PATH" -maxdepth 1 -type f \( -name "*.cs" -o -name "*.rs" -o -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" -o -name "*.py" -o -name "*.go" -o -name "*.kt" -o -name "*.java" -o -name "*.c" -o -name "*.cpp" -o -name "*.h" -o -name "*.hpp" -o -name "*.qml" -o -name "*.ps1" -o -name "*.psm1" -o -name "*.sh" -o -name "*.bash" -o -name "*.bat" -o -name "*.cmd" \) \
             ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/bin/*" ! -path "*/obj/*" ! -path "*/target/*" -print0 2>/dev/null || true)
     fi
 fi
