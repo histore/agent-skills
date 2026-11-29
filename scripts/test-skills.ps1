@@ -1689,6 +1689,13 @@ $esc58 = $mt58.escalation_and_handover_policy
 $hasHandoverPolicy = ($esc58.syntax_and_build_errors.max_retries_same_model -eq 1 -and $esc58.syntax_and_build_errors.allow_model_upgrade -eq $false -and $esc58.logic_and_test_failures.failed_cycles_before_upgrade -eq 2 -and $esc58.logic_and_test_failures.require_handover_reset -eq $true -and $esc58.handover_required_fields.Count -eq 4 -and $agentsRaw58.Contains('HANDOVER') -and $subRaw58.Contains('HANDOVER') -and $copRaw58.Contains('HANDOVER') -and $ctrlRaw58.Contains('HANDOVER'))
 Assert-Condition $hasHandoverPolicy "Escalation policy enforces max 1 build retry (no upgrade) and 2 logic/test cycles with 4-field HANDOVER reset" "Missing escalation or HANDOVER reset policy"
 
+# 58f. Concept model recommendation & Complexity-Overflow Warning Gate
+$conceptTmplRaw58 = Get-Content -Path (Join-Path $repoRoot "docs\templates\CONCEPT_TEMPLATE.md") -Raw -Encoding UTF8
+$conceptInstrRaw58 = Get-Content -Path (Join-Path $repoRoot ".github\instructions\concepts.instructions.md") -Raw -Encoding UTF8
+$contractRaw58 = Get-Content -Path (Join-Path $repoRoot "skills\ask-contract-specialist\SKILL.md") -Raw -Encoding UTF8
+$hasConceptRoutingGate = ($conceptTmplRaw58.Contains('Recommended Execution Profile & Models') -and $conceptInstrRaw58.Contains('Complexity-Overflow Warning Gate') -and $contractRaw58.Contains('End-of-Concept Model Recommendation') -and $contractRaw58.Contains('Complexity-Overflow Warning Gate') -and $agentsRaw58.Contains('halt with an explicit warning') -and $copRaw58.Contains('halt with a warning'))
+Assert-Condition $hasConceptRoutingGate "Concept workflow enforces end-of-concept model recommendations and pre-edit Complexity-Overflow Warning Gate" "Missing concept model recommendation or Complexity-Overflow Warning Gate"
+
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
 Write-Host "Test Suite Summary" -ForegroundColor Cyan

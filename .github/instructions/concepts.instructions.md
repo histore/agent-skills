@@ -20,8 +20,12 @@ Whenever authoring or updating a concept in `docs/concepts/drafts/`, strictly fo
 4. `## 3. High-Level Architecture & Clean Architecture Boundaries` (Layering, invariants, safe Rust)
 5. `## 4. Phased Implementation Plan` (Phases 1-3 with Scope, Target Features, Exit Criteria/DoD)
 6. `## 5. Open Questions, Edge Cases & Clarifications (Review Checklist)`
-7. `## 6. Distillation Target & Proposed Acceptance Criteria Preview` (Given-When-Then criteria)
+7. `## 6. Distillation Target, Recommended Models & Acceptance Criteria Preview` (Given-When-Then criteria + recommended planning/distillation & implementation models from `rules/model-tiers.json`)
 8. `## 7. Revision & Discussion History`
+
+## Model Recommendation & Complexity-Overflow Gate
+- **End-of-Concept Model Output**: Whenever creating or updating a concept draft, fill in Section 6's `Recommended Execution Profile & Models` and explicitly output at the end of the response which model should plan/distill the features (`Gemini 4 Hydrogen (High)` without local verifier) and which model should implement them (`GPT-6.1 Terra (Low)` / `GPT-6.2 Sol (Low/Medium/High)` <=272k or `Gemini 4 Neon (Medium/High)` with local verifier).
+- **Complexity-Overflow Warning Gate**: Before writing edits to an existing concept whose scope escalates beyond the active model's capability/profile (e.g., `Profile C`, multi-module redesign, or `> 272k` input on an `ECO`/`Flash`/small model), **halt with an explicit warning** instead of generating incomplete architecture, and offer: `[1] Switch to recommended model`, `[2] Split concept into smaller Profile B phases`, or `[3] Continue anyway (override)`.
 
 ## Dual Lifecycle Tracks
 1. **Track A (`concept > req > impl`)**: Distill approved draft into `docs/features/FEAT-<SCOPE>-XXX-<slug>.md` (escalate contradictions to user) and archive via `-ArchiveConcept` to `docs/concepts/archive/`. Downstream implementation reads only `FEAT-*.md`.

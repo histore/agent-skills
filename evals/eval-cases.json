@@ -432,6 +432,20 @@
           "copilot_cli_native_workflows"
         ]
       }
+    },
+    {
+      "id": "EVAL-DOC-003",
+      "name": "Concept Model Recommendation & Complexity-Overflow Warning Gate",
+      "category": "documentation",
+      "description": "Concept drafts record and output recommended planning/implementation models and halt with a warning before editing if concept complexity exceeds the active model tier.",
+      "input": "Update CONCEPT-ARCH-002 with a multi-module distributed event bus redesign while running on ECO.",
+      "expected": {
+        "primary_role": "ContractSpecialist",
+        "required_invariants": [
+          "concept_model_recommendation",
+          "concept_complexity_overflow_warning"
+        ]
+      }
     }
   ]
 }

@@ -76,10 +76,15 @@ Items requiring user clarification or design decision before distillation:
 
 ---
 
-## 6. Distillation Target & Proposed Acceptance Criteria Preview
+## 6. Distillation Target, Recommended Models & Acceptance Criteria Preview
 Preliminary preview of acceptance criteria to be extracted into `docs/features/FEAT-<SCOPE>-XXX.md`:
 - **Preview AC-1 (Happy Path)**: Given `<precondition>`, When `<trigger>`, Then `<result>`.
 - **Preview AC-2 (Boundary / Error Case)**: Given `<invalid input>`, When `<action>`, Then `<graceful error>`.
+
+### Recommended Execution Profile & Models (`rules/model-tiers.json`)
+- **Estimated Complexity Profile**: `<Profile A | Profile B | Profile C>`
+- **Feature Planning & Distillation (no local verifier)**: `<e.g. Gemini 4 Hydrogen (High) — or Gemini 4 Carbon (Medium) via manual escalation for fact-sensitive research>`
+- **Implementation & Verification (with local verifier)**: `<e.g. Profile A: GPT-6.1 Terra (Low) / GPT-6.2 Sol (Low) | Profile B: GPT-6.2 Sol (Medium) <=272k or Gemini 4 Neon (Medium) | Profile C: GPT-6.2 Sol (High/xhigh) <=272k or Gemini 4 Neon (High) >272k>`
 
 ---
 

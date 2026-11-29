@@ -1547,6 +1547,12 @@ else
     assert_condition 1 "Multi-Model Routing v2 (272k gate, verifier split, Terra/Sol/Neon sweet spots, Pareto exclusions, HANDOVER reset) verified" "Multi-Model Routing v2 check failed: limit=$SOL_LIMIT_55 unverified=$UNVERIFIED_DEF_55 active=$ACTIVE_TIERS_55"
 fi
 
+if grep -Fq 'Recommended Execution Profile & Models' "$REPO_ROOT/docs/templates/CONCEPT_TEMPLATE.md" && grep -Fq 'Complexity-Overflow Warning Gate' "$REPO_ROOT/.github/instructions/concepts.instructions.md" && grep -Fq 'End-of-Concept Model Recommendation' "$REPO_ROOT/skills/ask-contract-specialist/SKILL.md" && grep -Fq 'Complexity-Overflow Warning Gate' "$REPO_ROOT/skills/ask-contract-specialist/SKILL.md"; then
+    assert_condition 0 "Concept workflow enforces end-of-concept model recommendations and pre-edit Complexity-Overflow Warning Gate" "Missing concept model recommendation or Complexity-Overflow Warning Gate"
+else
+    assert_condition 1 "Concept workflow enforces end-of-concept model recommendations and pre-edit Complexity-Overflow Warning Gate" "Missing concept model recommendation or Complexity-Overflow Warning Gate"
+fi
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

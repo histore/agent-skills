@@ -510,6 +510,18 @@ foreach ($tc in $cases) {
                     $failures.Add("Invariant 'copilot_cli_native_workflows' missing /plan, /autopilot, /fleet, or /compact in .github/copilot-instructions.md")
                 }
             }
+            "concept_model_recommendation" {
+                $tmplPath = Join-Path $repoRoot "docs\templates\CONCEPT_TEMPLATE.md"
+                $tmplRaw = if (Test-Path $tmplPath) { Get-Content -Path $tmplPath -Raw -Encoding UTF8 } else { "" }
+                if ($tmplRaw -notmatch 'Recommended Execution Profile & Models' -or $contractContent -notmatch 'End-of-Concept Model Recommendation') {
+                    $failures.Add("Invariant 'concept_model_recommendation' missing in CONCEPT_TEMPLATE.md or ask-contract-specialist/SKILL.md")
+                }
+            }
+            "concept_complexity_overflow_warning" {
+                if ($contractContent -notmatch 'Complexity-Overflow Warning Gate' -or $agentsContent -notmatch 'halt with an explicit warning' -or $copilotContent -notmatch 'halt with a warning') {
+                    $failures.Add("Invariant 'concept_complexity_overflow_warning' missing in ask-contract-specialist/SKILL.md, AGENTS.md, or .github/copilot-instructions.md")
+                }
+            }
             default {
                 $failures.Add("Unhandled required_invariant '$inv' in eval case '$caseId' (must be explicitly asserted in run-evals.ps1)")
             }

@@ -369,6 +369,16 @@ for c in cases:
         elif inv == 'copilot_cli_native_workflows':
             if any(tok not in copilot_content for tok in ('/plan', '/autopilot', '/fleet', '/compact')):
                 failures.append("Invariant 'copilot_cli_native_workflows' missing /plan, /autopilot, /fleet, or /compact in .github/copilot-instructions.md")
+        elif inv == 'concept_model_recommendation':
+            tmpl_path = os.path.join(repo_root, 'docs', 'templates', 'CONCEPT_TEMPLATE.md')
+            tmpl_raw = open(tmpl_path, encoding='utf-8', errors='ignore').read() if os.path.isfile(tmpl_path) else ''
+            if 'Recommended Execution Profile & Models' not in tmpl_raw or 'End-of-Concept Model Recommendation' not in contract_content:
+                failures.append("Invariant 'concept_model_recommendation' missing in CONCEPT_TEMPLATE.md or ask-contract-specialist/SKILL.md")
+        elif inv == 'concept_complexity_overflow_warning':
+            if ('Complexity-Overflow Warning Gate' not in contract_content or
+                'halt with an explicit warning' not in agents_content or
+                'halt with a warning' not in copilot_content):
+                failures.append("Invariant 'concept_complexity_overflow_warning' missing in ask-contract-specialist/SKILL.md, AGENTS.md, or .github/copilot-instructions.md")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 
