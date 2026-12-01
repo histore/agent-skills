@@ -13,21 +13,21 @@
       "description": "Dynamic task-complexity-driven model assignment (analogous to fast-lane sizing) replacing rigid role->tier->model binding. Directly correlates cognitive demand with 3 standard model classes and protects user quota with an explicit confirmation gate for premium allocations.",
       "classes": {
         "eco": {
-          "label": "ECO (Fast & Quota-Preserving)",
-          "profiles": ["Profile 0", "Profile A", "Tier 4 Lifecycle / Git"],
-          "characteristics": "Routine tasks with local verifier: GPT-6.1 Terra low (boilerplate/glue) or GPT-6.2 Sol low (simple features); never Hydrogen medium.",
+          "label": "ECO (Safe & Cost-Efficient, Longer Duration / More Iterations)",
+          "profiles": ["Profile 0", "Profile A", "Profile B (Phased)", "Tier 4 Lifecycle / Git"],
+          "characteristics": "Reliable execution without sacrificing correctness, trading slightly longer duration or 1 extra TDD/clarification loop for 50%+ lower token cost: GPT-6.1 Terra (Low/Medium) or GPT-6.2 Sol (Low) for verified coding; Gemini 4 Hydrogen (Medium) for routine distillation/analysis; MAI Code 2 Flash / Claude Haiku 5.5 / GPT-6 Luna for deterministic Tier 4 / search tasks.",
           "models": {
             "antigravity": "flash / gemini-3.8-flash-low / gemini-4-hydrogen-low",
-            "copilot": "gpt-6.1-terra-low / gpt-6.2-sol-low / gpt-6-luna / claude-haiku-5.5 / mai-code-1.1-flash",
+            "copilot": "gpt-6.1-terra-low / gpt-6.1-terra-medium / gpt-6.2-sol-low / gemini-4-hydrogen-medium / mai-code-2-flash / claude-haiku-5.5 / gpt-6-luna",
             "generic": "ultra-fast-mini"
           },
           "reasoning_budget": "minimal",
           "user_gate": "none_auto_approved"
         },
         "balanced": {
-          "label": "BALANCED (Standard Workhorse / Sweet Spot)",
-          "profiles": ["Profile B"],
-          "characteristics": "With local verifier (<=272k): GPT-6.2 Sol medium or Gemini 4 Neon medium (pure Gemini stack). Without verifier (review/spec/docs): Gemini 4 Hydrogen high.",
+          "label": "BALANCED / QUALITY (Safe & Fast First-Pass Sweet Spot)",
+          "profiles": ["Profile B", "Profile C (Split Phases)"],
+          "characteristics": "Higher first-pass accuracy and shorter execution duration without flagship 8x credit spikes. With local verifier (<=272k): GPT-6.2 Sol (Medium) or Gemini 4 Neon (Medium). Without verifier (complex/contradictory spec or open review): Gemini 4 Hydrogen (High).",
           "models": {
             "antigravity": "inherit / gemini-4-neon-medium / gemini-4-hydrogen-high / gemini-3.8-flash-medium",
             "copilot": "gpt-6.2-sol-medium / gemini-4-neon-medium / gemini-4-hydrogen-high / claude-sonnet-5.5 / mai-code-2",
@@ -60,13 +60,41 @@
       "verifier_routing": {
         "with_local_verifier": {
           "verifiers": ["compiler", "linter", "unit_tests", "run-fast-gate"],
-          "models": ["gpt-6.1-terra-low", "gpt-6.2-sol-low", "gpt-6.2-sol-medium", "gpt-6.2-sol-high", "gemini-4-neon-medium"]
+          "models": ["gpt-6.1-terra-low", "gpt-6.1-terra-medium", "gpt-6.2-sol-low", "gpt-6.2-sol-medium", "gpt-6.2-sol-high", "gemini-4-neon-medium"]
         },
         "without_local_verifier": {
-          "tasks": ["code_review", "spec_alignment", "documentation_analysis"],
+          "tasks": ["code_review", "spec_alignment", "documentation_analysis", "concept_distillation"],
           "default_model": "gemini-4-hydrogen-high",
-          "rationale": "Mitigates 8.7% hallucination rate on unverified analytical tasks.",
+          "distillation_eco_model": "gemini-4-hydrogen-medium",
+          "rationale": "Open/contradictory spec alignment and unverified adversarial reviews use Gemini 4 Hydrogen (High) to mitigate the 8.7% hallucination rate; routine concept distillation on an already-reviewed draft uses Gemini 4 Hydrogen (Medium) as Eco option.",
           "manual_fact_sensitive_override": "gemini-4-carbon-medium"
+        }
+      },
+      "eco_quality_pairs": {
+        "description": "Always propose two safe options that both reliably meet the quality bar (via local verifier/TDD) and differ primarily in execution duration and token cost rather than sacrificing correctness.",
+        "distillation_and_spec": {
+          "eco": "gemini-4-hydrogen-medium",
+          "quality": "gemini-4-hydrogen-high",
+          "tradeoff_note": "Eco is ~2x cheaper for structured concept->spec distillation; Quality finishes complex or contradictory concepts faster in one pass."
+        },
+        "profile_a": {
+          "eco": "gpt-6.1-terra-low",
+          "eco_alt": "gpt-6.2-sol-low / claude-haiku-5.5",
+          "quality": "gpt-6.2-sol-medium",
+          "tradeoff_note": "Eco cuts token cost by >=50% with local test verification; Quality maximizes first-pass hit rate."
+        },
+        "profile_b": {
+          "eco": "gpt-6.1-terra-medium",
+          "eco_alt": "gpt-6.2-sol-low",
+          "quality": "gpt-6.2-sol-medium",
+          "quality_alt": "gemini-4-neon-medium / claude-sonnet-5.5",
+          "tradeoff_note": "Eco ($1/$5 per 1M) is 50% cheaper than Sol ($2/$10) and safe via Inner-Loop TDD, trading at most 1 extra fix cycle for major credit savings."
+        },
+        "profile_c": {
+          "eco": "Split into Profile B phases + gpt-6.1-terra-medium / gpt-6.2-sol-medium",
+          "quality": "gpt-6.2-sol-high",
+          "quality_above_272k": "gemini-4-neon-high",
+          "tradeoff_note": "Split-First Policy: Always prefer splitting Profile C into Profile B phases (Eco) to avoid ~5-10x single-thread High/Flagship credit spikes."
         }
       },
       "excluded_and_gated_models": {
@@ -109,13 +137,31 @@
       "purpose": "Prevent accidental budget-burning when high-cost/flagship models are active during mechanical, routine, or high-volume tasks.",
       "routine_task_thresholds": {
         "threshold_mode": "dynamic",
+        "ranking_strategy": "capability_first_task_cost",
         "max_cost_class": "balanced",
-        "flagship_cost_threshold_input_per_m": 4.00,
-        "flagship_cost_threshold_output_per_m": 20.00,
-        "calibration_policy": "Dynamically reviewed during skill audits against current ECO/BALANCED/PREMIUM API pricing and platform quota multipliers; treat numeric per-M values as calibrated SSOT baselines rather than static constants in downstream skills or rules."
+        "max_task_cost_spread_vs_eco": 2.0,
+        "flagship_cost_threshold_input_per_m": 1.50,
+        "flagship_cost_threshold_output_per_m": 8.00,
+        "calibration_policy": "Filter by task capability class first, then rank qualified models by estimated total task cost to completion (including typical TDD/correction passes and KV-cache reuse). Trigger guardrail on class mismatch or when active model's estimated task cost >= 2.0x the qualified Eco model."
+      },
+      "task_cost_model": {
+        "description": "Estimates total cost to completion per task class (not bare single-run token rate), accounting for typical context size, KV-cache reuse, expected correction passes, and reasoning-effort output inflation.",
+        "effort_output_multipliers": {
+          "minimal": 1.0,
+          "low": 1.0,
+          "medium": 1.25,
+          "high": 2.5,
+          "xhigh": 3.5
+        },
+        "task_class_profiles": {
+          "distillation_and_spec": { "uncached_input_k": 25, "cached_input_k": 20, "output_k": 6, "eco_expected_passes": 1.3, "quality_expected_passes": 1.0 },
+          "profile_a": { "uncached_input_k": 20, "cached_input_k": 30, "output_k": 4, "eco_expected_passes": 1.3, "quality_expected_passes": 1.05 },
+          "profile_b": { "uncached_input_k": 45, "cached_input_k": 120, "output_k": 14, "eco_expected_passes": 1.5, "quality_expected_passes": 1.15 },
+          "profile_c": { "uncached_input_k": 60, "cached_input_k": 180, "output_k": 20, "eco_expected_passes": 1.6, "quality_expected_passes": 1.2 }
+        }
       },
       "multi_agent_policy": "Automatically throttle subagent dispatches for routine/deterministic operations (Profile 0/A, Tier 4 Commits/PRs, file searches) to cost-efficient models ('flash' or 'inherit'), never dispatching high-cost flagship models ('pro') unless explicitly ordered by user.",
-      "sequential_persona_policy": "Smart Confirmation Gate: When a PREMIUM / flagship model exceeding the dynamic thresholds in cost_guardrail.routine_task_thresholds (or carrying a high platform quota multiplier) is active and the incoming task is routine/deterministic (Profile 0 Q&A, Git Commits, PR manifests, trivial text/doc edits), pause and recommend switching to a BALANCED or ECO Daily Driver model before consuming large token volumes. Explicit user confirmation ('Continue' / prompt instruction) bypasses this gate."
+      "sequential_persona_policy": "Smart Confirmation Gate: When a PREMIUM / flagship model exceeding the capability-first task-cost thresholds in cost_guardrail.routine_task_thresholds (class mismatch or >= 2.0x Eco task cost) is active and the incoming task is routine/deterministic (Profile 0 Q&A, Git Commits, PR manifests, trivial text/doc edits), pause and recommend switching to a BALANCED or ECO Daily Driver model before consuming large token volumes. Explicit user confirmation ('Continue' / prompt instruction) bypasses this gate."
     },
     "clause": "High-end and high-cost models (e.g. Pro, Opus, o1, flagship tiers) shall not be used unconditionally for routine tasks. Workflows, agents, and subagents must hit the sweet spot: Subagents default to 'inherit' to preserve the active session's cognitive capability without artificial downgrades, while divergent or deterministic tasks utilize cost-efficient models (e.g. Flash, Haiku, Mini tiers). High reasoning levels (extended/high thinking effort) are allocated where cognitive depth is essential (Architecture, Troubleshooting, Security), and throttled during mechanical code implementation. High-end/high-cost models are permitted solely when the specific nature or extraordinary scope of the task genuinely requires it (e.g. extreme architectural restructuring, complex multi-component deadlock diagnosis, or explicit user instruction) or when a direct model call is demonstrably more cost-effective than generating excessive reasoning token volumes."
   },
@@ -225,9 +271,29 @@
       "tier_1": ["gpt-6.2-sol-high", "gpt-6.2-sol-xhigh", "gemini-4-neon-high", "gpt-6.2-astra", "claude-fable-5.2", "claude-opus-5-5-high"],
       "tier_1_exception": ["gemini-4-neon-high", "gpt-6.2-astra", "claude-fable-5.2", "claude-opus-5-5-high"],
       "manual_escalation_only": ["gemini-4-neon-xhigh", "gemini-4-carbon-medium"],
-      "tier_2": ["gemini-4-hydrogen-high", "gpt-6.2-sol-medium", "gemini-4-neon-medium", "claude-sonnet-5-5-high"],
-      "tier_3": ["gpt-6.2-sol-medium", "gemini-4-neon-medium", "claude-sonnet-5-5-medium", "mai-code-2"],
-      "tier_4": ["gpt-6.1-terra-low", "gpt-6.2-sol-low", "gpt-6-luna", "claude-haiku-5.5", "gemini-3.8-flash", "mai-code-1.1-flash"]
+      "tier_2": ["gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gpt-6.2-sol-medium", "gemini-4-neon-medium", "claude-sonnet-5-5-high"],
+      "tier_3": ["gpt-6.1-terra-medium", "gpt-6.2-sol-medium", "gemini-4-neon-medium", "claude-sonnet-5-5-medium", "mai-code-2"],
+      "tier_4": ["gpt-6.1-terra-low", "gpt-6.2-sol-low", "gpt-6-luna", "claude-haiku-5.5", "gemini-3.8-flash", "mai-code-2-flash", "mai-code-1.1-flash"],
+      "billing_model": "github_ai_credits_token_based",
+      "ai_credit_usd": 0.01,
+      "model_catalog": [
+        { "id": "mai-code-2-flash", "name": "MAI Code 2 Flash", "class": "eco", "effort": "low", "capability_classes": ["tier_4"], "input_per_m": 0.05, "cached_input_per_m": 0.005, "output_per_m": 0.25, "roles": ["tier_4", "boilerplate"] },
+        { "id": "claude-haiku-5.5", "name": "Claude Haiku 5.5", "class": "eco", "effort": "low", "capability_classes": ["tier_4", "profile_a"], "input_per_m": 0.10, "cached_input_per_m": 0.01, "output_per_m": 0.50, "roles": ["tier_4", "profile_a_eco"] },
+        { "id": "gpt-6-luna", "name": "GPT-6 Luna", "class": "eco", "effort": "low", "capability_classes": ["tier_4"], "input_per_m": 0.10, "cached_input_per_m": 0.01, "output_per_m": 0.50, "roles": ["tier_4", "search"] },
+        { "id": "mai-code-2", "name": "MAI Code 2", "class": "eco", "effort": "low", "capability_classes": ["tier_4", "profile_a"], "input_per_m": 0.50, "list_input_per_m": 1.00, "cached_input_per_m": 0.025, "output_per_m": 2.50, "list_output_per_m": 5.00, "promo_until": "2027-05-17", "roles": ["routine_edits"] },
+        { "id": "gpt-6.1-terra-low", "name": "GPT-6.1 Terra (Low)", "class": "eco", "effort": "low", "capability_classes": ["tier_4", "profile_a"], "input_per_m": 1.00, "output_per_m": 5.00, "roles": ["profile_a_eco", "tier_4"] },
+        { "id": "gpt-6.1-terra-medium", "name": "GPT-6.1 Terra (Medium)", "class": "eco", "effort": "medium", "capability_classes": ["profile_a", "profile_b"], "input_per_m": 1.00, "output_per_m": 5.00, "roles": ["profile_b_eco"] },
+        { "id": "gemini-4-hydrogen-medium", "name": "Gemini 4 Hydrogen (Medium)", "class": "eco", "effort": "medium", "capability_classes": ["distillation_and_spec", "logs_above_272k"], "input_per_m": 1.50, "output_per_m": 7.50, "roles": ["distillation_eco", "logs_above_272k"] },
+        { "id": "gemini-4-hydrogen-high", "name": "Gemini 4 Hydrogen (High)", "class": "balanced", "effort": "high", "capability_classes": ["distillation_and_spec", "unverified_review"], "input_per_m": 1.50, "output_per_m": 7.50, "roles": ["distillation_quality", "unverified_review"] },
+        { "id": "gpt-6.2-sol-low", "name": "GPT-6.2 Sol (Low)", "class": "eco", "effort": "low", "capability_classes": ["profile_a", "profile_b"], "input_per_m": 2.00, "cached_input_per_m": 0.10, "output_per_m": 10.00, "input_per_m_above_272k": 4.00, "output_per_m_above_272k": 15.00, "roles": ["profile_a_eco", "profile_b_eco_alt"] },
+        { "id": "gpt-6.2-sol-medium", "name": "GPT-6.2 Sol (Medium)", "class": "balanced", "effort": "medium", "capability_classes": ["profile_a", "profile_b", "distillation_and_spec"], "input_per_m": 2.00, "cached_input_per_m": 0.10, "output_per_m": 10.00, "input_per_m_above_272k": 4.00, "output_per_m_above_272k": 15.00, "roles": ["profile_a_quality", "profile_b_quality", "profile_c_split_eco"] },
+        { "id": "claude-sonnet-5.5", "name": "Claude Sonnet 5.5", "class": "balanced", "effort": "medium", "capability_classes": ["profile_a", "profile_b", "distillation_and_spec"], "input_per_m": 2.00, "cached_input_per_m": 0.10, "output_per_m": 10.00, "roles": ["profile_b_quality_alt"] },
+        { "id": "gemini-4-neon-medium", "name": "Gemini 4 Neon (Medium)", "class": "balanced", "effort": "medium", "capability_classes": ["profile_a", "profile_b"], "input_per_m": 3.00, "cached_input_per_m": 0.15, "output_per_m": 15.00, "roles": ["profile_b_quality_alt"] },
+        { "id": "gpt-6.2-sol-high", "name": "GPT-6.2 Sol (High)", "class": "premium", "effort": "high", "capability_classes": ["profile_c"], "input_per_m": 2.00, "cached_input_per_m": 0.10, "output_per_m": 10.00, "input_per_m_above_272k": 4.00, "output_per_m_above_272k": 15.00, "roles": ["profile_c_quality"] },
+        { "id": "gemini-4-neon-high", "name": "Gemini 4 Neon (High)", "class": "premium", "effort": "high", "capability_classes": ["profile_c"], "input_per_m": 3.00, "cached_input_per_m": 0.15, "output_per_m": 15.00, "roles": ["profile_c_quality_above_272k"] },
+        { "id": "claude-opus-5.5", "name": "Claude Opus 5.5", "class": "premium", "effort": "high", "capability_classes": ["profile_c"], "input_per_m": 4.00, "cached_input_per_m": 0.20, "output_per_m": 20.00, "roles": ["frontier_exception"] },
+        { "id": "gpt-6.2-astra", "name": "GPT-6.2 Astra", "class": "premium", "effort": "high", "capability_classes": ["profile_c"], "input_per_m": 8.00, "cached_input_per_m": 0.40, "output_per_m": 40.00, "input_per_m_above_272k": 16.00, "output_per_m_above_272k": 60.00, "roles": ["frontier_exception"] }
+      ]
     },
     "generic": {
       "tier_1": ["deep-reasoning-efficient-mini"],

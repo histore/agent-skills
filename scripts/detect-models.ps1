@@ -34,10 +34,165 @@ param(
     [int]$MaxAgeHours = 24,
 
     [Parameter(Mandatory = $false)]
-    [switch]$Force
+    [switch]$Force,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$Offline,
+
+    [Parameter(Mandatory = $false)]
+    [string[]]$AllowedModels
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
+
+function Resolve-AvailableModel {
+    param(
+        [string[]]$Candidates,
+        [string[]]$AvailableIds,
+        [string]$DefaultFallback
+    )
+    $cleanCandidates = @($Candidates | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if (-not $AvailableIds -or $AvailableIds.Count -eq 0) {
+        if ($cleanCandidates.Count -gt 0) { return $cleanCandidates[0] }
+        return $DefaultFallback
+    }
+    foreach ($candidate in $cleanCandidates) {
+        $match = $AvailableIds | Where-Object { $_ -ieq $candidate } | Select-Object -First 1
+        if ($match) { return $match }
+    }
+    if ($DefaultFallback) { return $DefaultFallback }
+    return $AvailableIds[0]
+}
+
+function Get-EstimatedTaskCostUsd {
+    param(
+        $ModelEntry,
+        $TaskProfile,
+        $EffortMultipliers,
+        [bool]$IsEco
+    )
+    if (-not $ModelEntry -or -not $TaskProfile) { return [double]::MaxValue }
+    $passes = if ($IsEco) { [double]$TaskProfile.eco_expected_passes } else { [double]$TaskProfile.quality_expected_passes }
+    $effort = if ($ModelEntry.effort) { "$($ModelEntry.effort)" } else { "medium" }
+    $effortMult = if ($EffortMultipliers -and $EffortMultipliers.$effort) { [double]$EffortMultipliers.$effort } else { 1.0 }
+    $inRate = [double]$ModelEntry.input_per_m
+    $cachedRate = if ($null -ne $ModelEntry.cached_input_per_m) { [double]$ModelEntry.cached_input_per_m } else { [math]::Round($inRate * 0.1, 4) }
+    $outRate = [double]$ModelEntry.output_per_m
+
+    $uncachedCost = ([double]$TaskProfile.uncached_input_k / 1000.0) * $inRate
+    $cachedCost = ([double]$TaskProfile.cached_input_k / 1000.0) * $cachedRate * [math]::Max(1.0, $passes)
+    $outputCost = ([double]$TaskProfile.output_k / 1000.0) * $outRate * $effortMult * $passes
+    return [math]::Round(($uncachedCost + $cachedCost + $outputCost), 4)
+}
+
+function Select-CapabilityFirstPair {
+    param(
+        [string]$TaskClass,
+        [array]$Catalog,
+        [string[]]$AvailableIds,
+        $TaskCostModel,
+        $FallbackPair
+    )
+    if (-not $Catalog -or $Catalog.Count -eq 0 -or -not $TaskCostModel) {
+        return $null
+    }
+    $taskProfile = $TaskCostModel.task_class_profiles.$TaskClass
+    if (-not $taskProfile) { return $null }
+    $effortMults = $TaskCostModel.effort_output_multipliers
+
+    $qualified = @($Catalog | Where-Object {
+        ($_.capability_classes -contains $TaskClass) -and
+        ((-not $AvailableIds) -or ($AvailableIds.Count -eq 0) -or ($AvailableIds -contains $_.id))
+    })
+    if ($qualified.Count -eq 0) {
+        return $null
+    }
+
+    $ecoRanked = @($qualified | ForEach-Object {
+        [PSCustomObject]@{
+            entry = $_
+            cost  = Get-EstimatedTaskCostUsd -ModelEntry $_ -TaskProfile $taskProfile -EffortMultipliers $effortMults -IsEco $true
+        }
+    } | Sort-Object cost)
+
+    $qualPool = @($qualified | Where-Object { $_.class -ne "eco" })
+    if ($qualPool.Count -eq 0) { $qualPool = $qualified }
+    $qualRanked = @($qualPool | ForEach-Object {
+        [PSCustomObject]@{
+            entry = $_
+            cost  = Get-EstimatedTaskCostUsd -ModelEntry $_ -TaskProfile $taskProfile -EffortMultipliers $effortMults -IsEco $false
+        }
+    } | Sort-Object cost)
+
+    $ecoPick = $ecoRanked[0]
+    $qualPick = $qualRanked[0]
+    return [ordered]@{
+        eco                       = $ecoPick.entry.id
+        eco_est_task_cost_usd     = $ecoPick.cost
+        quality                   = $qualPick.entry.id
+        quality_est_task_cost_usd = $qualPick.cost
+    }
+}
+
+function Build-EcoQualityMapping {
+    param(
+        $Pairs,
+        [string[]]$AvailableIds,
+        [string]$Platform,
+        [array]$Catalog = @(),
+        $TaskCostModel = $null
+    )
+    if (-not $Pairs) { return [ordered]@{} }
+    if ($Platform -eq "antigravity") {
+        $ecoDistill = Resolve-AvailableModel @($Pairs.distillation_and_spec.eco, "gemini-3.8-flash-medium", "flash") $AvailableIds "flash"
+        $qualDistill = Resolve-AvailableModel @($Pairs.distillation_and_spec.quality, "gemini-4-neon-medium", "inherit") $AvailableIds "inherit"
+        $ecoA = Resolve-AvailableModel @($Pairs.profile_a.eco, "gpt-6.2-sol-low", "gemini-3.8-flash-low", "flash") $AvailableIds "flash"
+        $qualA = Resolve-AvailableModel @($Pairs.profile_a.quality, "gemini-4-neon-medium", "inherit") $AvailableIds "inherit"
+        $ecoB = Resolve-AvailableModel @($Pairs.profile_b.eco, "gpt-6.2-sol-low", "gemini-3.8-flash-medium", "flash") $AvailableIds "flash"
+        $qualB = Resolve-AvailableModel @($Pairs.profile_b.quality, "gemini-4-neon-medium", "claude-sonnet-5-5-medium", "inherit") $AvailableIds "inherit"
+        $qualC = Resolve-AvailableModel @($Pairs.profile_c.quality, "gemini-4-neon-high", "claude-opus-5-5-high", "pro") $AvailableIds "pro"
+        $qualC272 = Resolve-AvailableModel @($Pairs.profile_c.quality_above_272k, "gemini-pro-orchestrator-neon", "pro") $AvailableIds "pro"
+        return [ordered]@{
+            distillation_and_spec = [ordered]@{ eco = $ecoDistill; quality = $qualDistill }
+            profile_a             = [ordered]@{ eco = $ecoA; quality = $qualA }
+            profile_b             = [ordered]@{ eco = $ecoB; quality = $qualB }
+            profile_c             = [ordered]@{ eco = "Split into Profile B phases + $ecoB / $qualB"; quality = $qualC; quality_above_272k = $qualC272 }
+        }
+    }
+
+    $distillRanked = Select-CapabilityFirstPair -TaskClass "distillation_and_spec" -Catalog $Catalog -AvailableIds $AvailableIds -TaskCostModel $TaskCostModel -FallbackPair $Pairs.distillation_and_spec
+    $aRanked = Select-CapabilityFirstPair -TaskClass "profile_a" -Catalog $Catalog -AvailableIds $AvailableIds -TaskCostModel $TaskCostModel -FallbackPair $Pairs.profile_a
+    $bRanked = Select-CapabilityFirstPair -TaskClass "profile_b" -Catalog $Catalog -AvailableIds $AvailableIds -TaskCostModel $TaskCostModel -FallbackPair $Pairs.profile_b
+    $cRanked = Select-CapabilityFirstPair -TaskClass "profile_c" -Catalog $Catalog -AvailableIds $AvailableIds -TaskCostModel $TaskCostModel -FallbackPair $Pairs.profile_c
+
+    $ecoBId = if ($bRanked) { $bRanked.eco } else { Resolve-AvailableModel @($Pairs.profile_b.eco, "gpt-6.2-sol-low", "mai-code-2") $AvailableIds $Pairs.profile_b.eco }
+    $qualBId = if ($bRanked) { $bRanked.quality } else { Resolve-AvailableModel @($Pairs.profile_b.quality, "gemini-4-neon-medium", "claude-sonnet-5.5") $AvailableIds $Pairs.profile_b.quality }
+    $qualC272 = Resolve-AvailableModel @($Pairs.profile_c.quality_above_272k, "gemini-4-hydrogen-high") $AvailableIds $Pairs.profile_c.quality_above_272k
+
+    return [ordered]@{
+        ranking_strategy      = "capability_class_first_then_estimated_task_cost"
+        distillation_and_spec = if ($distillRanked) { $distillRanked } else { [ordered]@{ eco = (Resolve-AvailableModel @($Pairs.distillation_and_spec.eco, "gpt-6.1-terra-medium") $AvailableIds $Pairs.distillation_and_spec.eco); quality = (Resolve-AvailableModel @($Pairs.distillation_and_spec.quality, "gpt-6.2-sol-medium") $AvailableIds $Pairs.distillation_and_spec.quality) } }
+        profile_a             = if ($aRanked) { $aRanked } else { [ordered]@{ eco = (Resolve-AvailableModel @($Pairs.profile_a.eco, "gpt-6.2-sol-low", "claude-haiku-5.5") $AvailableIds $Pairs.profile_a.eco); quality = (Resolve-AvailableModel @($Pairs.profile_a.quality, "claude-sonnet-5.5") $AvailableIds $Pairs.profile_a.quality) } }
+        profile_b             = if ($bRanked) { $bRanked } else { [ordered]@{ eco = $ecoBId; quality = $qualBId } }
+        profile_c             = [ordered]@{
+            eco                       = "Split into Profile B phases + $ecoBId / $qualBId"
+            quality                   = if ($cRanked) { $cRanked.quality } else { Resolve-AvailableModel @($Pairs.profile_c.quality, "gemini-4-neon-high", "claude-opus-5.5") $AvailableIds $Pairs.profile_c.quality }
+            quality_est_task_cost_usd = if ($cRanked) { $cRanked.quality_est_task_cost_usd } else { $null }
+            quality_above_272k        = $qualC272
+        }
+    }
+}
+
+# Helper: Load SSOT model-tiers.json relative to script location
+$ssotPath = Join-Path (Split-Path -Parent $PSScriptRoot) "rules\model-tiers.json"
+$ssot = $null
+if (Test-Path $ssotPath) {
+    try {
+        $ssot = [System.IO.File]::ReadAllText($ssotPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    } catch {
+        $ssot = $null
+    }
+}
 
 # 1. Determine persistent cache location across sessions & skills
 if (-not $CachePath) {
@@ -96,14 +251,15 @@ $result = [ordered]@{
     cost_guardrail     = [ordered]@{
         enabled                            = $true
         max_routine_cost_class             = "balanced"
-        flagship_threshold_input_per_m     = 4.00
-        flagship_threshold_output_per_m    = 20.00
+        flagship_threshold_input_per_m     = if ($ssot -and $ssot.cost_efficiency_policy.cost_guardrail.routine_task_thresholds) { $ssot.cost_efficiency_policy.cost_guardrail.routine_task_thresholds.flagship_cost_threshold_input_per_m } else { 1.50 }
+        flagship_threshold_output_per_m    = if ($ssot -and $ssot.cost_efficiency_policy.cost_guardrail.routine_task_thresholds) { $ssot.cost_efficiency_policy.cost_guardrail.routine_task_thresholds.flagship_cost_threshold_output_per_m } else { 8.00 }
         throttle_routine_to_cost_efficient = $true
     }
-    supports_subagents = $false
-    supports_hooks     = $false
-    detected_models    = @()
-    recommended_tiers  = [ordered]@{}
+    supports_subagents  = $false
+    supports_hooks      = $false
+    detected_models     = @()
+    recommended_tiers   = [ordered]@{}
+    eco_quality_mapping = [ordered]@{}
 }
 
 # 3.1. Probe for Antigravity (agy CLI or Antigravity runtime environment)
@@ -168,6 +324,13 @@ if ($isAntigravityEnv) {
             tier_4_deterministic  = if ($flashLow) { $flashLow } elseif ($flashMed) { $flashMed } else { "flash" }
         }
     }
+    $availableIds = @()
+    if ($modelList -and $modelList.Count -gt 0) {
+        $availableIds = @($modelList | ForEach-Object { $_.id })
+    }
+    $result.eco_quality_mapping = if ($ssot -and $ssot.cost_efficiency_policy.task_appraisal_and_model_classes.eco_quality_pairs) {
+        Build-EcoQualityMapping -Pairs $ssot.cost_efficiency_policy.task_appraisal_and_model_classes.eco_quality_pairs -AvailableIds $availableIds -Platform "antigravity"
+    } else { [ordered]@{} }
 }
 # 3.2. Probe for standalone GitHub Copilot CLI ('copilot') or gh-copilot extension
 elseif ((Get-Command copilot -ErrorAction SilentlyContinue) -or ($null -ne $env:COPILOT_CLI) -or (Test-Path (Join-Path $HOME ".copilot")) -or ((Get-Command gh -ErrorAction SilentlyContinue) -and ((& gh extension list 2>$null) -match 'gh-copilot'))) {
@@ -176,12 +339,79 @@ elseif ((Get-Command copilot -ErrorAction SilentlyContinue) -or ($null -ne $env:
     $result.execution_mode = "compound_execution"
     $result.supports_subagents = $hasCopilotCli
     $result.supports_hooks = $hasCopilotCli
-    $result.recommended_tiers = [ordered]@{
-        tier_1 = [ordered]@{ reasoning_effort = "high"; strategy = "maximum_thinking"; preferred_family = "gpt-6.2-sol-high / gpt-6.2-sol-xhigh (<=272k) / gemini-4-neon-high (>272k or frontier)" }
-        tier_2 = [ordered]@{ reasoning_effort = "high"; strategy = "unverified_analytical"; preferred_family = "gemini-4-hydrogen-high (no verifier) / gpt-6.2-sol-medium (<=272k, with verifier)" }
-        tier_3 = [ordered]@{ reasoning_effort = "medium"; strategy = "verified_feature_sweet_spot"; preferred_family = "gpt-6.2-sol-medium (<=272k) / gemini-4-neon-medium / mai-code-2" }
-        tier_4 = [ordered]@{ reasoning_effort = "low"; strategy = "routine_verified"; preferred_family = "gpt-6.1-terra-low / gpt-6.2-sol-low / gemini-3.8-flash / claude-haiku-5.5" }
+
+    # Optional 24h-cached online check against GitHub Copilot supported models docs (graceful offline fallback)
+    $docsHtml = $null
+    if (-not $Offline) {
+        try {
+            $resp = Invoke-WebRequest -Uri "https://docs.github.com/en/copilot/reference/supported-ai-models" -TimeoutSec 4 -UseBasicParsing -ErrorAction SilentlyContinue
+            if ($resp -and $resp.StatusCode -eq 200) {
+                $docsHtml = $resp.Content
+            }
+        } catch {
+            $docsHtml = $null
+        }
     }
+
+    # Check local Copilot CLI config for any explicit allowed/selected model hints
+    $copilotConfigPath = Join-Path $HOME ".copilot\config.json"
+    $copilotConfig = $null
+    if (Test-Path $copilotConfigPath) {
+        try {
+            $copilotConfig = [System.IO.File]::ReadAllText($copilotConfigPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        } catch {
+            $copilotConfig = $null
+        }
+    }
+
+    $catalogModels = @()
+    if ($ssot -and $ssot.platform_preferences.copilot.model_catalog) {
+        foreach ($entry in $ssot.platform_preferences.copilot.model_catalog) {
+            $verifiedOnline = $false
+            if ($docsHtml) {
+                $cleanName = ($entry.name -replace '\s*\([^)]*\)', '').Trim()
+                if ($docsHtml -match [regex]::Escape($cleanName) -or $docsHtml -match [regex]::Escape($entry.id)) {
+                    $verifiedOnline = $true
+                }
+            }
+            $catalogModels += [ordered]@{
+                id                 = $entry.id
+                name               = $entry.name
+                class              = $entry.class
+                input_per_m        = $entry.input_per_m
+                output_per_m       = $entry.output_per_m
+                cached_input_per_m = $entry.cached_input_per_m
+                verified_online    = $verifiedOnline
+            }
+        }
+    }
+    $result.detected_models = $catalogModels
+
+    $result.recommended_tiers = [ordered]@{
+        tier_1 = [ordered]@{ reasoning_effort = "high"; strategy = "maximum_thinking_or_split_first"; preferred_family = "Split Profile C -> Profile B (Eco: gpt-6.1-terra-medium / Quality: gpt-6.2-sol-medium); unsplit: gpt-6.2-sol-high (<=272k) / gemini-4-neon-high (>272k)" }
+        tier_2 = [ordered]@{ reasoning_effort = "medium"; strategy = "distillation_and_review"; preferred_family = "Eco: gemini-4-hydrogen-medium | Quality: gemini-4-hydrogen-high (open/contradictory)" }
+        tier_3 = [ordered]@{ reasoning_effort = "medium"; strategy = "verified_feature_sweet_spot"; preferred_family = "Eco: gpt-6.1-terra-medium | Quality: gpt-6.2-sol-medium (<=272k) / gemini-4-neon-medium" }
+        tier_4 = [ordered]@{ reasoning_effort = "low"; strategy = "routine_verified"; preferred_family = "Eco: gpt-6.1-terra-low / mai-code-2-flash / claude-haiku-5.5 | Quality: gpt-6.2-sol-low" }
+    }
+
+    $availableCopilotIds = @()
+    if ($AllowedModels -and $AllowedModels.Count -gt 0) {
+        $availableCopilotIds = @($AllowedModels)
+    } elseif ($copilotConfig -and $copilotConfig.allowed_models -and $copilotConfig.allowed_models.Count -gt 0) {
+        $availableCopilotIds = @($copilotConfig.allowed_models)
+    } elseif ($docsHtml) {
+        $onlineVerified = @($catalogModels | Where-Object { $_.verified_online } | ForEach-Object { $_.id })
+        if ($onlineVerified.Count -gt 0) {
+            $availableCopilotIds = $onlineVerified
+        }
+    }
+
+    $result.eco_quality_mapping = if ($ssot -and $ssot.cost_efficiency_policy.task_appraisal_and_model_classes.eco_quality_pairs) {
+        $mapping = Build-EcoQualityMapping -Pairs $ssot.cost_efficiency_policy.task_appraisal_and_model_classes.eco_quality_pairs -AvailableIds $availableCopilotIds -Platform "copilot" -Catalog $ssot.platform_preferences.copilot.model_catalog -TaskCostModel $ssot.cost_efficiency_policy.cost_guardrail.task_cost_model
+        $mapping["active_cli_model"] = if ($copilotConfig -and $copilotConfig.model) { $copilotConfig.model } else { $null }
+        $mapping["filtered_by_allowlist"] = ($availableCopilotIds.Count -gt 0)
+        $mapping
+    } else { [ordered]@{} }
 }
 # 3.3. Generic LLM Fallback
 else {

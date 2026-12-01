@@ -81,10 +81,10 @@ Preliminary preview of acceptance criteria to be extracted into `docs/features/F
 - **Preview AC-1 (Happy Path)**: Given `<precondition>`, When `<trigger>`, Then `<result>`.
 - **Preview AC-2 (Boundary / Error Case)**: Given `<invalid input>`, When `<action>`, Then `<graceful error>`.
 
-### Recommended Execution Profile & Models (`rules/model-tiers.json`)
-- **Estimated Complexity Profile**: `<Profile A | Profile B | Profile C>`
-- **Feature Planning & Distillation (no local verifier)**: `<e.g. Gemini 4 Hydrogen (High) — or Gemini 4 Carbon (Medium) via manual escalation for fact-sensitive research>`
-- **Implementation & Verification (with local verifier)**: `<e.g. Profile A: GPT-6.1 Terra (Low) / GPT-6.2 Sol (Low) | Profile B: GPT-6.2 Sol (Medium) <=272k or Gemini 4 Neon (Medium) | Profile C: GPT-6.2 Sol (High/xhigh) <=272k or Gemini 4 Neon (High) >272k>`
+### Recommended Execution Profile & Models (`rules/model-tiers.json` — Eco vs. Quality)
+- **Estimated Complexity Profile**: `<Profile A | Profile B | Profile C (prefer splitting into Profile B phases)>`
+- **Feature Planning & Distillation (no local verifier)**: `Eco: Gemini 4 Hydrogen (Medium) | Quality: Gemini 4 Hydrogen (High) — or Gemini 4 Carbon (Medium) via manual escalation for fact-sensitive research`
+- **Implementation & Verification (with local verifier)**: `Eco (safe, longer duration/phased): <Profile A: GPT-6.1 Terra (Low) | Profile B: GPT-6.1 Terra (Medium) | Profile C: Split into Profile B phases> | Quality (safe, faster first-pass): <Profile A/B: GPT-6.2 Sol (Medium) <=272k or Gemini 4 Neon (Medium) | Unsplit Profile C: GPT-6.2 Sol (High) <=272k or Gemini 4 Neon (High) >272k>`
 
 ---
 
