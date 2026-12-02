@@ -531,7 +531,7 @@ fi
 if [ -f "$REPO_ROOT/scripts/run-fast-gate.ps1" ] && [ -f "$REPO_ROOT/scripts/run-fast-gate.sh" ]; then
     assert_condition 0 "run-fast-gate scripts exist (.ps1 and .sh)" "run-fast-gate scripts missing"
     FG_REPO_OUT=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$REPO_ROOT" --json 2>/dev/null || true)
-    if echo "$FG_REPO_OUT" | grep -q '"status":"pass"'; then
+    if echo "$FG_REPO_OUT" | grep -Eq '"status":[[:space:]]*"pass"'; then
         assert_condition 0 "run-fast-gate.sh passes or gracefully bypasses on repository" "run-fast-gate.sh returned failure: $FG_REPO_OUT"
     else
         assert_condition 1 "run-fast-gate.sh passes or gracefully bypasses on repository" "run-fast-gate.sh returned failure: $FG_REPO_OUT"
@@ -549,7 +549,7 @@ if [ -f "$REPO_ROOT/scripts/run-fast-gate.ps1" ] && [ -f "$REPO_ROOT/scripts/run
     printf 'const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\nconst e = 5;\nconst f = 6;\n' > "$FG_GOV_TMP/src/app.js"
     printf -- '---\nid: FEAT-TMP-001\nstatus: PROPOSED\n---\n- [ ] **AC-1**: test\n' > "$FG_GOV_TMP/docs/features/FEAT-TMP-001.md"
     FG_BYPASS=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$FG_GOV_TMP" --skip-lint --max-diff-lines 2 --json 2>/dev/null || true)
-    if echo "$FG_BYPASS" | grep -q '"status":"pass"'; then
+    if echo "$FG_BYPASS" | grep -Eq '"status":[[:space:]]*"pass"'; then
         assert_condition 0 "run-fast-gate.sh bypasses AC-* traceability for PROPOSED specs (AC-2)" "Expected pass for PROPOSED spec: $FG_BYPASS"
     else
         assert_condition 1 "run-fast-gate.sh bypasses AC-* traceability for PROPOSED specs (AC-2)" "Expected pass for PROPOSED spec: $FG_BYPASS"
@@ -561,14 +561,14 @@ if [ -f "$REPO_ROOT/scripts/run-fast-gate.ps1" ] && [ -f "$REPO_ROOT/scripts/run
     fi
     printf -- '---\nid: FEAT-TMP-001\nstatus: IN_PROGRESS\n---\n- [ ] **AC-1**: test\n' > "$FG_GOV_TMP/docs/features/FEAT-TMP-001.md"
     FG_AC_FAIL=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$FG_GOV_TMP" --skip-lint --json 2>/dev/null || true)
-    if echo "$FG_AC_FAIL" | grep -q '"status":"fail"' && echo "$FG_AC_FAIL" | grep -q '"failed_step":"ACTraceability"'; then
+    if echo "$FG_AC_FAIL" | grep -Eq '"status":[[:space:]]*"fail"' && echo "$FG_AC_FAIL" | grep -Eq '"failed_step":[[:space:]]*"ACTraceability"'; then
         assert_condition 0 "run-fast-gate.sh fails Stage-1 when IN_PROGRESS spec has uncovered AC-1 (AC-1)" "Expected ACTraceability fail: $FG_AC_FAIL"
     else
         assert_condition 1 "run-fast-gate.sh fails Stage-1 when IN_PROGRESS spec has uncovered AC-1 (AC-1)" "Expected ACTraceability fail: $FG_AC_FAIL"
     fi
     printf '// AC-1\ntest("AC-1 works", () => {});\n' > "$FG_GOV_TMP/tests/app.test.js"
     FG_AC_PASS=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$FG_GOV_TMP" --skip-lint --json 2>/dev/null || true)
-    if echo "$FG_AC_PASS" | grep -q '"status":"pass"'; then
+    if echo "$FG_AC_PASS" | grep -Eq '"status":[[:space:]]*"pass"'; then
         assert_condition 0 "run-fast-gate.sh passes Stage-1 once AC-1 is referenced in tests (AC-1)" "Expected pass after AC-1 test: $FG_AC_PASS"
     else
         assert_condition 1 "run-fast-gate.sh passes Stage-1 once AC-1 is referenced in tests (AC-1)" "Expected pass after AC-1 test: $FG_AC_PASS"
@@ -1905,6 +1905,21 @@ else
     assert_condition 1 "FEAT-TOOL-004 AC-3: Docs-only repo produces zero [ToolchainGap] warnings" "FEAT-TOOL-004 AC-3 failed: stack=$DOCS_STACK_SH gate=$DOCS_GATE_SH"
 fi
 rm -rf "$TEMP_GAP_DIR"
+
+# 59. Audit Ratchet: Copilot CLI serialized JSON-string toolArgs + permissionDecisionReason + GitTroubleshooter edit tool
+HOOK_STR_FORCE=$(printf '%s' '{"toolName":"bash","toolArgs":"{\"command\":\"git push --force origin main\"}"}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+HOOK_STR_RUST=$(printf '%s' '{"toolName":"edit","toolArgs":"{\"path\":\"src/lib.rs\",\"new_str\":\"unsafe { ptr::read(p) }\"}"}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+if echo "$HOOK_STR_FORCE" | grep -q '"permissionDecision":"deny"' && echo "$HOOK_STR_FORCE" | grep -q '"permissionDecisionReason":' && echo "$HOOK_STR_RUST" | grep -q '"permissionDecision":"deny"'; then
+    assert_condition 0 "Audit Ratchet: hook-pre-tool-guard.sh denies Copilot serialized JSON-string toolArgs and emits permissionDecisionReason" "Copilot serialized toolArgs guard failed: force=$HOOK_STR_FORCE rust=$HOOK_STR_RUST"
+else
+    assert_condition 1 "Audit Ratchet: hook-pre-tool-guard.sh denies Copilot serialized JSON-string toolArgs and emits permissionDecisionReason" "Copilot serialized toolArgs guard failed: force=$HOOK_STR_FORCE rust=$HOOK_STR_RUST"
+fi
+
+if grep -Eq '^tools:.*\bedit\b' "$REPO_ROOT/.github/agents/ask-git-troubleshooter.agent.md"; then
+    assert_condition 0 "Audit Ratchet: ask-git-troubleshooter.agent.md includes 'edit' tool for conflict resolution" "ask-git-troubleshooter.agent.md missing 'edit' tool"
+else
+    assert_condition 1 "Audit Ratchet: ask-git-troubleshooter.agent.md includes 'edit' tool for conflict resolution" "ask-git-troubleshooter.agent.md missing 'edit' tool"
+fi
 
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"

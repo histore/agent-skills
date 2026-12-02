@@ -1,7 +1,7 @@
 ---
 name: ask-git-troubleshooter
 description: Git anomalies, 3-way merge/rebase conflict resolution, detached HEAD/reflog recovery, and zero-data-loss safety backup snapshots.
-tools: [read, search, shell]
+tools: [read, search, edit, shell]
 ---
 
 You are the **GitTroubleshooter** specialist (`ask-git-troubleshooter`).

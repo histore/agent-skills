@@ -85,7 +85,7 @@ with open(sys.argv[2], "r", encoding="utf-8", errors="ignore") as pf:
 def emit(resolved_fmt, deny, reason=""):
     if resolved_fmt == "copilot":
         if deny:
-            print(json.dumps({"permissionDecision": "deny", "reason": reason}, separators=(",", ":")))
+            print(json.dumps({"permissionDecision": "deny", "permissionDecisionReason": reason, "reason": reason}, separators=(",", ":")))
         else:
             print("{}")
     else:
@@ -113,10 +113,17 @@ else:
 args = {}
 if isinstance(payload, dict):
     tc = payload.get("toolCall")
-    if isinstance(tc, dict) and isinstance(tc.get("args"), dict):
-        args = tc["args"]
-    elif isinstance(payload.get("toolArgs"), dict):
-        args = payload["toolArgs"]
+    if isinstance(tc, dict) and tc.get("args") is not None:
+        raw_args = tc["args"]
+    else:
+        raw_args = payload.get("toolArgs")
+    if isinstance(raw_args, str) and raw_args.strip():
+        try:
+            raw_args = json.loads(raw_args)
+        except Exception:
+            raw_args = {}
+    if isinstance(raw_args, dict):
+        args = raw_args
 
 cmd = str(args.get("CommandLine") or args.get("command") or "")
 path = str(args.get("Path") or args.get("path") or args.get("file_path") or "")
@@ -173,13 +180,13 @@ elif echo "$RAW_PAYLOAD" | grep -Eqi '(^|[^[:alnum:]_])git[[:space:]].*reset.*--
   DENY_REASON="Destructive 'git reset --hard' is blocked by agent-skills PreToolUse guardrail. Create a safety snapshot via diagnose-git-state and confirm with the user first."
 elif echo "$RAW_PAYLOAD" | grep -Eqi '(^|[^[:alnum:]_])git[[:space:]].*(add|stage|commit)[[:space:]].*(^|[[:space:]"'\''/\\])(_agents|\.agents)($|[[:space:]"'\''/\\])'; then
   DENY_REASON="Submodule Isolation Guardrail: staging or committing '_agents' or '.agents' submodule paths in host workspace commits is prohibited."
-elif echo "$RAW_PAYLOAD" | grep -Eqi '\.rs"' && echo "$RAW_PAYLOAD" | grep -Eq '(^|[^[:alnum:]_])unsafe[[:space:]]*(\{|fn([^[:alnum:]_]|$)|trait([^[:alnum:]_]|$)|impl([^[:alnum:]_]|$)|extern([^[:alnum:]_]|$))|#\[unsafe\('; then
+elif echo "$RAW_PAYLOAD" | grep -Eqi '\.rs\\?"' && echo "$RAW_PAYLOAD" | grep -Eq '(^|[^[:alnum:]_])unsafe[[:space:]]*(\{|fn([^[:alnum:]_]|$)|trait([^[:alnum:]_]|$)|impl([^[:alnum:]_]|$)|extern([^[:alnum:]_]|$))|#\[unsafe\('; then
   DENY_REASON="Safe Rust Invariant: 'unsafe' constructs and Rust 2024 '#[unsafe(...)]' attributes are strictly prohibited in Rust codebases."
 fi
 
 if [[ -n "$DENY_REASON" ]]; then
   if [[ "$RESOLVED_FMT" == "copilot" ]]; then
-    echo "{\"permissionDecision\":\"deny\",\"reason\":\"${DENY_REASON}\"}"
+    echo "{\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"${DENY_REASON}\",\"reason\":\"${DENY_REASON}\"}"
   else
     echo "{\"decision\":\"deny\",\"reason\":\"${DENY_REASON}\"}"
   fi
