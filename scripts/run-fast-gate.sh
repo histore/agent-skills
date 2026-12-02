@@ -426,7 +426,7 @@ print(json.dumps({
     "bypassed_code_gate": byp_s == "true",
     "errors": errs,
     "warnings": warns,
-}))
+}, separators=(",", ":")))
 EOF
   else
     ERR_ARR=""
