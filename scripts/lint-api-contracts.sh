@@ -9,6 +9,7 @@ JSON_OUTPUT=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --repo-root)
+            if [[ $# -lt 2 ]]; then echo "Error: --repo-root requires a value" >&2; exit 1; fi
             REPO_ROOT="$2"
             shift 2
             ;;
@@ -33,36 +34,45 @@ if [[ -z "$REPO_ROOT" ]]; then
     REPO_ROOT="$(pwd)"
 fi
 
+PY_BIN=""
+if command -v python3 &>/dev/null && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+    PY_BIN="python3"
+elif command -v python &>/dev/null && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+    PY_BIN="python"
+fi
+
 CONTRACT_FILES=()
 while IFS= read -r f; do
     [ -n "$f" ] && CONTRACT_FILES+=("$f")
-done < <(find "$REPO_ROOT" -type f \( -name "openapi.json" -o -name "openapi.yaml" -o -name "openapi.yml" -o -name "swagger.json" -o -name "swagger.yaml" -o -name "*.proto" -o -name "*.graphql" -o -name "*.gql" \) -not -path "*/.git/*" -not -path "*/_agents/*" -not -path "*/.agents/*" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/bin/*" -not -path "*/obj/*" 2>/dev/null || true)
+done < <(find "$REPO_ROOT" -type f \( -iname "*openapi.json" -o -iname "*openapi.yaml" -o -iname "*openapi.yml" -o -iname "*swagger.json" -o -iname "*swagger.yaml" -o -iname "*swagger.yml" -o -iname "*.proto" -o -iname "*.graphql" -o -iname "*.gql" \) -not -path "*/.git/*" -not -path "*/_agents/*" -not -path "*/.agents/*" -not -path "*/node_modules/*" -not -path "*/target/*" -not -path "*/bin/*" -not -path "*/obj/*" 2>/dev/null || true)
 
 ERRORS=()
 WARNINGS=()
 
 for file in "${CONTRACT_FILES[@]:-}"; do
     [ -z "$file" ] && continue
+    [ ! -s "$file" ] && continue
     base=$(basename "$file")
+    base_lc=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')
 
     # 1. OpenAPI JSON
-    if [[ "$base" == *openapi.json ]] || [[ "$base" == *swagger.json ]]; then
-        if command -v python3 &>/dev/null; then
+    if [[ "$base_lc" =~ (openapi|swagger).*\.json$ ]]; then
+        if [[ -n "$PY_BIN" ]]; then
             while IFS=$'\t' read -r lvl msg; do
                 [ -z "$msg" ] && continue
                 if [ "$lvl" = "ERR" ]; then ERRORS+=("$msg"); else WARNINGS+=("$msg"); fi
-            done < <(python3 - "$file" "$base" << 'PYEOF' 2>/dev/null | tr -d '\r' || true
+            done < <("$PY_BIN" - "$file" "$base" << 'PYEOF' 2>/dev/null | tr -d '\r' || true
 import json, re, sys
 fp, name = sys.argv[1], sys.argv[2]
 try:
-    with open(fp, 'r', encoding='utf-8') as f:
+    with open(fp, 'r', encoding='utf-8-sig') as f:
         raw = f.read()
     data = json.loads(raw)
-    if not (data.get('openapi') or data.get('swagger')):
+    if not isinstance(data, dict) or not (data.get('openapi') or data.get('swagger')):
         print(f"ERR\tOpenAPI file '{name}' missing root 'openapi' or 'swagger' version specification.")
-    if not data.get('info'):
+    if isinstance(data, dict) and data.get('info') is None:
         print(f"WARN\tOpenAPI file '{name}' missing 'info' section.")
-    if not data.get('paths'):
+    if isinstance(data, dict) and data.get('paths') is None:
         print(f"WARN\tOpenAPI file '{name}' missing 'paths' section.")
     for m in re.finditer(r'"\$ref"\s*:\s*"#/([^"]+)"', raw):
         curr = data
@@ -90,14 +100,14 @@ PYEOF
             fi
         fi
     # 2. Protobuf (.proto)
-    elif [[ "$base" == *.proto ]]; then
-        if ! grep -qE 'syntax\s*=\s*"proto[23]";' "$file"; then
+    elif [[ "$base_lc" == *.proto ]]; then
+        if ! grep -qE 'syntax[[:space:]]*=[[:space:]]*"proto[23]";' "$file"; then
             WARNINGS+=("Protobuf file '$base' missing explicit 'syntax = \"proto3\";' declaration.")
         fi
-        if command -v python3 &>/dev/null; then
+        if [[ -n "$PY_BIN" ]]; then
             while IFS= read -r dup_err; do
                 [ -n "$dup_err" ] && ERRORS+=("$dup_err")
-            done < <(python3 - "$file" "$base" << 'PYEOF' 2>/dev/null | tr -d '\r' || true
+            done < <("$PY_BIN" - "$file" "$base" << 'PYEOF' 2>/dev/null | tr -d '\r' || true
 import re, sys
 fp, name = sys.argv[1], sys.argv[2]
 with open(fp, 'r', encoding='utf-8', errors='ignore') as f:
@@ -115,8 +125,8 @@ PYEOF
             )
         fi
     # 3. GraphQL
-    elif [[ "$base" == *.graphql ]] || [[ "$base" == *.gql ]]; then
-        if ! grep -qE '\b(type|schema|query|mutation|input|interface|enum)\b' "$file"; then
+    elif [[ "$base_lc" == *.graphql ]] || [[ "$base_lc" == *.gql ]]; then
+        if ! grep -qE '(^|[^[:alnum:]_])(type|schema|query|mutation|input|interface|enum)([^[:alnum:]_]|$)' "$file"; then
             WARNINGS+=("GraphQL file '$base' contains no standard GraphQL type declarations.")
         fi
     fi
@@ -160,10 +170,14 @@ if [ "$JSON_OUTPUT" = true ]; then
     WARN_JSON=$(api_json_arr "${WARNINGS[@]:-}")
     echo "{\"status\":\"$STATUS\",\"contracts_count\":${#CONTRACT_FILES[@]},\"errors_count\":${#ERRORS[@]},\"warnings_count\":${#WARNINGS[@]},\"errors\":$ERR_JSON,\"warnings\":$WARN_JSON,\"message\":\"$(api_json_esc "$MSG")\"}"
 else
+    echo "============================================="
     echo "API Contract Lint Summary"
+    echo "============================================="
     echo "Status: $STATUS"
     echo "Contracts Scanned: ${#CONTRACT_FILES[@]}"
     echo "Errors: ${#ERRORS[@]}, Warnings: ${#WARNINGS[@]}"
+    for err in "${ERRORS[@]:-}"; do [ -n "$err" ] && echo "  [ERROR] $err"; done
+    for warn in "${WARNINGS[@]:-}"; do [ -n "$warn" ] && echo "  [WARN] $warn"; done
 fi
 
 if [ "$STRICT" = true ] && [ "$STATUS" != "pass" ]; then

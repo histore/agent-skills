@@ -44,6 +44,7 @@ $repoRoot = (Resolve-Path (Join-Path $scriptDir "..")).Path
 if (-not $TargetPath) {
     $TargetPath = (Get-Location).Path
 }
+$TargetPath = (Resolve-Path $TargetPath).Path.TrimEnd('\', '/')
 
 # 1. Resolve rules file (host project TargetPath takes precedence over submodule repoRoot)
 if (-not $RulesPath) {
@@ -143,7 +144,7 @@ $importRegex = '^\s*(#include\s+[<"]|use\s+|import\s+|using\s+|from\s+)([^;>"]+)
 $funcRegex = '^\s*((pub(\([^)]+\))?\s+)?(async\s+)?fn\s+\w+|def\s+\w+|func\s+(\([^)]+\)\s*)?\w+|function\s+\w+\s*\(|(@Composable\s+)?((public|private|protected|internal)\s+)?(expect\s+|actual\s+|override\s+|inline\s+|suspend\s+)*fun\s+\w+|(public|private|protected|internal)\s+(static\s+|async\s+|virtual\s+|override\s+)*[\w<>[\],\s]+\s+\w+\s*\(|(virtual\s+|static\s+|inline\s+|explicit\s+)*[\w:<>~*&]+\s+[\w:~]+\s*\([^;]*$)'
 
 foreach ($filePath in $filesToScan) {
-    $relPath = $filePath.Replace($TargetPath + "\", "").Replace($TargetPath + "/", "")
+    $relPath = $filePath.Replace($TargetPath + "\", "").Replace($TargetPath + "/", "").Replace('\', '/')
     $lines = @(Get-Content -Path $filePath -Encoding UTF8)
 
     # Metric 1: Max file lines

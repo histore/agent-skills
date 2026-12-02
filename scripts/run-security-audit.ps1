@@ -145,7 +145,8 @@ if ($hasPython) {
         $pyOut = pip-audit -f json 2>$null
         try {
             $pyJson = $pyOut | ConvertFrom-Json
-            $vulnCount = if ($pyJson.dependencies) { @($pyJson.dependencies | Where-Object { $_.vulns -and $_.vulns.Count -gt 0 }).Count } else { 0 }
+            $depsList = if ($pyJson -is [System.Array]) { $pyJson } elseif ($pyJson.dependencies) { $pyJson.dependencies } else { @() }
+            $vulnCount = @($depsList | Where-Object { $_.vulns -and $_.vulns.Count -gt 0 }).Count
             $totalVulnerabilities += $vulnCount
             $auditsRun.Add([PSCustomObject]@{
                 ecosystem = "Python"

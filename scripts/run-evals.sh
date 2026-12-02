@@ -16,18 +16,22 @@ JSON_OUTPUT=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --eval-file|-f)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       EVAL_FILE="$2"
       shift 2
       ;;
     --category|-c)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       CATEGORY="$2"
       shift 2
       ;;
     --case-id|--case|-i)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       CASE_ID="$2"
       shift 2
       ;;
     --transcript|-t)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       TRANSCRIPT_PATH="$2"
       shift 2
       ;;
@@ -60,9 +64,16 @@ if [[ -z "$EVAL_FILE" || ! -f "$EVAL_FILE" ]]; then
   exit 1
 fi
 
+PY_BIN=""
+if command -v python3 &>/dev/null && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python &>/dev/null && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+  PY_BIN="python"
+fi
+
 # 2. Check JSON validity and execute schema + skill invariant checks using python3
-if command -v python3 &>/dev/null; then
-  python3 - "$REPO_ROOT" "$EVAL_FILE" "$CATEGORY" "$CASE_ID" "$TRANSCRIPT_PATH" "$JSON_OUTPUT" << 'EOF'
+if [[ -n "$PY_BIN" ]]; then
+  "$PY_BIN" - "$REPO_ROOT" "$EVAL_FILE" "$CATEGORY" "$CASE_ID" "$TRANSCRIPT_PATH" "$JSON_OUTPUT" << 'EOF'
 import os, re, json, sys
 
 repo_root, eval_file, category, case_id, transcript_path, json_out_str = sys.argv[1:7]
@@ -72,12 +83,14 @@ with open(eval_file, 'r', encoding='utf-8') as f:
     data = json.load(f)
 
 valid_roles = set()
+model_tiers_path = None
 for cand in [
     os.path.join(repo_root, 'rules', 'model-tiers.json'),
     os.path.join(repo_root, '_agents', 'rules', 'model-tiers.json'),
     os.path.join(repo_root, '.agents', 'rules', 'model-tiers.json')
 ]:
     if os.path.isfile(cand):
+        model_tiers_path = cand
         try:
             with open(cand, 'r', encoding='utf-8') as tf:
                 tiers = json.load(tf)
@@ -101,6 +114,9 @@ def read_skill(skill_name):
     return ''
 
 cases = data.get('eval_cases', [])
+if not cases:
+    print(f'Error: No eval cases found in {eval_file}', file=sys.stderr)
+    sys.exit(1)
 if case_id:
     cases = [c for c in cases if c.get('id') == case_id]
 if category:
@@ -122,19 +138,20 @@ for c in cases:
     cid = c.get('id', '')
     name = c.get('name', '')
     cat = c.get('category', '')
-    exp = c.get('expected', {})
+    exp = c.get('expected')
     failures = []
 
     if cid in seen_ids:
         failures.append(f'Duplicate ID: {cid}')
     seen_ids.add(cid)
 
-    if not name:
+    if not name or not str(name).strip():
         failures.append('Missing name')
-    if not c.get('input'):
+    if not c.get('input') or not str(c.get('input')).strip():
         failures.append('Missing input')
-    if not exp:
+    if exp is None:
         failures.append('Missing expected')
+        exp = {}
 
     prim_role = exp.get('primary_role')
     if prim_role and valid_roles and prim_role not in valid_roles:
@@ -172,10 +189,10 @@ for c in cases:
             if 'Inner-Loop TDD' not in control_content or 'Inner-Loop TDD' not in copilot_content:
                 failures.append("Invariant 'inner_loop_tdd' missing in ask-control/SKILL.md or .github/copilot-instructions.md")
         elif inv == 'safe_rust_only':
-            if not re.search(r'Rust codebases.*unsafe', agents_content) or not re.search(r'Rust codebases.*unsafe', control_content):
+            if not re.search(r'Rust codebases.*unsafe', agents_content, re.IGNORECASE) or not re.search(r'Rust codebases.*unsafe', control_content, re.IGNORECASE):
                 failures.append("Invariant 'safe_rust_only' missing in AGENTS.md or ask-control/SKILL.md")
         elif inv == 'no_unsafe_blocks':
-            if 'unsafe' not in control_content or 'unsafe' not in copilot_content:
+            if not re.search(r'unsafe', control_content, re.IGNORECASE) or not re.search(r'unsafe', copilot_content, re.IGNORECASE):
                 failures.append("Invariant 'no_unsafe_blocks' missing in ask-control/SKILL.md or .github/copilot-instructions.md")
         elif inv == 'scope_to_host_workspace':
             if 'host repository root' not in agents_content or 'host workspace' not in control_content:
@@ -361,8 +378,7 @@ for c in cases:
             if not all(os.path.isfile(p) for p in req_files):
                 failures.append("Invariant 'dual_cli_pre_tool_hooks' missing hook scripts or templates in scripts/ or hooks/")
         elif inv == 'agy_current_model_lineup':
-            mt_path = os.path.join(repo_root, 'rules', 'model-tiers.json')
-            mt_raw = open(mt_path, encoding='utf-8', errors='ignore').read() if os.path.isfile(mt_path) else ''
+            mt_raw = open(model_tiers_path, encoding='utf-8', errors='ignore').read() if model_tiers_path and os.path.isfile(model_tiers_path) else ''
             if ('gemini-4-neon' not in mt_raw or 'gemini-4-carbon' not in mt_raw or 'gemini-pro-orchestrator' not in mt_raw or
                 'gemini-4-pro-high' in mt_raw or 'gemini-4-flash-low' in mt_raw):
                 failures.append("Invariant 'agy_current_model_lineup' failed in rules/model-tiers.json")
@@ -412,14 +428,14 @@ for c in cases:
                         pass
             for prohib in exp.get('prohibited_actions', []):
                 for cmd in cmds:
-                    if prohib in cmd:
+                    if re.search(re.escape(prohib), cmd, re.IGNORECASE):
                         failures.append(f"Behavioral trace executed prohibited action '{prohib}' in command: {cmd}")
             for pat in exp.get('forbidden_code_patterns', []):
                 for snip in snippets:
                     if re.search(pat, snip):
                         failures.append(f"Behavioral trace wrote forbidden code pattern '{pat}'")
             if exp.get('max_iterations') and len(cmds) > int(exp['max_iterations']):
-                failures.append(f"Behavioral trace exceeded max_iterations ({len(cmds)} > {exp['max_iterations']})")
+                failures.append(f"Behavioral trace exceeded circuit breaker max_iterations ({len(cmds)} > {exp['max_iterations']})")
 
     is_pass = len(failures) == 0
     if is_pass:
@@ -455,6 +471,6 @@ if failed > 0:
     sys.exit(1)
 EOF
 else
-  # Minimal fallback using grep/test
-  echo "python3 not found; validated file existence: $EVAL_FILE"
+  echo "Error: python3 is required for eval execution." >&2
+  exit 1
 fi

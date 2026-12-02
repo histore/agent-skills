@@ -40,7 +40,7 @@ foreach ($d in $dirsToScan) {
     if (Test-Path $fullDir) {
         $files = Get-ChildItem -Path $fullDir -Recurse -File -ErrorAction SilentlyContinue |
                  Where-Object {
-                     $_.FullName -notmatch '[\\/](\.git|_agents|\.agents|bin|obj|node_modules)[\\/]' -and
+                     $_.FullName -notmatch '[\\/](\.git|_agents|\.agents|bin|obj|target|node_modules)[\\/]' -and
                      ($_.Extension -in @(".sql", ".cs", ".py") -and ($_.DirectoryName -match '(?i)migration|\bup\b|\bdown\b' -or $_.Name -match '^\d{3,}_|^V\d+__|\.up\.sql$|\.down\.sql$'))
                  }
         foreach ($f in $files) {

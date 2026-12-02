@@ -13,6 +13,7 @@ VERSION_OVERRIDE=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo-root)
+      if [[ $# -lt 2 ]]; then echo "Error: --repo-root requires a value" >&2; exit 1; fi
       REPO_ROOT="$2"
       shift 2
       ;;
@@ -21,6 +22,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --version-override)
+      if [[ $# -lt 2 ]]; then echo "Error: --version-override requires a value" >&2; exit 1; fi
       VERSION_OVERRIDE="$2"
       shift 2
       ;;
@@ -167,9 +169,10 @@ if [[ "$EXECUTE" == "true" ]]; then
     exit 1
   fi
 
-  git -C "$REPO_ROOT" tag -a "$NEXT_TAG" -m "Release $NEXT_TAG" >/dev/null 2>&1
-  git -C "$REPO_ROOT" push origin "$NEXT_TAG" >/dev/null 2>&1
-  TAG_PUSHED=true
+  if git -C "$REPO_ROOT" tag -a "$NEXT_TAG" -m "Release $NEXT_TAG" >/dev/null 2>&1 && \
+     git -C "$REPO_ROOT" push origin "$NEXT_TAG" >/dev/null 2>&1; then
+    TAG_PUSHED=true
+  fi
 fi
 
 sv_json_esc() {
@@ -197,11 +200,14 @@ if [[ "$JSON_OUTPUT" == "true" ]]; then
   FEAT_JSON=$(sv_json_arr "${FEATURES[@]:-}")
   FIX_JSON=$(sv_json_arr "${FIXES[@]:-}")
   NOTES_JSON=$(sv_json_esc "$NOTES")
-  echo "{\"current_branch\":\"$(sv_json_esc "$CURRENT_BRANCH")\",\"is_main\":$([[ "$CURRENT_BRANCH" == "main" ]] && echo true || echo false),\"is_clean\":$IS_CLEAN,\"behind_origin\":$BEHIND_COUNT,\"ahead_origin\":$AHEAD_COUNT,\"current_version\":\"$LATEST_TAG\",\"next_version\":\"$NEXT_TAG\",\"bump_type\":\"$BUMP\",\"commits_analyzed\":$COMMITS_ANALYZED,\"breaking_changes\":$BRK_JSON,\"features\":$FEAT_JSON,\"fixes\":$FIX_JSON,\"release_notes\":\"$NOTES_JSON\",\"tag_pushed\":$TAG_PUSHED}"
+  echo "{\"current_branch\":\"$(sv_json_esc "$CURRENT_BRANCH")\",\"is_main\":$([[ "$CURRENT_BRANCH" == "main" ]] && echo true || echo false),\"is_clean\":$IS_CLEAN,\"behind_origin\":$BEHIND_COUNT,\"ahead_origin\":$AHEAD_COUNT,\"current_version\":\"$(sv_json_esc "$LATEST_TAG")\",\"next_version\":\"$(sv_json_esc "$NEXT_TAG")\",\"bump_type\":\"$BUMP\",\"commits_analyzed\":$COMMITS_ANALYZED,\"breaking_changes\":$BRK_JSON,\"features\":$FEAT_JSON,\"fixes\":$FIX_JSON,\"release_notes\":\"$NOTES_JSON\",\"tag_pushed\":$TAG_PUSHED}"
 else
   if [[ "$TAG_PUSHED" == "true" ]]; then
     echo "Release Tag: SUCCESS $NEXT_TAG created and pushed on main"
   else
-    echo "SemVer Pre-Flight: $LATEST_TAG -> $NEXT_TAG (Bump: $BUMP, Branch: $CURRENT_BRANCH)"
+    echo "SemVer Pre-Flight: $LATEST_TAG -> $NEXT_TAG (Bump: $BUMP, Commits: $COMMITS_ANALYZED, Branch: $CURRENT_BRANCH)"
+    if [[ ${#BREAKING[@]} -gt 0 ]]; then
+      echo "  ! BREAKING CHANGES detected: ${#BREAKING[@]}"
+    fi
   fi
 fi

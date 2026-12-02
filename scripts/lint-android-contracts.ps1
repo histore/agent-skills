@@ -148,7 +148,7 @@ foreach ($filePath in $filesToScan) {
             if ($sigWindow -match '@Composable\s+(?:public\s+)?fun\s+([A-Za-z0-9_]+)\s*\(([^)]*)\)') {
                 $fnName = $Matches[1]
                 $params = $Matches[2]
-                if ($params -notmatch '\bModifier\b') {
+                if ($params -cnotmatch '\bModifier\b') {
                     $warnings.Add([PSCustomObject]@{
                         Rule = "ComposeModifier"
                         File = $relPath
@@ -175,7 +175,7 @@ if ($JsonOutput) {
     if ($status -eq "pass") {
         Write-Host "Android Contract Linter: PASS ($($filesToScan.Count) files, 0 errors, $($warnings.Count) warnings)" -ForegroundColor Green
     } else {
-        Write-Host "Android Contract Linter: FAIL ($($errors.Count) errors, $($warnings.Count) warnings)" -ForegroundColor Red
+        Write-Host "Android Contract Linter: FAIL ($($filesToScan.Count) files, $($errors.Count) errors, $($warnings.Count) warnings)" -ForegroundColor Red
         foreach ($e in $errors) { Write-Host "  [ERROR:$($e.Rule)] $($e.File):$($e.Line) - $($e.Message)" -ForegroundColor Red }
     }
     foreach ($w in $warnings) { Write-Host "  [WARN:$($w.Rule)] $($w.File):$($w.Line) - $($w.Message)" -ForegroundColor Yellow }

@@ -183,8 +183,9 @@ foreach ($rf in $reportFiles) {
                     $totalTests++
                     if ($tc.failure) {
                         $totalFailed++
-                        $msg = if ($tc.failure.message) { $tc.failure.message } else { [string]$tc.failure }
-                        $stack = Clean-StackTrace ([string]$tc.failure)
+                        $failText = if ($tc.failure -is [System.Xml.XmlElement]) { $tc.failure.InnerText } else { [string]$tc.failure }
+                        $msg = if ($tc.failure.message) { $tc.failure.message } elseif ($failText) { $failText.Trim() } else { "" }
+                        $stack = Clean-StackTrace $failText
                         $failures.Add([PSCustomObject]@{
                             TestName = "$($tc.classname).$($tc.name)"
                             Outcome = "Failed"

@@ -121,10 +121,18 @@ $agentsFile = Join-Path $repoRoot "AGENTS.md"
 $agentsContent = if (Test-Path $agentsFile) { Get-Content -Path $agentsFile -Raw -Encoding UTF8 } else { "" }
 $copilotInstrFile = Join-Path $repoRoot ".github\copilot-instructions.md"
 $copilotContent = if (Test-Path $copilotInstrFile) { Get-Content -Path $copilotInstrFile -Raw -Encoding UTF8 } else { "" }
-$controlSkillFile = Join-Path $repoRoot "skills\ask-control\SKILL.md"
-$controlContent = if (Test-Path $controlSkillFile) { Get-Content -Path $controlSkillFile -Raw -Encoding UTF8 } else { "" }
-$contractSkillFile = Join-Path $repoRoot "skills\ask-contract-specialist\SKILL.md"
-$contractContent = if (Test-Path $contractSkillFile) { Get-Content -Path $contractSkillFile -Raw -Encoding UTF8 } else { "" }
+$controlSkillFile = @(
+    (Join-Path $repoRoot "skills\ask-control\SKILL.md"),
+    (Join-Path $repoRoot "_agents\skills\ask-control\SKILL.md"),
+    (Join-Path $repoRoot ".agents\skills\ask-control\SKILL.md")
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+$controlContent = if ($controlSkillFile) { Get-Content -Path $controlSkillFile -Raw -Encoding UTF8 } else { "" }
+$contractSkillFile = @(
+    (Join-Path $repoRoot "skills\ask-contract-specialist\SKILL.md"),
+    (Join-Path $repoRoot "_agents\skills\ask-contract-specialist\SKILL.md"),
+    (Join-Path $repoRoot ".agents\skills\ask-contract-specialist\SKILL.md")
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+$contractContent = if ($contractSkillFile) { Get-Content -Path $contractSkillFile -Raw -Encoding UTF8 } else { "" }
 
 foreach ($tc in $cases) {
     $caseId = $tc.id

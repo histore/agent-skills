@@ -14,6 +14,7 @@ JSON_OUTPUT=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --path)
+      if [[ $# -lt 2 ]]; then echo "Error: --path requires a value" >&2; exit 1; fi
       SCAN_PATH="$2"
       shift 2
       ;;
@@ -80,6 +81,13 @@ add_violation() {
   VIOLATIONS+=("[${rule}] ${file}${loc}: ${msg}")
   VIOLATION_JSON_ITEMS+=("{\"Rule\":\"$(guard_json_esc "$rule")\",\"File\":\"$(guard_json_esc "$file")\",\"Line\":${line_num},\"Message\":\"$(guard_json_esc "$msg")\"}")
 }
+
+PY_BIN=""
+if command -v python3 &>/dev/null && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python &>/dev/null && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+  PY_BIN="python"
+fi
 
 OS_UNAME="$(uname -s 2>/dev/null || echo "")"
 case "$OS_UNAME" in
@@ -180,7 +188,7 @@ if [[ "$SKIP_LINE_ENDINGS" != "true" && ${#FILES[@]} -gt 0 ]]; then
     fi
   fi
 
-  if [[ (-f "$EC_PATH" || ("$HAS_GITATTR" == "true" && -z "$GIT_TOP")) ]] && command -v python3 >/dev/null 2>&1; then
+  if [[ (-f "$EC_PATH" || ("$HAS_GITATTR" == "true" && -z "$GIT_TOP")) && -n "$PY_BIN" ]]; then
     while IFS=$'\t' read -r ov_rel ov_eol; do
       [[ -z "$ov_rel" ]] && continue
       if [[ $'\n'"$EOL_SKIP_LIST"$'\n' == *$'\n'"$ov_rel"$'\n'* || $'\n'"$EOL_LF_LIST"$'\n' == *$'\n'"$ov_rel"$'\n'* || $'\n'"$EOL_CRLF_LIST"$'\n' == *$'\n'"$ov_rel"$'\n'* ]]; then
@@ -191,7 +199,7 @@ if [[ "$SKIP_LINE_ENDINGS" != "true" && ${#FILES[@]} -gt 0 ]]; then
         LF)   EOL_LF_LIST+="${ov_rel}"$'\n' ;;
         CRLF) EOL_CRLF_LIST+="${ov_rel}"$'\n' ;;
       esac
-    done < <(printf '%s\n' "${REL_PATHS[@]}" | python3 -c '
+    done < <(printf '%s\n' "${REL_PATHS[@]}" | "$PY_BIN" -c '
 import os, re, sys
 
 ec_path, ga_path, has_ga, git_top = sys.argv[1], sys.argv[2], sys.argv[3] == "true", sys.argv[4]
@@ -274,8 +282,8 @@ fi
 has_wrong_eol() {
   local target_file="$1"
   local expected="$2"
-  if command -v python3 >/dev/null 2>&1; then
-    python3 - "$target_file" "$expected" << 'PYEOF'
+  if [[ -n "$PY_BIN" ]]; then
+    "$PY_BIN" - "$target_file" "$expected" << 'PYEOF'
 import sys
 fp, exp = sys.argv[1], sys.argv[2]
 data = open(fp, 'rb').read()
@@ -305,8 +313,8 @@ PYEOF
 fix_file_eol() {
   local target_file="$1"
   local expected="$2"
-  if command -v python3 >/dev/null 2>&1; then
-    python3 - "$target_file" "$expected" << 'PYEOF'
+  if [[ -n "$PY_BIN" ]]; then
+    "$PY_BIN" - "$target_file" "$expected" << 'PYEOF'
 import sys
 fp, exp = sys.argv[1], sys.argv[2]
 data = open(fp, 'rb').read()
@@ -320,10 +328,19 @@ PYEOF
     return $?
   fi
   if [[ "$expected" == "CRLF" ]]; then
-    awk -v BINMODE=3 'BEGIN{ORS=""} { sub(/\r$/, ""); printf "%s\r\n", $0 }' "$target_file" > "${target_file}.tmp" && mv "${target_file}.tmp" "$target_file"
+    awk -v BINMODE=3 'BEGIN{ORS=""} { if (NR==1) sub(/^\xef\xbb\xbf/, ""); sub(/\r$/, ""); printf "%s\r\n", $0 }' "$target_file" > "${target_file}.tmp" && mv "${target_file}.tmp" "$target_file"
   else
-    tr -d '\r' < "$target_file" > "${target_file}.tmp" && mv "${target_file}.tmp" "$target_file"
+    LC_ALL=C sed '1s/^\xef\xbb\xbf//' "$target_file" | tr -d '\r' > "${target_file}.tmp" && mv "${target_file}.tmp" "$target_file"
   fi
+}
+
+has_utf8_bom() {
+  local target_file="$1"
+  if [[ -n "$PY_BIN" ]]; then
+    "$PY_BIN" -c 'import sys; b=open(sys.argv[1],"rb").read(3); sys.exit(0 if b==b"\xef\xbb\xbf" else 1)' "$target_file" 2>/dev/null
+    return $?
+  fi
+  [[ "$(head -c 3 "$target_file" | od -An -tx1 2>/dev/null | tr -d ' \n')" == "efbbbf" ]]
 }
 
 # 2. Scan files
@@ -336,17 +353,14 @@ for file in "${FILES[@]}"; do
     add_violation "SubmoduleIsolation" "$rel_path" 0 "Staged change originates inside submodule path '$rel_path'"
   fi
 
-  # Text file check (extension/name allowlist + MIME fallback, skipping 0-byte files)
+  # Text file check (extension/name allowlist matching .ps1, skipping 0-byte files)
   IS_TEXT=false
   if [[ -s "$file" ]]; then
     file_name="$(basename "$file")"
-    if [[ "$file_name" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|json|md|yml|yaml|toml|ps1|psm1|psd1|sh|bash|bat|cmd|axaml|props|targets|xml|txt|csproj|fsproj|vcxproj|config|sln|editorconfig|gitattributes|gitignore|manifest)$ ]] || \
+    file_name_lc="$(printf '%s' "$file_name" | tr '[:upper:]' '[:lower:]')"
+    if [[ "$file_name_lc" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|json|md|yml|yaml|toml|ps1|psm1|psd1|sh|bash|bat|cmd|axaml|props|targets|xml|txt|csproj|fsproj|vcxproj|config|sln|editorconfig|gitattributes|gitignore|manifest)$ ]] || \
        [[ "$file_name" =~ ^(LICENSE|NOTICE|AUTHORS|CODEOWNERS)$ ]]; then
       IS_TEXT=true
-    elif command -v file >/dev/null 2>&1; then
-      if file -b --mime "$file" 2>/dev/null | grep -qE 'text/|application/(json|xml|javascript|x-sh|x-shellscript)'; then
-        IS_TEXT=true
-      fi
     fi
   fi
 
@@ -366,8 +380,12 @@ for file in "${FILES[@]}"; do
       if has_wrong_eol "$file" "$EFF_EOL"; then
         HAS_WRONG_EOL=true
       fi
+      HAS_BOM=false
+      if [[ "$FIX" == "true" ]] && has_utf8_bom "$file"; then
+        HAS_BOM=true
+      fi
 
-      if [[ "$HAS_WRONG_EOL" == "true" ]]; then
+      if [[ "$HAS_WRONG_EOL" == "true" || ( "$FIX" == "true" && "$HAS_BOM" == "true" ) ]]; then
         if [[ "$FIX" == "true" ]]; then
           fix_file_eol "$file" "$EFF_EOL"
           if [[ "$EFF_EOL" == "CRLF" ]]; then
@@ -391,15 +409,14 @@ for file in "${FILES[@]}"; do
     fi
 
     # Safe-Rust check (blocks, pub/async unsafe fn, unsafe impl/trait/extern, Rust 2024 #[unsafe(...)])
-    if [[ "$file" == *.rs ]]; then
-      UNSAFE_LINE=$(sed -E 's#//.*$##; s#"((\\.)|[^"\\])*"#""#g' "$file" | grep -nE '((^|[^[:alnum:]_])unsafe[[:space:]]*(\{|fn([^[:alnum:]_]|$)|impl([^[:alnum:]_]|$)|trait([^[:alnum:]_]|$)|extern([^[:alnum:]_]|$))|#\[[[:space:]]*unsafe[[:space:]]*\()' | head -n 1 | cut -d: -f1 || true)
-      if [[ -n "$UNSAFE_LINE" ]]; then
-        add_violation "SafeRust" "$rel_path" "$UNSAFE_LINE" "Forbidden 'unsafe' construct detected in safe-Rust codebase"
-      fi
+    if [[ "${file_name_lc}" == *.rs ]]; then
+      while IFS=: read -r unsafe_line _; do
+        [[ -n "$unsafe_line" ]] && add_violation "SafeRust" "$rel_path" "$unsafe_line" "Forbidden 'unsafe' construct detected in safe-Rust codebase"
+      done < <(sed -E 's#//.*$##; s#"((\\.)|[^"\\])*"#""#g' "$file" | grep -nE '((^|[^[:alnum:]_])unsafe[[:space:]]*(\{|fn([^[:alnum:]_]|$)|impl([^[:alnum:]_]|$)|trait([^[:alnum:]_]|$)|extern([^[:alnum:]_]|$))|#\[[[:space:]]*unsafe[[:space:]]*\()' || true)
     fi
 
     # Secret patterns
-    if grep -nE -- '-----BEGIN (RSA|EC|DSA|OPENSSH)?\s*PRIVATE KEY-----' "$file" >/dev/null 2>&1; then
+    if grep -nE -- '-----BEGIN (RSA|EC|DSA|OPENSSH)?[[:space:]]*PRIVATE KEY-----' "$file" >/dev/null 2>&1; then
       add_violation "SecretDetection" "$rel_path" 0 "Potential secret detected (Private Key)"
     fi
     if grep -nE -- '(A3T[A-Z0-9]|AKIA|AGPA|AIDA|AROA|AIPA|ANPA|ANVA|ASIA)[A-Z0-9]{16}' "$file" >/dev/null 2>&1; then
@@ -412,33 +429,33 @@ for file in "${FILES[@]}"; do
     # Cross-Cutting Structured Data Syntax Check (JSON, XML, TOML, YAML)
     file_ext_lc="$(printf '%s' "${file_name##*.}" | tr '[:upper:]' '[:lower:]')"
     if [[ "$file_ext_lc" == "json" && ! "$file_name" =~ ^([Tt][Ss][Cc][Oo][Nn][Ff][Ii][Gg]|[Jj][Ss][Cc][Oo][Nn][Ff][Ii][Gg]|[Dd][Ee][Vv][Cc][Oo][Nn][Tt][Aa][Ii][Nn][Ee][Rr]).*\.json$ && ! "$rel_path" =~ (^|/)\.vscode/ ]]; then
-      if command -v jq >/dev/null 2>&1; then
+      if [[ -n "$PY_BIN" ]]; then
+        if ! JSON_ERR=$("$PY_BIN" -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8-sig"))' "$file" 2>&1); then
+          add_violation "DataSyntax" "$rel_path" 0 "Invalid JSON syntax: ${JSON_ERR##*$'\n'}"
+        fi
+      elif command -v jq >/dev/null 2>&1; then
         JSON_ERR=$(jq empty "$file" 2>&1 || true)
         if ! jq empty "$file" >/dev/null 2>&1; then
           add_violation "DataSyntax" "$rel_path" 0 "Invalid JSON syntax: ${JSON_ERR%%$'\n'*}"
         fi
-      elif command -v python3 >/dev/null 2>&1; then
-        if ! JSON_ERR=$(python3 -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8-sig"))' "$file" 2>&1); then
-          add_violation "DataSyntax" "$rel_path" 0 "Invalid JSON syntax: ${JSON_ERR##*$'\n'}"
-        fi
       fi
     elif [[ "$file_ext_lc" =~ ^(xml|csproj|fsproj|props|targets|vcxproj|config|axaml)$ ]]; then
-      if command -v python3 >/dev/null 2>&1; then
-        if ! XML_ERR=$(python3 -c 'import xml.etree.ElementTree as ET, sys; ET.parse(sys.argv[1])' "$file" 2>&1); then
+      if [[ -n "$PY_BIN" ]]; then
+        if ! XML_ERR=$("$PY_BIN" -c 'import xml.etree.ElementTree as ET, sys; ET.parse(sys.argv[1])' "$file" 2>&1); then
           add_violation "DataSyntax" "$rel_path" 0 "Invalid XML syntax: ${XML_ERR##*$'\n'}"
         fi
       fi
     elif [[ "$file_ext_lc" == "toml" ]]; then
-      if command -v python3 >/dev/null 2>&1; then
-        if ! TOML_ERR=$(python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$file" 2>&1); then
+      if [[ -n "$PY_BIN" ]]; then
+        if ! TOML_ERR=$("$PY_BIN" -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$file" 2>&1); then
           if [[ "$TOML_ERR" != *"No module named"* ]]; then
             add_violation "DataSyntax" "$rel_path" 0 "Invalid TOML syntax: ${TOML_ERR##*$'\n'}"
           fi
         fi
       fi
     elif [[ "$file_ext_lc" == "yml" || "$file_ext_lc" == "yaml" ]]; then
-      if command -v python3 >/dev/null 2>&1; then
-        if ! YAML_ERR=$(python3 -c 'import sys, yaml; list(yaml.safe_load_all(open(sys.argv[1], "r", encoding="utf-8-sig")))' "$file" 2>&1); then
+      if [[ -n "$PY_BIN" ]]; then
+        if ! YAML_ERR=$("$PY_BIN" -c 'import sys, yaml; list(yaml.safe_load_all(open(sys.argv[1], "r", encoding="utf-8-sig")))' "$file" 2>&1); then
           if [[ "$YAML_ERR" != *"No module named"* ]]; then
             add_violation "DataSyntax" "$rel_path" 0 "Invalid YAML syntax: ${YAML_ERR##*$'\n'}"
           fi
@@ -469,19 +486,20 @@ if [[ "$JSON_OUTPUT" == "true" ]]; then
   [[ $TOTAL_VIOLATIONS -gt 0 ]] && STATUS="fail"
   echo "{\"status\":\"${STATUS}\",\"scanned_files_count\":${#FILES[@]},\"violations_count\":${TOTAL_VIOLATIONS},\"fixed_count\":${TOTAL_FIXED},\"fixed\":[${FIXED_JSON}],\"violations\":[${VIOLATIONS_JSON}]}"
 else
-  echo "============================================="
-  echo "Deterministic Guardrails Scanner"
-  echo "Scanned Files: ${#FILES[@]} | Violations: $TOTAL_VIOLATIONS"
-  echo "============================================="
+  if [[ $TOTAL_FIXED -gt 0 ]]; then
+    echo "Auto-Remediation: ${TOTAL_FIXED} file(s) fixed"
+    for fx_item in "${FIXED_TEXT_ITEMS[@]}"; do
+      echo "  $fx_item"
+    done
+  fi
   if [[ $TOTAL_VIOLATIONS -eq 0 ]]; then
-    echo "Guardrails Status: PASS (0 violations)"
+    echo "Deterministic Guardrails: PASS (${#FILES[@]} files, 0 violations)"
   else
-    echo "Guardrails Status: FAIL ($TOTAL_VIOLATIONS violations)"
+    echo "Deterministic Guardrails: FAIL ($TOTAL_VIOLATIONS violations in ${#FILES[@]} files)"
     for v in "${VIOLATIONS[@]}"; do
       echo "  $v"
     done
   fi
-  echo "============================================="
 fi
 
 if [[ $TOTAL_VIOLATIONS -gt 0 ]]; then

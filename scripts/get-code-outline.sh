@@ -12,11 +12,12 @@ REPO_ROOT=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --path|-p)
+        --path|-Path|-p)
+            if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
             TARGET_PATH="$2"
             shift 2
             ;;
-        --recurse)
+        --recurse|-Recurse)
             RECURSE=true
             shift
             ;;
@@ -24,7 +25,8 @@ while [[ $# -gt 0 ]]; do
             RECURSE=false
             shift
             ;;
-        --repo-root)
+        --repo-root|-RepoRoot)
+            if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
             REPO_ROOT="$2"
             shift 2
             ;;
@@ -67,15 +69,24 @@ fi
 
 if [[ ! -e "$TARGET_PATH" ]]; then
     if [[ "$JSON_OUTPUT" == "true" ]]; then
-        echo '{"status":"error","message":"Path not found","files":[]}'
+        ESC_TP="${TARGET_PATH//\\/\\\\}"
+        ESC_TP="${ESC_TP//\"/\\\"}"
+        echo "{\"status\":\"error\",\"message\":\"Path not found: ${ESC_TP}\",\"files\":[]}"
     else
         echo "Path not found: $TARGET_PATH" >&2
     fi
     exit 1
 fi
 
-if command -v python3 &>/dev/null; then
-    python3 - "$TARGET_PATH" "$REPO_ROOT" "$RECURSE" "$JSON_OUTPUT" << 'EOF'
+PY_BIN=""
+if command -v python3 &>/dev/null && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+    PY_BIN="python3"
+elif command -v python &>/dev/null && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+    PY_BIN="python"
+fi
+
+if [[ -n "$PY_BIN" ]]; then
+    "$PY_BIN" - "$TARGET_PATH" "$REPO_ROOT" "$RECURSE" "$JSON_OUTPUT" << 'EOF'
 import json
 import os
 import re
@@ -355,13 +366,13 @@ else
     if [[ "$RECURSE" == "true" ]]; then
         while IFS= read -r -d '' file; do
             FILES+=("$file")
-        done < <(find "$TARGET_PATH" -type f \( -name "*.cs" -o -name "*.rs" -o -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" -o -name "*.py" -o -name "*.go" -o -name "*.kt" -o -name "*.java" -o -name "*.c" -o -name "*.cpp" -o -name "*.h" -o -name "*.hpp" -o -name "*.qml" -o -name "*.ps1" -o -name "*.psm1" -o -name "*.sh" -o -name "*.bash" -o -name "*.bat" -o -name "*.cmd" \) \
-            ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/bin/*" ! -path "*/obj/*" ! -path "*/target/*" -print0 2>/dev/null || true)
+        done < <(find "$TARGET_PATH" -type f \( -iname "*.cs" -o -iname "*.rs" -o -iname "*.ts" -o -iname "*.tsx" -o -iname "*.js" -o -iname "*.jsx" -o -iname "*.py" -o -iname "*.go" -o -iname "*.kt" -o -iname "*.java" -o -iname "*.c" -o -iname "*.cpp" -o -iname "*.cc" -o -iname "*.cxx" -o -iname "*.h" -o -iname "*.hpp" -o -iname "*.hxx" -o -iname "*.qml" -o -iname "*.ps1" -o -iname "*.psm1" -o -iname "*.sh" -o -iname "*.bash" -o -iname "*.bat" -o -iname "*.cmd" \) \
+            ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/bin/*" ! -path "*/obj/*" ! -path "*/target/*" ! -path "*/.vs/*" ! -path "*/.pytest_cache/*" -print0 2>/dev/null || true)
     else
         while IFS= read -r -d '' file; do
             FILES+=("$file")
-        done < <(find "$TARGET_PATH" -maxdepth 1 -type f \( -name "*.cs" -o -name "*.rs" -o -name "*.ts" -o -name "*.tsx" -o -name "*.js" -o -name "*.jsx" -o -name "*.py" -o -name "*.go" -o -name "*.kt" -o -name "*.java" -o -name "*.c" -o -name "*.cpp" -o -name "*.h" -o -name "*.hpp" -o -name "*.qml" -o -name "*.ps1" -o -name "*.psm1" -o -name "*.sh" -o -name "*.bash" -o -name "*.bat" -o -name "*.cmd" \) \
-            ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/bin/*" ! -path "*/obj/*" ! -path "*/target/*" -print0 2>/dev/null || true)
+        done < <(find "$TARGET_PATH" -maxdepth 1 -type f \( -iname "*.cs" -o -iname "*.rs" -o -iname "*.ts" -o -iname "*.tsx" -o -iname "*.js" -o -iname "*.jsx" -o -iname "*.py" -o -iname "*.go" -o -iname "*.kt" -o -iname "*.java" -o -iname "*.c" -o -iname "*.cpp" -o -iname "*.cc" -o -iname "*.cxx" -o -iname "*.h" -o -iname "*.hpp" -o -iname "*.hxx" -o -iname "*.qml" -o -iname "*.ps1" -o -iname "*.psm1" -o -iname "*.sh" -o -iname "*.bash" -o -iname "*.bat" -o -iname "*.cmd" \) \
+            ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/bin/*" ! -path "*/obj/*" ! -path "*/target/*" ! -path "*/.vs/*" ! -path "*/.pytest_cache/*" -print0 2>/dev/null || true)
     fi
 fi
 

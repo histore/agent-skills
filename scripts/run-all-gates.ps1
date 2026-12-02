@@ -95,6 +95,7 @@ function Run-Gate {
             Status = "skipped"
             DurationMs = 0
             Message = "Script '$ScriptFile' not found"
+            Output = ""
         }
     }
 

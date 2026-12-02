@@ -19,6 +19,7 @@ JSON_OUTPUT=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo-root)
+      if [[ $# -lt 2 ]]; then echo "Error: --repo-root requires a value" >&2; exit 1; fi
       REPO_ROOT="$2"
       shift 2
       ;;
@@ -70,6 +71,17 @@ if [[ -z "$REPO_ROOT" ]]; then
   fi
 fi
 
+if [[ -d "$REPO_ROOT" ]]; then
+  REPO_ROOT="$(cd "$REPO_ROOT" && pwd)"
+fi
+
+PY_BIN=""
+if command -v python3 &>/dev/null && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python &>/dev/null && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+  PY_BIN="python"
+fi
+
 DO_REVERT_WS=false
 DO_FIX_EOL=false
 if [[ "$REVERT_WS" == "true" || "$DIRECT_MODE" == "true" ]]; then DO_REVERT_WS=true; fi
@@ -100,7 +112,7 @@ CANDIDATES_LIST=$( {
   git -C "$REPO_ROOT" diff --name-only --cached 2>/dev/null || true
   git -C "$REPO_ROOT" diff --name-only 2>/dev/null || true
   printf '%s\n' "$UNTRACKED_LIST"
-} | sort -u )
+} | awk 'NF && !seen[tolower($0)]++' )
 
 # Resolve project-level EOL overrides (.gitattributes / .editorconfig) in a single batch
 EOL_SKIP_LIST=""
@@ -136,7 +148,7 @@ if [[ -n "$CANDIDATES_LIST" ]]; then
     fi
   fi
 
-  if [[ -f "${REPO_ROOT}/.editorconfig" ]] && command -v python3 >/dev/null 2>&1; then
+  if [[ -f "${REPO_ROOT}/.editorconfig" && -n "$PY_BIN" ]]; then
     while IFS=$'\t' read -r ov_rel ov_eol; do
       [[ -z "$ov_rel" ]] && continue
       if [[ $'\n'"$EOL_SKIP_LIST"$'\n' == *$'\n'"$ov_rel"$'\n'* || $'\n'"$EOL_LF_LIST"$'\n' == *$'\n'"$ov_rel"$'\n'* || $'\n'"$EOL_CRLF_LIST"$'\n' == *$'\n'"$ov_rel"$'\n'* ]]; then
@@ -146,7 +158,7 @@ if [[ -n "$CANDIDATES_LIST" ]]; then
         LF)   EOL_LF_LIST+="${ov_rel}"$'\n' ;;
         CRLF) EOL_CRLF_LIST+="${ov_rel}"$'\n' ;;
       esac
-    done < <(printf '%s\n' "$CANDIDATES_LIST" | python3 -c '
+    done < <(printf '%s\n' "$CANDIDATES_LIST" | "$PY_BIN" -c '
 import re, sys
 
 ec_path = sys.argv[1]
@@ -210,8 +222,8 @@ fi
 needs_eol_norm() {
   local target_file="$1"
   local expected="$2"
-  if command -v python3 >/dev/null 2>&1; then
-    python3 - "$target_file" "$expected" << 'PYEOF'
+  if [[ -n "$PY_BIN" ]]; then
+    "$PY_BIN" - "$target_file" "$expected" << 'PYEOF'
 import sys
 fp, exp = sys.argv[1], sys.argv[2]
 data = open(fp, 'rb').read()
@@ -241,8 +253,8 @@ PYEOF
 normalize_eol_file() {
   local target_file="$1"
   local expected="$2"
-  if command -v python3 >/dev/null 2>&1; then
-    python3 - "$target_file" "$expected" << 'PYEOF'
+  if [[ -n "$PY_BIN" ]]; then
+    "$PY_BIN" - "$target_file" "$expected" << 'PYEOF'
 import sys
 fp, exp = sys.argv[1], sys.argv[2]
 data = open(fp, 'rb').read()
@@ -256,9 +268,9 @@ PYEOF
     return $?
   fi
   if [[ "$expected" == "CRLF" ]]; then
-    awk -v BINMODE=3 'BEGIN{ORS=""} { sub(/\r$/, ""); printf "%s\r\n", $0 }' "$target_file" > "${target_file}.tmp" && mv "${target_file}.tmp" "$target_file"
+    awk -v BINMODE=3 'BEGIN{ORS=""} { if (NR==1) sub(/^\xef\xbb\xbf/, ""); sub(/\r$/, ""); printf "%s\r\n", $0 }' "$target_file" > "${target_file}.tmp" && mv "${target_file}.tmp" "$target_file"
   else
-    tr -d '\r' < "$target_file" > "${target_file}.tmp" && mv "${target_file}.tmp" "$target_file"
+    LC_ALL=C sed '1s/^\xef\xbb\xbf//' "$target_file" | tr -d '\r' > "${target_file}.tmp" && mv "${target_file}.tmp" "$target_file"
   fi
 }
 
@@ -267,13 +279,11 @@ is_text_file() {
   [[ -s "$target_file" ]] || return 1
   local file_name
   file_name="$(basename "$target_file")"
-  if [[ "$file_name" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|json|md|yml|yaml|toml|ps1|psm1|psd1|sh|bash|bat|cmd|axaml|props|targets|xml|txt|csproj|fsproj|vcxproj|config|sln|editorconfig|gitattributes|gitignore|manifest)$ ]] || \
+  local file_lc
+  file_lc="$(printf '%s' "$file_name" | tr '[:upper:]' '[:lower:]')"
+  if [[ "$file_lc" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|json|md|yml|yaml|toml|ps1|psm1|psd1|sh|bash|bat|cmd|axaml|props|targets|xml|txt|csproj|fsproj|vcxproj|config|sln|editorconfig|gitattributes|gitignore|manifest)$ ]] || \
      [[ "$file_name" =~ ^(LICENSE|NOTICE|AUTHORS|CODEOWNERS)$ ]]; then
     return 0
-  elif command -v file >/dev/null 2>&1; then
-    if file -b --mime "$target_file" 2>/dev/null | grep -qE 'text/|application/(json|xml|javascript|x-sh|x-shellscript)'; then
-      return 0
-    fi
   fi
   return 1
 }
@@ -357,8 +367,11 @@ while IFS= read -r rel; do
       if [[ "$is_ambiguous" == "true" && "$FORCE_NORMALIZE" != "true" ]]; then
         AMBIGUOUS_FILES+=("$rel")
       elif [[ "$DO_FIX_EOL" == "true" || ( "$is_ambiguous" == "true" && "$FORCE_NORMALIZE" == "true" ) ]]; then
-        normalize_eol_file "$full" "$eff_eol"
-        NORMALIZED_FILES+=("$rel")
+        if normalize_eol_file "$full" "$eff_eol"; then
+          NORMALIZED_FILES+=("$rel")
+        else
+          CRLF_FILES+=("$rel")
+        fi
       else
         CRLF_FILES+=("$rel")
       fi
@@ -386,17 +399,20 @@ fi
 
 if [[ "$HAS_EXEC" == "true" && "$HAS_DECISION_ITEMS" == "false" && ${#SUBMODULE_FILES[@]} -eq 0 && -f "${SCRIPT_DIR}/detect-tech-stack.sh" ]]; then
   STACK_JSON=$(bash "${SCRIPT_DIR}/detect-tech-stack.sh" "$REPO_ROOT" --json 2>/dev/null || echo '{}')
-  if command -v python3 &>/dev/null; then
+  if [[ -n "$PY_BIN" ]]; then
     {
       IFS= read -r FORMAT_CMD || true
       IFS= read -r FORMAT_FIX_CMD || true
-    } < <(python3 - "$STACK_JSON" << 'EOF' 2>/dev/null | tr -d '\r' || true
+    } < <("$PY_BIN" - "$STACK_JSON" << 'EOF' 2>/dev/null | tr -d '\r' || true
 import json, sys
 d = json.loads(sys.argv[1])
 print(d.get('format_check_cmd', ''))
 print(d.get('format_fix_cmd', ''))
 EOF
     )
+  else
+    FORMAT_CMD=$(printf '%s' "$STACK_JSON" | sed -nE 's/.*"format_check_cmd":"([^"]*)".*/\1/p' | head -n 1)
+    FORMAT_FIX_CMD=$(printf '%s' "$STACK_JSON" | sed -nE 's/.*"format_fix_cmd":"([^"]*)".*/\1/p' | head -n 1)
   fi
 
   if [[ -n "$FORMAT_CMD" ]]; then
@@ -419,7 +435,8 @@ EOF
       FORMAT_STATUS="pass"
     else
       if [[ "$FORMAT_FIX" == "true" && -n "$FORMAT_FIX_CMD" && ${#AMBIGUOUS_FILES[@]} -eq 0 ]]; then
-        if (cd "$REPO_ROOT" && eval "$FORMAT_FIX_CMD") >/dev/null 2>&1; then
+        FIX_OUT=""
+        if FIX_OUT=$(cd "$REPO_ROOT" && eval "$FORMAT_FIX_CMD" 2>&1); then
           for rel_fmt in "${HOST_FILES[@]:-}"; do
             [[ -z "$rel_fmt" ]] && continue
             full_fmt="${REPO_ROOT}/${rel_fmt}"
@@ -432,12 +449,13 @@ EOF
             fi
             if [[ "$eff_fmt" == "CRLF" || "$eff_fmt" == "LF" ]]; then
               if needs_eol_norm "$full_fmt" "$eff_fmt"; then
-                normalize_eol_file "$full_fmt" "$eff_fmt"
+                normalize_eol_file "$full_fmt" "$eff_fmt" || true
               fi
             fi
           done
           FORMAT_STATUS="pass"
         else
+          LAST_FMT_OUT="$FIX_OUT"
           FORMAT_STATUS="fail"
         fi
       else
@@ -455,18 +473,40 @@ fi
 GUARDRAILS_STATUS="pass"
 GUARDRAIL_ERRORS=()
 if [[ ${#HOST_FILES[@]} -gt 0 && -f "${SCRIPT_DIR}/scan-guardrails.sh" ]]; then
-  SCAN_ARGS=("--path" "$REPO_ROOT" "--working-tree")
-  if [[ ${#AMBIGUOUS_FILES[@]} -gt 0 || ${#CRLF_FILES[@]} -gt 0 || ${#WS_ONLY_FILES[@]} -gt 0 ]]; then
-    SCAN_ARGS+=("--skip-line-endings")
-  fi
+  SCAN_ARGS=("--path" "$REPO_ROOT" "--working-tree" "--json")
   SCAN_OUT=""
   if ! SCAN_OUT=$(bash "${SCRIPT_DIR}/scan-guardrails.sh" "${SCAN_ARGS[@]}" 2>&1); then
     GUARDRAILS_STATUS="fail"
-    while IFS= read -r line; do
-      [[ -n "${line// /}" ]] && GUARDRAIL_ERRORS+=("$line")
-    done < <(printf '%s\n' "$SCAN_OUT" | grep -E 'FAIL|Violation|\[|Error' | head -n 10 || true)
-    if [[ ${#GUARDRAIL_ERRORS[@]} -eq 0 && -n "$SCAN_OUT" ]]; then
-      GUARDRAIL_ERRORS+=("scan-guardrails.sh failed")
+    if [[ -n "$PY_BIN" ]]; then
+      HANDLED_EOL_LIST=$(printf '%s\n' "${AMBIGUOUS_FILES[@]:-}" "${CRLF_FILES[@]:-}" "${WS_ONLY_FILES[@]:-}")
+      SCAN_PARSED=$("$PY_BIN" - "$SCAN_OUT" "$HANDLED_EOL_LIST" << 'EOF' 2>/dev/null || true
+import json, sys
+try:
+    d = json.loads(sys.argv[1])
+    handled = set(x.strip() for x in sys.argv[2].splitlines() if x.strip())
+    for v in d.get('violations', []):
+        rel_v = str(v.get('File', '')).replace('\\', '/')
+        if v.get('Rule') == 'LineEndings' and rel_v in handled:
+            continue
+        print(f"[{v.get('Rule', 'Guardrail')}] {v.get('File', '')}: {v.get('Message', '')}")
+except Exception:
+    sys.exit(2)
+EOF
+      )
+      if [[ -n "$SCAN_PARSED" ]]; then
+        while IFS= read -r line; do
+          [[ -n "${line// /}" ]] && GUARDRAIL_ERRORS+=("$line")
+        done <<< "$SCAN_PARSED"
+      else
+        GUARDRAILS_STATUS="pass"
+      fi
+    else
+      while IFS= read -r line; do
+        [[ -n "${line// /}" ]] && GUARDRAIL_ERRORS+=("$line")
+      done < <(printf '%s\n' "$SCAN_OUT" | grep -E 'FAIL|Violation|\[|Error' | head -n 10 || true)
+      if [[ ${#GUARDRAIL_ERRORS[@]} -eq 0 && -n "$SCAN_OUT" ]]; then
+        GUARDRAIL_ERRORS+=("scan-guardrails.sh failed")
+      fi
     fi
   fi
 fi
@@ -474,14 +514,34 @@ fi
 ARCH_STATUS="pass"
 if [[ ${#HOST_FILES[@]} -gt 0 && -f "${SCRIPT_DIR}/lint-clean-architecture.sh" ]]; then
   ARCH_OUT=""
-  if ! ARCH_OUT=$(bash "${SCRIPT_DIR}/lint-clean-architecture.sh" "$REPO_ROOT" --working-tree 2>&1); then
+  if ! ARCH_OUT=$(bash "${SCRIPT_DIR}/lint-clean-architecture.sh" "$REPO_ROOT" --working-tree --json 2>&1); then
     ARCH_STATUS="fail"
-    while IFS= read -r line; do
-      [[ -n "${line// /}" ]] && GUARDRAIL_ERRORS+=("$line")
-    done < <(printf '%s\n' "$ARCH_OUT" | grep -E 'Error|FAIL|Violation' | head -n 10 || true)
-    if [[ ${#GUARDRAIL_ERRORS[@]} -eq 0 && -n "$ARCH_OUT" ]]; then
-      GUARDRAIL_ERRORS+=("lint-clean-architecture.sh failed")
+    ARCH_ERR_LOCAL=()
+    if [[ -n "$PY_BIN" ]]; then
+      while IFS= read -r line; do
+        [[ -n "${line// /}" ]] && ARCH_ERR_LOCAL+=("$line")
+      done < <("$PY_BIN" - "$ARCH_OUT" << 'EOF' 2>/dev/null || true
+import json, sys
+try:
+    d = json.loads(sys.argv[1])
+    for v in d.get('violations', []):
+        if v.get('Severity', v.get('severity')) == 'Error':
+            print(f"[{v.get('Type', v.get('type', 'Error'))}] {v.get('File', v.get('file', ''))}:{v.get('Line', v.get('line', 0))} - {v.get('Message', v.get('message', ''))}")
+except Exception:
+    pass
+EOF
+      )
+    else
+      while IFS= read -r line; do
+        [[ -n "${line// /}" ]] && ARCH_ERR_LOCAL+=("$line")
+      done < <(printf '%s\n' "$ARCH_OUT" | grep -E 'Error|FAIL|Violation' | head -n 10 || true)
     fi
+    if [[ ${#ARCH_ERR_LOCAL[@]} -eq 0 && -n "$ARCH_OUT" ]]; then
+      ARCH_ERR_LOCAL+=("lint-clean-architecture.sh failed")
+    fi
+    for ae in "${ARCH_ERR_LOCAL[@]}"; do
+      GUARDRAIL_ERRORS+=("$ae")
+    done
   fi
 fi
 

@@ -11,6 +11,15 @@ JSON_OUTPUT=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --requirements-path)
+      if [[ $# -lt 2 ]]; then echo "Error: --requirements-path requires a value" >&2; exit 1; fi
+      REQ_PATH="$2"
+      shift 2
+      ;;
+    --requirements-path=*)
+      REQ_PATH="${1#*=}"
+      shift
+      ;;
     --next-id)
       NEXT_ID=true
       shift
@@ -43,8 +52,15 @@ if [[ -z "$REQ_PATH" ]]; then
   REQ_PATH="$(pwd)"
 fi
 
-if command -v python3 &>/dev/null; then
-  python3 - "$REQ_PATH" "$NEXT_ID" "$SCOPE" "$JSON_OUTPUT" << 'EOF'
+PY_BIN=""
+if command -v python3 &>/dev/null && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python &>/dev/null && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+  PY_BIN="python"
+fi
+
+if [[ -n "$PY_BIN" ]]; then
+  "$PY_BIN" - "$REQ_PATH" "$NEXT_ID" "$SCOPE" "$JSON_OUTPUT" << 'EOF'
 import os, re, json, sys
 
 base_dir = sys.argv[1]
@@ -60,7 +76,7 @@ if os.path.isfile(root_req):
 modules_dir = os.path.join(base_dir, 'docs', 'requirements', 'modules')
 if os.path.isdir(modules_dir):
     for f in os.listdir(modules_dir):
-        if f.endswith('.md'):
+        if f.lower().endswith('.md'):
             files.append(os.path.join(modules_dir, f))
 
 id_pattern = re.compile(r'REQ-([A-Za-z0-9_]+)-([0-9]{3,})')
@@ -124,12 +140,16 @@ else:
     else:
         print(f'Requirements Linter: FAIL ({len(duplicates)} duplicate IDs detected in {len(files)} files)')
         for d in duplicates:
-            print(f"  Collision on {d['Id']}: first in {d['FirstFile']}, second in {d['SecondFile']}")
+            print(f"  Collision on {d['Id']}: first seen in {d['FirstFile']}, duplicate in {d['SecondFile']}")
 
 if not is_pass:
     sys.exit(1)
 EOF
 else
-  echo "python3 required for requirements linting"
-  exit 0
+  if [[ "$JSON_OUTPUT" == "true" ]]; then
+    echo '{"status":"fail","scanned_files":0,"total_requirements_found":0,"defined_count":0,"scopes_tracked":0,"duplicates_count":0,"duplicates":[],"error":"python3 required for requirements linting"}'
+  else
+    echo "python3 required for requirements linting" >&2
+  fi
+  exit 1
 fi

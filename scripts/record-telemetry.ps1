@@ -114,7 +114,7 @@ if ($Details) {
 
 # 5. Atomic append to JSONL
 try {
-    $jsonLine = ($record | ConvertTo-Json -Compress) + "`n"
+    $jsonLine = ($record | ConvertTo-Json -Depth 5 -Compress) + "`n"
     [System.IO.File]::AppendAllText($TelemetryPath, $jsonLine, [System.Text.UTF8Encoding]::new($false))
 } catch {
     # Non-blocking telemetry failure

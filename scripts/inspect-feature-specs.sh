@@ -17,6 +17,7 @@ UPDATE_STATE=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --repo-root|--RepoRoot|-RepoRoot)
+            if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
             REPO_ROOT="$2"
             shift 2
             ;;
@@ -25,14 +26,17 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --phase|-Phase|-p)
+            if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
             FILTER_PHASE="$2"
             shift 2
             ;;
         --id|-Id|-i)
+            if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
             FILTER_ID="$2"
             shift 2
             ;;
         --concept-id|-ConceptId)
+            if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
             CONCEPT_ID="$2"
             shift 2
             ;;
@@ -49,19 +53,23 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --archive-concept|-ArchiveConcept)
+            if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
             ACTION="archive-concept"
             FILTER_ID="$2"
             shift 2
             ;;
         --title|-Title|-t)
+            if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
             NEW_TITLE="$2"
             shift 2
             ;;
         --scope|-Scope|-s)
+            if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
             NEW_SCOPE="$2"
             shift 2
             ;;
         --target-release|-TargetRelease|-r)
+            if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
             NEW_RELEASE="$2"
             shift 2
             ;;
@@ -88,6 +96,13 @@ done
 
 if [ -z "$REPO_ROOT" ]; then
     REPO_ROOT="$(pwd)"
+fi
+
+PY_BIN=""
+if command -v python3 &>/dev/null && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+    PY_BIN="python3"
+elif command -v python &>/dev/null && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+    PY_BIN="python"
 fi
 
 FEATURES_DIR="$REPO_ROOT/docs/features"
@@ -127,8 +142,8 @@ render_template() {
     local tmpl="$1"
     local dest="$2"
     shift 2
-    if command -v python3 >/dev/null 2>&1; then
-        python3 - "$tmpl" "$dest" "$@" << 'PYEOF'
+    if [ -n "$PY_BIN" ]; then
+        "$PY_BIN" - "$tmpl" "$dest" "$@" << 'PYEOF'
 import sys
 tmpl_path, dest_path = sys.argv[1], sys.argv[2]
 pairs = sys.argv[3:]
@@ -248,9 +263,9 @@ if [ "$ACTION" = "archive-concept" ]; then
         echo "Error: Drafts directory does not exist: $CONCEPTS_DRAFT_DIR" >&2
         exit 1
     fi
-    MATCHING_FILE=$(find "$CONCEPTS_DRAFT_DIR" -maxdepth 1 -name "*${FILTER_ID}*.md" | head -n 1 || true)
+    MATCHING_FILE=$(find "$CONCEPTS_DRAFT_DIR" -maxdepth 1 -type f -name "*${FILTER_ID}*.md" | head -n 1 || true)
     if [ -z "$MATCHING_FILE" ]; then
-        MATCHING_FILE=$(grep -rlE "id:[[:space:]]*['\"]?${FILTER_ID}['\"]?" "$CONCEPTS_DRAFT_DIR" 2>/dev/null | head -n 1 || true)
+        MATCHING_FILE=$(find "$CONCEPTS_DRAFT_DIR" -maxdepth 1 -type f -name "*.md" -exec grep -lE "id:[[:space:]]*['\"]?${FILTER_ID}['\"]?" {} + 2>/dev/null | head -n 1 || true)
     fi
     if [ -z "$MATCHING_FILE" ]; then
         echo "Error: No matching draft concept found for '$FILTER_ID' in $CONCEPTS_DRAFT_DIR" >&2
@@ -260,7 +275,7 @@ if [ "$ACTION" = "archive-concept" ]; then
     BASE_NAME=$(basename "$MATCHING_FILE")
     DEST_FILE="$CONCEPTS_ARCHIVE_DIR/$BASE_NAME"
 
-    sed -E 's/status:[[:space:]]*["'\'']?(DRAFT|UNDER_REVIEW|APPROVED)["'\'']?/status: ARCHIVED/g' "$MATCHING_FILE" > "$DEST_FILE"
+    sed -E 's/^([[:space:]]*)status:[[:space:]]*["'\'']?(DRAFT|UNDER_REVIEW|APPROVED)["'\'']?/\1status: ARCHIVED/' "$MATCHING_FILE" > "$DEST_FILE"
     rm -f "$MATCHING_FILE"
 
     if [ "$JSON_OUTPUT" -eq 1 ]; then
@@ -331,6 +346,9 @@ Specification for $NEW_TITLE.
 
 ## 3. Acceptance Criteria
 - [ ] **AC-1**: **Given** condition, **When** action, **Then** result.
+
+## 4. Non-Goals
+- Deferred to later phases.
 EOF
     fi
 
@@ -355,8 +373,8 @@ fi
 
 # Action: Check hash-based drift (--check-drift / --update-state)
 if [ "$CHECK_DRIFT" -eq 1 ]; then
-    if command -v python3 >/dev/null 2>&1; then
-        python3 - "$REPO_ROOT" "$STATE_FILE" "$UPDATE_STATE" "$JSON_OUTPUT" << 'PYEOF'
+    if [ -n "$PY_BIN" ]; then
+        "$PY_BIN" - "$REPO_ROOT" "$STATE_FILE" "$UPDATE_STATE" "$JSON_OUTPUT" << 'PYEOF'
 import hashlib, json, os, re, sys
 
 repo_root, state_file, update_str, json_str = sys.argv[1:5]
@@ -427,58 +445,89 @@ else:
 PYEOF
         exit 0
     else
-        echo '{"status":"synchronized","drift_count":0,"changed_files":[],"total_specs":0}'
-        exit 0
+        if [ "$JSON_OUTPUT" -eq 1 ]; then
+            echo '{"status":"error","drift_count":0,"changed_files":[],"total_specs":0,"error":"python3 required for drift detection"}'
+        else
+            echo "python3 required for drift detection" >&2
+        fi
+        exit 1
     fi
 fi
 
 # Parsing existing specs
 SPECS_JSON="[]"
 FOUND_COUNT=0
-LAST_ITEM=""
+EXACT_MATCH_ITEM=""
+EXACT_MATCH_VARS=""
+FIRST_PATH_ITEM=""
+FIRST_PATH_VARS=""
+ALL_ITEMS=()
 
 find_specs() {
     local dir="$1"
     if [ -d "$dir" ]; then
         for f in "$dir"/*.md; do
             [ -e "$f" ] || continue
-            local rel_path="${f#$REPO_ROOT/}"
-            local feat_id=$(grep -m1 -E '^[[:space:]]*id:' "$f" | sed -E 's/^[[:space:]]*id:[[:space:]]*["'\'']?([^"'\''[:space:]]+)["'\'']?.*$/\1/' || true)
+            local rel_path="${f#"${REPO_ROOT%/}/"}"
+            local content
+            content=$(tr -d '\r' < "$f")
+            local feat_id feat_title feat_phase feat_status feat_scope feat_release
+
+            feat_id=$(printf '%s\n' "$content" | grep -m1 -E '^[[:space:]]*id:' | sed -E 's/^[[:space:]]*id:[[:space:]]*["'\'']?([A-Za-z0-9_-]+)["'\'']?.*$/\1/' || true)
             if [ -z "$feat_id" ]; then
-                feat_id=$(basename "$f" .md)
+                feat_id=$(printf '%s\n' "$content" | grep -m1 -E '^[[:space:]]*#{1,3}[[:space:]]+.*(FEAT-[A-Za-z0-9_-]+|REQ-[A-Za-z0-9_-]+)' | sed -E 's/.*(FEAT-[A-Za-z0-9_-]+|REQ-[A-Za-z0-9_-]+).*/\1/' || true)
             fi
-            local feat_title=$(grep -m1 -E '^[[:space:]]*title:' "$f" | sed -E 's/^[[:space:]]*title:[[:space:]]*["'\'']?(.*)["'\'']?[[:space:]]*$/\1/' || true)
+            [ -z "$feat_id" ] && feat_id=$(basename "$f" .md)
+
+            feat_title=$(printf '%s\n' "$content" | grep -m1 -E '^[[:space:]]*title:' | sed -E 's/^[[:space:]]*title:[[:space:]]*//; s/^["'\'']//; s/["'\''][[:space:]]*$//' || true)
             if [ -z "$feat_title" ]; then
-                feat_title=$(basename "$f" .md)
+                feat_title=$(printf '%s\n' "$content" | grep -m1 -E '^[[:space:]]*#' | sed -E 's/^[[:space:]]*#[[:space:]]+(Feature Specification:[[:space:]]*)?(`[^`]+`[[:space:]]*)?//' || true)
             fi
-            local feat_phase=$(grep -m1 -E '^[[:space:]]*phase:' "$f" | sed -E 's/^[[:space:]]*phase:[[:space:]]*["'\'']?([^"'\''[:space:]]+)["'\'']?.*$/\1/' || true)
+            [ -z "$feat_title" ] && feat_title=$(basename "$f" .md)
+
+            feat_phase=$(printf '%s\n' "$content" | grep -m1 -E '^[[:space:]]*phase:' | sed -E 's/^[[:space:]]*phase:[[:space:]]*//; s/^["'\'']//; s/["'\''][[:space:]]*$//' || true)
             if [ -z "$feat_phase" ]; then
-                feat_phase="1"
+                feat_phase=$(printf '%s\n' "$content" | grep -m1 -E '\*\*Phase\*\*:' | sed -E 's/.*\*\*Phase\*\*:[[:space:]]*`?([0-9A-Za-z_-]+)`?.*/\1/' || true)
             fi
-            local feat_status=$(grep -m1 -E '^[[:space:]]*status:' "$f" | sed -E 's/^[[:space:]]*status:[[:space:]]*["'\'']?([A-Za-z_]+)["'\'']?.*$/\1/' || true)
+            [ -z "$feat_phase" ] && feat_phase="1"
+
+            feat_status=$(printf '%s\n' "$content" | grep -m1 -E '^[[:space:]]*status:' | sed -E 's/^[[:space:]]*status:[[:space:]]*["'\'']?([A-Za-z_]+)["'\'']?.*$/\1/' || true)
             if [ -z "$feat_status" ]; then
-                feat_status="PROPOSED"
+                feat_status=$(printf '%s\n' "$content" | grep -m1 -E '\*\*Status\*\*:' | sed -E 's/.*\*\*Status\*\*:[[:space:]]*`?([A-Z_]+)`?.*/\1/' || true)
             fi
-            local feat_scope=$(grep -m1 -E '^[[:space:]]*scope:' "$f" | sed -E 's/^[[:space:]]*scope:[[:space:]]*["'\'']?([A-Za-z0-9_]+)["'\'']?.*$/\1/' || true)
-            if [ -z "$feat_scope" ]; then
-                feat_scope="CORE"
-            fi
-            local feat_release=$(grep -m1 -E '^[[:space:]]*target_release:' "$f" | sed -E 's/^[[:space:]]*target_release:[[:space:]]*["'\'']?(.*)["'\'']?[[:space:]]*$/\1/' || true)
-            if [ -z "$feat_release" ]; then
-                feat_release="v0.1.0"
+            [ -z "$feat_status" ] && feat_status="PROPOSED"
+
+            feat_scope=$(printf '%s\n' "$content" | grep -m1 -E '^[[:space:]]*scope:' | sed -E 's/^[[:space:]]*scope:[[:space:]]*["'\'']?([A-Za-z0-9_]+)["'\'']?.*$/\1/' || true)
+            [ -z "$feat_scope" ] && feat_scope="CORE"
+
+            feat_release=$(printf '%s\n' "$content" | grep -m1 -E '^[[:space:]]*target_release:' | sed -E 's/^[[:space:]]*target_release:[[:space:]]*//; s/^["'\'']//; s/["'\''][[:space:]]*$//' || true)
+            [ -z "$feat_release" ] && feat_release="v0.1.0"
+
+            local item="{\"Id\":\"$(json_escape "$feat_id")\",\"Title\":\"$(json_escape "$feat_title")\",\"Phase\":\"$(json_escape "$feat_phase")\",\"Status\":\"$(json_escape "$feat_status")\",\"Scope\":\"$(json_escape "$feat_scope")\",\"TargetRelease\":\"$(json_escape "$feat_release")\",\"FilePath\":\"$(json_escape "$rel_path")\"}"
+
+            if [ -n "$FILTER_ID" ]; then
+                local trimmed_id="${FILTER_ID#"${FILTER_ID%%[![:space:]]*}"}"
+                trimmed_id="${trimmed_id%"${trimmed_id##*[![:space:]]}"}"
+                if [ "$feat_id" = "$trimmed_id" ] && [ -z "$EXACT_MATCH_ITEM" ]; then
+                    EXACT_MATCH_ITEM="$item"
+                    EXACT_MATCH_VARS="${feat_id}"$'\t'"${feat_title}"$'\t'"${feat_phase}"$'\t'"${feat_status}"$'\t'"${feat_scope}"$'\t'"${rel_path}"
+                elif [[ "$rel_path" == *"$FILTER_ID"* ]] && [ -z "$FIRST_PATH_ITEM" ]; then
+                    FIRST_PATH_ITEM="$item"
+                    FIRST_PATH_VARS="${feat_id}"$'\t'"${feat_title}"$'\t'"${feat_phase}"$'\t'"${feat_status}"$'\t'"${feat_scope}"$'\t'"${rel_path}"
+                fi
+                continue
             fi
 
-            # Filter logic
-            if [ -n "$FILTER_ID" ] && [ "$feat_id" != "$FILTER_ID" ] && [[ "$rel_path" != *"$FILTER_ID"* ]]; then
-                continue
-            fi
-            if [ -n "$FILTER_PHASE" ] && [ "$feat_phase" != "$FILTER_PHASE" ]; then
-                continue
+            if [ -n "$FILTER_PHASE" ]; then
+                local trimmed_phase="${FILTER_PHASE#"${FILTER_PHASE%%[![:space:]]*}"}"
+                trimmed_phase="${trimmed_phase%"${trimmed_phase##*[![:space:]]}"}"
+                if [ "$feat_phase" != "$trimmed_phase" ] && [[ "$feat_phase" != *"$FILTER_PHASE"* ]]; then
+                    continue
+                fi
             fi
 
             FOUND_COUNT=$((FOUND_COUNT + 1))
-            local item="{\"Id\":\"$(json_escape "$feat_id")\",\"Title\":\"$(json_escape "$feat_title")\",\"Phase\":\"$(json_escape "$feat_phase")\",\"Status\":\"$(json_escape "$feat_status")\",\"Scope\":\"$(json_escape "$feat_scope")\",\"TargetRelease\":\"$(json_escape "$feat_release")\",\"FilePath\":\"$(json_escape "$rel_path")\"}"
-            LAST_ITEM="$item"
+            ALL_ITEMS+=("$item")
             if [ "$JSON_OUTPUT" -eq 1 ]; then
                 if [ "$SPECS_JSON" = "[]" ]; then
                     SPECS_JSON="[$item"
@@ -486,25 +535,24 @@ find_specs() {
                     SPECS_JSON="$SPECS_JSON,$item"
                 fi
             else
-                echo "  [$feat_id] Phase $feat_phase | $feat_title | Status: $feat_status | Path: $rel_path"
+                if [ -n "$FILTER_PHASE" ]; then
+                    ALL_TEXT+=("  [$feat_id] $feat_title | Status: $feat_status | Path: $rel_path")
+                else
+                    ALL_TEXT+=("  [$feat_id] Phase $feat_phase | $feat_title | Status: $feat_status | Path: $rel_path")
+                fi
             fi
         done
     fi
 }
 
-if [ "$JSON_OUTPUT" -eq 0 ] && [ -z "$FILTER_ID" ]; then
-    if [ -n "$FILTER_PHASE" ]; then
-        echo "=== Features for Phase $FILTER_PHASE ==="
-    else
-        echo "=== Discovered Feature Specifications ==="
-    fi
-fi
-
+ALL_TEXT=()
 find_specs "$FEATURES_DIR"
 find_specs "$REPO_ROOT/docs/requirements/modules"
 
 if [ -n "$FILTER_ID" ]; then
-    if [ "$FOUND_COUNT" -eq 0 ]; then
+    CHOSEN_ITEM="${EXACT_MATCH_ITEM:-$FIRST_PATH_ITEM}"
+    CHOSEN_VARS="${EXACT_MATCH_VARS:-$FIRST_PATH_VARS}"
+    if [ -z "$CHOSEN_ITEM" ]; then
         if [ "$JSON_OUTPUT" -eq 1 ]; then
             echo "{\"status\":\"not_found\",\"id\":\"$(json_escape "$FILTER_ID")\"}"
         else
@@ -513,7 +561,14 @@ if [ -n "$FILTER_ID" ]; then
         exit 1
     fi
     if [ "$JSON_OUTPUT" -eq 1 ]; then
-        echo "$LAST_ITEM"
+        echo "$CHOSEN_ITEM"
+    else
+        IFS=$'\t' read -r m_id m_title m_phase m_status m_scope m_path <<< "$CHOSEN_VARS"
+        echo "Feature: $m_id - $m_title"
+        echo "  Phase:   $m_phase"
+        echo "  Status:  $m_status"
+        echo "  Scope:   $m_scope"
+        echo "  Path:    $m_path"
     fi
     exit 0
 fi
@@ -524,8 +579,17 @@ if [ "$JSON_OUTPUT" -eq 1 ]; then
     fi
     echo "$SPECS_JSON"
 else
+    if [ -n "$FILTER_PHASE" ]; then
+        echo "=== Features for Phase $FILTER_PHASE ($FOUND_COUNT found) ==="
+    else
+        echo "=== Discovered Feature Specifications ($FOUND_COUNT total) ==="
+    fi
     if [ "$FOUND_COUNT" -eq 0 ]; then
-        echo "  No matching feature specifications found."
+        echo "  No feature specifications found in docs/features/ or docs/requirements/modules/."
+    else
+        for line in "${ALL_TEXT[@]}"; do
+            echo "$line"
+        done
     fi
 fi
 exit 0

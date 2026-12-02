@@ -30,22 +30,27 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --doc-dir)
+      if [[ $# -lt 2 ]]; then echo "Error: --doc-dir requires a value" >&2; exit 1; fi
       CLI_DOC_DIR="$2"
       shift 2
       ;;
     --mode)
+      if [[ $# -lt 2 ]]; then echo "Error: --mode requires a value" >&2; exit 1; fi
       CLI_MODE="$2"
       shift 2
       ;;
     --state-file|-s)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       CLI_STATE_FILE="$2"
       shift 2
       ;;
     --set-doc-dir)
+      if [[ $# -lt 2 ]]; then echo "Error: --set-doc-dir requires a value" >&2; exit 1; fi
       SET_DOC_DIR="$2"
       shift 2
       ;;
     --set-mode)
+      if [[ $# -lt 2 ]]; then echo "Error: --set-mode requires a value" >&2; exit 1; fi
       SET_MODE="$2"
       shift 2
       ;;
@@ -60,6 +65,15 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -n "$CLI_MODE" && "$CLI_MODE" != "internal" && "$CLI_MODE" != "external" ]]; then
+  echo "Error: Invalid --mode '$CLI_MODE'. Allowed: internal, external." >&2
+  exit 1
+fi
+if [[ -n "$SET_MODE" && "$SET_MODE" != "internal" && "$SET_MODE" != "external" ]]; then
+  echo "Error: Invalid --set-mode '$SET_MODE'. Allowed: internal, external." >&2
+  exit 1
+fi
+
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo "Error: Not inside a valid git repository or git is unavailable." >&2
   exit 1
@@ -67,9 +81,10 @@ fi
 
 SUPERPROJECT=$(git rev-parse --show-superproject-working-tree 2>/dev/null || true)
 if [[ -n "$SUPERPROJECT" ]]; then
-  REPO_ROOT="$SUPERPROJECT"
+  REPO_ROOT="${SUPERPROJECT%$'\r'}"
 else
-  REPO_ROOT=$(git rev-parse --show-toplevel | tr -d '[:space:]')
+  REPO_ROOT=$(git rev-parse --show-toplevel)
+  REPO_ROOT="${REPO_ROOT%$'\r'}"
   if [[ "$REPO_ROOT" =~ /(_agents|\.agents)$ ]]; then
     REPO_ROOT="$(dirname "$REPO_ROOT")"
   fi
@@ -135,27 +150,65 @@ else
   fi
 fi
 
-# Normalize path to absolute
+# Normalize path to absolute (resolving '.' and '..')
+normalize_abs_path() {
+  local p="$1"
+  if command -v python3 &>/dev/null; then
+    python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]).replace("\\","/"))' "$p" 2>/dev/null && return 0
+  elif command -v python &>/dev/null; then
+    python -c 'import os,sys; print(os.path.abspath(sys.argv[1]).replace("\\","/"))' "$p" 2>/dev/null && return 0
+  fi
+  if [[ -d "$p" ]]; then
+    (cd "$p" && pwd)
+  else
+    local d b
+    d=$(dirname "$p")
+    b=$(basename "$p")
+    if [[ -d "$d" ]]; then
+      echo "$(cd "$d" && pwd)/$b"
+    else
+      echo "$p"
+    fi
+  fi
+}
+
 if [[ "$RESOLVED_DOC_DIR" != /* ]]; then
   RESOLVED_DOC_DIR="$REPO_ROOT/$RESOLVED_DOC_DIR"
+fi
+RESOLVED_DOC_DIR=$(normalize_abs_path "$RESOLVED_DOC_DIR")
+
+if [[ "$RESOLVED_DOC_DIR" == "$REPO_ROOT" || "$RESOLVED_DOC_DIR" == "$REPO_ROOT/"* ]]; then
+  if [[ -z "$CLI_MODE" && "$RESOLVED_FROM" == "default" ]]; then
+    RESOLVED_MODE="internal"
+  fi
+else
+  RESOLVED_MODE="external"
 fi
 
 if [[ -n "$CLI_MODE" ]]; then
   RESOLVED_MODE="$CLI_MODE"
-elif [[ "$RESOLVED_FROM" == "default" ]]; then
-  RESOLVED_MODE="internal"
-elif [[ "$RESOLVED_DOC_DIR" == "$REPO_ROOT"* ]]; then
-  RESOLVED_MODE="internal"
-else
-  RESOLVED_MODE="external"
 fi
 
 if [[ -n "$CLI_STATE_FILE" ]]; then
   STATE_FILE="$CLI_STATE_FILE"
   [[ "$STATE_FILE" != /* ]] && STATE_FILE="$REPO_ROOT/$STATE_FILE"
+  STATE_FILE=$(normalize_abs_path "$STATE_FILE")
 else
   STATE_FILE="$RESOLVED_DOC_DIR/.arch-sync.json"
 fi
+
+arch_json_esc() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\t'/\\t}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\n'/\\n}"
+  printf '%s' "$s"
+}
+HEAD_COMMIT_JSON=$(if [[ -n "$HEAD_COMMIT" ]]; then echo "\"$HEAD_COMMIT\""; else echo "null"; fi)
+ESC_DOC_DIR=$(arch_json_esc "$RESOLVED_DOC_DIR")
+ESC_STATE_FILE=$(arch_json_esc "$STATE_FILE")
 
 # Handle initialization request
 if [[ $INIT_STRUCTURE -eq 1 ]]; then
@@ -247,18 +300,17 @@ fi
 
 # Check if state file exists
 if [[ ! -f "$STATE_FILE" ]]; then
-  HEAD_COMMIT_VAL=$(if [[ -n "$HEAD_COMMIT" ]]; then echo "\"$HEAD_COMMIT\""; else echo "null"; fi)
-  cat <<EOF
+cat <<EOF
 {
   "has_changes": true,
   "is_initial_baseline": true,
   "last_synced_commit": null,
-  "head_commit": $HEAD_COMMIT_VAL,
-  "doc_dir": "$RESOLVED_DOC_DIR",
+  "head_commit": $HEAD_COMMIT_JSON,
+  "doc_dir": "$ESC_DOC_DIR",
   "storage_mode": "$RESOLVED_MODE",
   "resolved_from": "$RESOLVED_FROM",
   "reason": "INITIAL_BASELINE_REQUIRED",
-  "message": "No sync state found at $STATE_FILE. Baseline documentation should be established.",
+  "message": "No sync state found at $ESC_STATE_FILE. Baseline documentation should be established.",
   "affected_files": []
 }
 EOF
@@ -274,8 +326,8 @@ if [[ -z "$LAST_COMMIT" ]]; then
   "has_changes": true,
   "is_initial_baseline": true,
   "last_synced_commit": null,
-  "head_commit": "$HEAD_COMMIT",
-  "doc_dir": "$RESOLVED_DOC_DIR",
+  "head_commit": $HEAD_COMMIT_JSON,
+  "doc_dir": "$ESC_DOC_DIR",
   "storage_mode": "$RESOLVED_MODE",
   "resolved_from": "$RESOLVED_FROM",
   "reason": "INVALID_STATE_FILE",
@@ -293,8 +345,8 @@ if ! git -C "$REPO_ROOT" cat-file -e "$LAST_COMMIT" >/dev/null 2>&1; then
   "has_changes": true,
   "is_initial_baseline": true,
   "last_synced_commit": "$LAST_COMMIT",
-  "head_commit": "$HEAD_COMMIT",
-  "doc_dir": "$RESOLVED_DOC_DIR",
+  "head_commit": $HEAD_COMMIT_JSON,
+  "doc_dir": "$ESC_DOC_DIR",
   "storage_mode": "$RESOLVED_MODE",
   "resolved_from": "$RESOLVED_FROM",
   "reason": "COMMIT_NOT_IN_HISTORY",
@@ -311,8 +363,8 @@ if [[ "$LAST_COMMIT" == "$HEAD_COMMIT" ]]; then
 {
   "has_changes": false,
   "last_synced_commit": "$LAST_COMMIT",
-  "head_commit": "$HEAD_COMMIT",
-  "doc_dir": "$RESOLVED_DOC_DIR",
+  "head_commit": $HEAD_COMMIT_JSON,
+  "doc_dir": "$ESC_DOC_DIR",
   "storage_mode": "$RESOLVED_MODE",
   "resolved_from": "$RESOLVED_FROM",
   "reason": "UP_TO_DATE",
@@ -331,8 +383,8 @@ if [[ -z "$RAW_DIFF" ]]; then
 {
   "has_changes": false,
   "last_synced_commit": "$LAST_COMMIT",
-  "head_commit": "$HEAD_COMMIT",
-  "doc_dir": "$RESOLVED_DOC_DIR",
+  "head_commit": $HEAD_COMMIT_JSON,
+  "doc_dir": "$ESC_DOC_DIR",
   "storage_mode": "$RESOLVED_MODE",
   "resolved_from": "$RESOLVED_FROM",
   "reason": "NO_FILES_CHANGED",
@@ -344,32 +396,38 @@ EOF
 fi
 
 AFFECTED_JSON=()
+SEEN_MODULES=""
 IGNORED_COUNT=0
 
 SOURCE_EXT_REGEX='\.(cs|rs|go|ts|js|py|cpp|c|h|java|kt|swift)$'
-EXCLUDE_REGEX='(test|spec|mock|\.g\.cs|\.Designer\.cs|bin/|obj/|node_modules/|(^|/)_agents(/|$)|(^|/)\.agents(/|$))'
+EXCLUDE_REGEX='(test|spec|mock|\.g\.cs$|\.Designer\.cs$|bin/|obj/|node_modules/|(^|/)_agents(/|$)|(^|/)\.agents(/|$))'
 
-while IFS=$'\t' read -r status filepath; do
+while IFS=$'\t' read -r status filepath _rest; do
   [[ -z "$filepath" ]] && continue
+  filepath="${filepath%$'\r'}"
 
   if echo "$filepath" | grep -Eqi "$SOURCE_EXT_REGEX" && ! echo "$filepath" | grep -Eqi "$EXCLUDE_REGEX"; then
     MODULE=$(echo "$filepath" | cut -d'/' -f1)
     [[ "$MODULE" == "$filepath" ]] && MODULE="root"
-    AFFECTED_JSON+=("{\"status\": \"$status\", \"path\": \"$filepath\", \"module\": \"$MODULE\"}")
+    if [[ $'\n'"$SEEN_MODULES"$'\n' != *$'\n'"$MODULE"$'\n'* ]]; then
+      SEEN_MODULES+="${MODULE}"$'\n'
+    fi
+    AFFECTED_JSON+=("{\"status\": \"$(arch_json_esc "$status")\", \"path\": \"$(arch_json_esc "$filepath")\", \"module\": \"$(arch_json_esc "$MODULE")\"}")
   else
     IGNORED_COUNT=$((IGNORED_COUNT + 1))
   fi
 done <<< "$RAW_DIFF"
 
 AFFECTED_COUNT=${#AFFECTED_JSON[@]}
+MODULE_COUNT=$(printf '%s' "$SEEN_MODULES" | awk 'NF' | wc -l | tr -d ' ')
 
 if [[ $AFFECTED_COUNT -eq 0 ]]; then
   cat <<EOF
 {
   "has_changes": false,
   "last_synced_commit": "$LAST_COMMIT",
-  "head_commit": "$HEAD_COMMIT",
-  "doc_dir": "$RESOLVED_DOC_DIR",
+  "head_commit": $HEAD_COMMIT_JSON,
+  "doc_dir": "$ESC_DOC_DIR",
   "storage_mode": "$RESOLVED_MODE",
   "resolved_from": "$RESOLVED_FROM",
   "reason": "NO_ARCH_CHANGES",
@@ -389,12 +447,12 @@ cat <<EOF
   "has_changes": true,
   "is_initial_baseline": false,
   "last_synced_commit": "$LAST_COMMIT",
-  "head_commit": "$HEAD_COMMIT",
-  "doc_dir": "$RESOLVED_DOC_DIR",
+  "head_commit": $HEAD_COMMIT_JSON,
+  "doc_dir": "$ESC_DOC_DIR",
   "storage_mode": "$RESOLVED_MODE",
   "resolved_from": "$RESOLVED_FROM",
   "reason": "ARCH_CHANGES_DETECTED",
-  "message": "$AFFECTED_COUNT architectural source file(s) modified.",
+  "message": "$AFFECTED_COUNT architectural source file(s) modified across $MODULE_COUNT module(s).",
   "affected_files_count": $AFFECTED_COUNT,
   "ignored_files_count": $IGNORED_COUNT,
   "affected_files": [

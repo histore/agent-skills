@@ -11,6 +11,7 @@ JSON_OUTPUT=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo-root|-RepoRoot)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       REPO_ROOT="$2"
       shift 2
       ;;
@@ -109,19 +110,23 @@ if [[ "$CREATE_SNAPSHOT" == "true" ]]; then
 fi
 
 if [[ "$JSON_OUTPUT" == "true" ]]; then
+  git_json_esc() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    printf '%s' "$s"
+  }
   CONFLICTS_JSON=""
   for cf in "${CONFLICT_LIST[@]:-}"; do
     [[ -z "$cf" ]] && continue
-    esc_cf="${cf//\\/\\\\}"
-    esc_cf="${esc_cf//\"/\\\"}"
     [[ -n "$CONFLICTS_JSON" ]] && CONFLICTS_JSON+=","
-    CONFLICTS_JSON+="\"$esc_cf\""
+    CONFLICTS_JSON+="\"$(git_json_esc "$cf")\""
   done
   SNAP_JSON="null"
   if [[ -n "$SNAPSHOT_BRANCH" ]]; then
-    SNAP_JSON="\"$SNAPSHOT_BRANCH\""
+    SNAP_JSON="\"$(git_json_esc "$SNAPSHOT_BRANCH")\""
   fi
-  echo "{\"state\":\"$STATE_NAME\",\"branch\":\"$BRANCH\",\"is_detached_head\":$IS_DETACHED,\"has_conflicts\":$HAS_CONFLICTS,\"conflicted_files\":[$CONFLICTS_JSON],\"is_rebase_in_progress\":$IS_REBASE,\"is_merge_in_progress\":$IS_MERGE,\"is_cherry_pick_in_progress\":$IS_CHERRY_PICK,\"uncommitted_changes\":$UNCOMMITTED_COUNT,\"ahead_of_upstream\":$AHEAD,\"behind_upstream\":$BEHIND,\"created_snapshot_branch\":$SNAP_JSON}"
+  echo "{\"state\":\"$STATE_NAME\",\"branch\":\"$(git_json_esc "$BRANCH")\",\"is_detached_head\":$IS_DETACHED,\"has_conflicts\":$HAS_CONFLICTS,\"conflicted_files\":[$CONFLICTS_JSON],\"is_rebase_in_progress\":$IS_REBASE,\"is_merge_in_progress\":$IS_MERGE,\"is_cherry_pick_in_progress\":$IS_CHERRY_PICK,\"uncommitted_changes\":$UNCOMMITTED_COUNT,\"ahead_of_upstream\":$AHEAD,\"behind_upstream\":$BEHIND,\"created_snapshot_branch\":$SNAP_JSON}"
 else
   echo "Git State: $STATE_NAME (Branch: $BRANCH, Dirty: $UNCOMMITTED_COUNT, Ahead: $AHEAD, Behind: $BEHIND)"
   if [[ "$HAS_CONFLICTS" == "true" ]]; then

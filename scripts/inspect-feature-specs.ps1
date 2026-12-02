@@ -459,6 +459,10 @@ if ($CheckDrift) {
     }
 
     if ($UpdateState) {
+        $stateDir = Split-Path -Path $stateFile -Parent
+        if ($stateDir -and -not (Test-Path $stateDir)) {
+            New-Item -ItemType Directory -Path $stateDir -Force | Out-Null
+        }
         $nl = [System.Environment]::NewLine
         $jsonState = $currentState | ConvertTo-Json -Depth 4
         [System.IO.File]::WriteAllText($stateFile, ($jsonState -replace "`r?`n", $nl), [System.Text.UTF8Encoding]::new($false))
@@ -511,7 +515,7 @@ if ($Id) {
 if ($Phase) {
     $filtered = @($allSpecs | Where-Object { $_.Phase -eq $Phase.Trim() -or $_.Phase -like "*$Phase*" })
     if ($JsonOutput) {
-        if ($filtered.Count -eq 0) { "[]" } else { $filtered | ConvertTo-Json -Compress }
+        if ($filtered.Count -eq 0) { "[]" } else { ConvertTo-Json -InputObject @($filtered) -Compress }
     } else {
         Write-Host "=== Features for Phase $Phase ($($filtered.Count) found) ===" -ForegroundColor Cyan
         foreach ($f in $filtered) {
@@ -523,7 +527,7 @@ if ($Phase) {
 
 # 5. Default List View (-List or no args)
 if ($JsonOutput) {
-    if ($allSpecs.Count -eq 0) { "[]" } else { $allSpecs | ConvertTo-Json -Compress }
+    if ($allSpecs.Count -eq 0) { "[]" } else { ConvertTo-Json -InputObject @($allSpecs.ToArray()) -Compress }
 } else {
     Write-Host "=== Discovered Feature Specifications ($($allSpecs.Count) total) ===" -ForegroundColor Cyan
     if ($allSpecs.Count -eq 0) {

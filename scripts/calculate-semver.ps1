@@ -40,7 +40,7 @@ $currentBranch = (git -C $RepoRoot branch --show-current 2>$null)
 if (-not $currentBranch) { $currentBranch = "HEAD" }
 
 $uncommitted = @((git -C $RepoRoot status --porcelain 2>$null) | Where-Object {
-    $_ -notmatch '^\s*[MADRCU?!\s]\s+(_agents|\.agents)(\/|$)'
+    $_ -notmatch '^[MADRCU?!\s]{1,2}\s+(_agents|\.agents)(\/|$)'
 })
 $isClean = ($uncommitted.Count -eq 0)
 

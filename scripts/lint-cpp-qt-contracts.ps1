@@ -89,7 +89,7 @@ foreach ($filePath in $filesToScan) {
                     $windowEnd = [Math]::Min($lines.Length - 1, $i + 15)
                     for ($k = $i + 1; $k -le $windowEnd; $k++) {
                         if ($lines[$k] -match '^\s*\}\s*$') { break }
-                        if ($lines[$k] -match '^\s*on[A-Z]\w*\s*:' -and $lines[$k] -notmatch '^\s*function\s+') {
+                        if ($lines[$k] -cmatch '^\s*on[A-Z]\w*\s*:' -and $lines[$k] -notmatch '^\s*function\s+') {
                             $errors.Add([PSCustomObject]@{
                                 Rule = "Qt6ConnectionsSyntax"
                                 File = $relPath
@@ -143,7 +143,7 @@ foreach ($filePath in $filesToScan) {
         }
 
         # 4. Raw owning 'new' outside smart pointers or parented QObject(this)
-        if ($line -match '=\s*new\s+[A-Z]\w*' -and $line -notmatch '\b(make_unique|make_shared|unique_ptr|shared_ptr|QPointer)\b' -and $line -notmatch '\bnew\s+[A-Z]\w*\s*\([^)]*\bthis\b') {
+        if ($line -cmatch '=\s*new\s+[A-Z]\w*' -and $line -notmatch '\b(make_unique|make_shared|unique_ptr|shared_ptr|QPointer)\b' -and $line -notmatch '\bnew\s+[A-Z]\w*\s*\([^)]*\bthis\b') {
             $warnings.Add([PSCustomObject]@{
                 Rule = "RawOwningNew"
                 File = $relPath
@@ -168,7 +168,7 @@ if ($JsonOutput) {
     if ($status -eq "pass") {
         Write-Host "C++/Qt/QML Contract Linter: PASS ($($filesToScan.Count) files, 0 errors, $($warnings.Count) warnings)" -ForegroundColor Green
     } else {
-        Write-Host "C++/Qt/QML Contract Linter: FAIL ($($errors.Count) errors, $($warnings.Count) warnings)" -ForegroundColor Red
+        Write-Host "C++/Qt/QML Contract Linter: FAIL ($($filesToScan.Count) files, $($errors.Count) errors, $($warnings.Count) warnings)" -ForegroundColor Red
         foreach ($e in $errors) { Write-Host "  [ERROR:$($e.Rule)] $($e.File):$($e.Line) - $($e.Message)" -ForegroundColor Red }
     }
     foreach ($w in $warnings) { Write-Host "  [WARN:$($w.Rule)] $($w.File):$($w.Line) - $($w.Message)" -ForegroundColor Yellow }

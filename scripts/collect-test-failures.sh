@@ -14,6 +14,7 @@ JSON_OUTPUT=false
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --repo-root)
+      if [[ $# -lt 2 ]]; then echo "Error: --repo-root requires a value" >&2; exit 1; fi
       REPO_ROOT="$2"
       shift 2
       ;;
@@ -22,6 +23,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --results|-r)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       RESULTS_PATH="$2"
       shift 2
       ;;
@@ -30,6 +32,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --log-file|-l)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       LOG_FILE="$2"
       shift 2
       ;;
@@ -38,6 +41,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --log-text)
+      if [[ $# -lt 2 ]]; then echo "Error: --log-text requires a value" >&2; exit 1; fi
       LOG_TEXT="$2"
       shift 2
       ;;
@@ -93,8 +97,15 @@ if [[ "$RUN_TESTS" == "true" ]]; then
   fi
 fi
 
-if command -v python3 &>/dev/null; then
-  python3 - "$REPO_ROOT" "$RESULTS_PATH" "$LOG_FILE" "$LOG_TEXT" "$JSON_OUTPUT" << 'EOF'
+PY_BIN=""
+if command -v python3 &>/dev/null && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python &>/dev/null && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+  PY_BIN="python"
+fi
+
+if [[ -n "$PY_BIN" ]]; then
+  "$PY_BIN" - "$REPO_ROOT" "$RESULTS_PATH" "$LOG_FILE" "$LOG_TEXT" "$JSON_OUTPUT" << 'EOF'
 import os, re, sys, glob, json
 import xml.etree.ElementTree as ET
 
@@ -116,13 +127,14 @@ def clean_stack_trace(raw_stack):
     return '\n'.join(filtered)
 
 files = []
-if custom_path and os.path.exists(custom_path):
-    if os.path.isdir(custom_path):
-        files.extend(glob.glob(os.path.join(custom_path, '**/*.trx'), recursive=True))
-        files.extend(glob.glob(os.path.join(custom_path, '**/*junit*.xml'), recursive=True))
-        files.extend(glob.glob(os.path.join(custom_path, '**/*test*.xml'), recursive=True))
-    else:
-        files.append(custom_path)
+if custom_path:
+    if os.path.exists(custom_path):
+        if os.path.isdir(custom_path):
+            files.extend(glob.glob(os.path.join(custom_path, '**/*.trx'), recursive=True))
+            files.extend(glob.glob(os.path.join(custom_path, '**/*junit*.xml'), recursive=True))
+            files.extend(glob.glob(os.path.join(custom_path, '**/*test*.xml'), recursive=True))
+        else:
+            files.append(os.path.abspath(custom_path))
 else:
     candidates = [
         os.path.join(repo_root, 'TestResults'),
@@ -139,9 +151,16 @@ else:
             found.sort(key=lambda p: os.path.getmtime(p), reverse=True)
             files.extend(found[:3])
     if not files:
-        gradle_xmls = glob.glob(os.path.join(repo_root, '**/build/test-results/**/TEST-*.xml'), recursive=True)
+        gradle_xmls = []
+        for p in glob.glob(os.path.join(repo_root, '**/build/test-results/**/TEST-*.xml'), recursive=True):
+            rel_parts = os.path.relpath(p, repo_root).split(os.sep)
+            if len(rel_parts) <= 7:
+                gradle_xmls.append(p)
         gradle_xmls.sort(key=lambda p: os.path.getmtime(p), reverse=True)
         files.extend(gradle_xmls[:5])
+
+def local_tag(tag):
+    return tag.split('}', 1)[-1] if '}' in tag else tag
 
 failures = []
 total_tests = 0
@@ -151,23 +170,29 @@ for f in files:
     try:
         tree = ET.parse(f)
         root = tree.getroot()
-        # JUnit
-        for tc in root.iter('testcase'):
+        # JUnit (namespace-agnostic)
+        for tc in root.iter():
+            if local_tag(tc.tag) != 'testcase':
+                continue
             total_tests += 1
-            fail = tc.find('failure')
+            fail = next((ch for ch in tc if local_tag(ch.tag) == 'failure'), None)
             if fail is not None:
+                fail_text = (fail.text or '').strip()
+                err_msg = fail.attrib.get('message', fail_text).strip()
                 failures.append({
                     'TestName': f"{tc.attrib.get('classname', '')}.{tc.attrib.get('name', '')}",
                     'Outcome': 'Failed',
-                    'Duration': tc.attrib.get('time', '0s'),
-                    'ErrorMessage': fail.attrib.get('message', fail.text or '').strip(),
+                    'Duration': tc.attrib.get('time'),
+                    'ErrorMessage': err_msg,
                     'StackTrace': clean_stack_trace(fail.text or ''),
                     'ReportFile': os.path.basename(f)
                 })
             else:
                 total_passed += 1
-        # TRX
-        for utr in root.iter('{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}UnitTestResult'):
+        # TRX (namespace-agnostic)
+        for utr in root.iter():
+            if local_tag(utr.tag) != 'UnitTestResult':
+                continue
             total_tests += 1
             outcome = utr.attrib.get('outcome')
             if outcome == 'Passed':
@@ -175,10 +200,10 @@ for f in files:
             elif outcome == 'Failed':
                 err_msg = ''
                 stack = ''
-                err_info = utr.find('.//{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}ErrorInfo')
+                err_info = next((el for el in utr.iter() if local_tag(el.tag) == 'ErrorInfo'), None)
                 if err_info is not None:
-                    msg = err_info.find('{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}Message')
-                    st = err_info.find('{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}StackTrace')
+                    msg = next((el for el in err_info if local_tag(el.tag) == 'Message'), None)
+                    st = next((el for el in err_info if local_tag(el.tag) == 'StackTrace'), None)
                     if msg is not None and msg.text:
                         err_msg = msg.text.strip()
                     if st is not None and st.text:
@@ -186,7 +211,7 @@ for f in files:
                 failures.append({
                     'TestName': utr.attrib.get('testName', ''),
                     'Outcome': 'Failed',
-                    'Duration': utr.attrib.get('duration', '0s'),
+                    'Duration': utr.attrib.get('duration'),
                     'ErrorMessage': err_msg,
                     'StackTrace': stack,
                     'ReportFile': os.path.basename(f)
@@ -247,16 +272,23 @@ else:
     else:
         print(f'Diagnostics Status: FAIL ({len(failures)} test failures detected)')
         for fail in failures:
-            print(f"  [FAILED] {fail['TestName']}: {fail['ErrorMessage']}")
+            print(f"\n  [FAILED] {fail['TestName']}")
+            if fail.get('ErrorMessage'):
+                print(f"  Error : {fail['ErrorMessage']}")
             if fail.get('StackTrace'):
+                print("  Stack :")
                 for sl in fail['StackTrace'].splitlines():
                     print(f"    {sl}")
-    print('=============================================')
+    print('\n=============================================')
 
 if not is_pass:
     sys.exit(1)
 EOF
 else
-  echo 'python3 required for test failure collection'
-  exit 0
+  if [[ "$JSON_OUTPUT" == "true" ]]; then
+    echo '{"status":"fail","reports_scanned":0,"total_tests":0,"passed_count":0,"failed_count":1,"failures":[{"TestName":"RuntimeDependency","Outcome":"Failed","Duration":null,"ErrorMessage":"python3 required for test failure collection","StackTrace":"","ReportFile":""}]}'
+  else
+    echo 'python3 required for test failure collection' >&2
+  fi
+  exit 1
 fi

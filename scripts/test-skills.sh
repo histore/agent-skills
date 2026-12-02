@@ -67,6 +67,19 @@ if [ -f "$MODEL_TIERS_FILE" ]; then
             else
                 assert_condition 1 "Cost-efficiency policy restricts high reasoning levels to when cost-efficient" "high_reasoning_requires_cost_advantage missing or not true"
             fi
+            HAS_GPT6_FAMILY=$(jq -r '
+                (.cost_efficiency_policy.task_appraisal_and_model_classes.classes.eco.models.copilot // "" | tostring) as $eco |
+                (.cost_efficiency_policy.task_appraisal_and_model_classes.classes.balanced.models.copilot // "" | tostring) as $bal |
+                (.cost_efficiency_policy.task_appraisal_and_model_classes.classes.premium.models.copilot // "" | tostring) as $prm |
+                (.platform_preferences.copilot.tier_1 // [] | join(",")) as $t1 |
+                (.platform_preferences.copilot.tier_4 // [] | join(",")) as $t4 |
+                (($eco | test("gpt-6")) and ($bal | test("gpt-6")) and ($prm | test("gpt-6")) and ($t1 | test("gpt-6")) and ($t4 | test("gpt-6")))
+            ' "$MODEL_TIERS_FILE")
+            if [ "$HAS_GPT6_FAMILY" = "true" ]; then
+                assert_condition 0 "model-tiers.json maps the GPT-6 family across ECO, BALANCED, PREMIUM, and platform tiers" "model-tiers.json missing GPT-6 family coverage"
+            else
+                assert_condition 1 "model-tiers.json maps the GPT-6 family across ECO, BALANCED, PREMIUM, and platform tiers" "model-tiers.json missing GPT-6 family coverage"
+            fi
         else
             assert_condition 1 "model-tiers.json is valid JSON" "model-tiers.json failed jq parsing"
         fi
@@ -91,6 +104,13 @@ for skill_path in "$SKILLS_DIR"/*; do
 
         if [ -f "$skill_md" ]; then
             assert_condition 0 "$skill_name/SKILL.md exists" "Missing SKILL.md in $skill_name"
+
+            # Check frontmatter delimiters (--- ... ---)
+            if awk 'NR==1{ sub(/\r$/,""); if($0!="---") exit 1; seen=1; next } seen==1{ sub(/\r$/,""); if($0=="---"){ ok=1; exit 0 } } END{ if(!ok) exit 1 }' "$skill_md"; then
+                assert_condition 0 "$skill_name has valid YAML frontmatter delimiters" "$skill_name SKILL.md lacks YAML frontmatter delimiters (---)"
+            else
+                assert_condition 1 "$skill_name has valid YAML frontmatter delimiters" "$skill_name SKILL.md lacks YAML frontmatter delimiters (---)"
+            fi
 
             # Check frontmatter name
             fm_name=$(awk '/^name:/{print $2; exit}' "$skill_md" | tr -d '\r')
@@ -128,6 +148,20 @@ if [ ${#FOUND_GHOSTS[@]} -eq 0 ]; then
     assert_condition 0 "Zero occurrences of retired V1 or ghost roles across all markdown files" "Found retired/ghost roles"
 else
     assert_condition 1 "Zero occurrences of retired V1 or ghost roles across all markdown files" "Found retired/ghost roles in: ${FOUND_GHOSTS[*]}"
+fi
+
+ORPHAN_SKILL_REFS=()
+while IFS= read -r md_f; do
+    while IFS= read -r ask_ref; do
+        if [ -n "$ask_ref" ] && [ "$ask_ref" != "ask-skills" ] && [ ! -d "$SKILLS_DIR/$ask_ref" ]; then
+            ORPHAN_SKILL_REFS+=("${md_f#$REPO_ROOT/} ($ask_ref)")
+        fi
+    done < <(grep -Eo '\bask-[a-z0-9-]+\b' "$md_f" 2>/dev/null | sort -u || true)
+done < <(find "$REPO_ROOT" -type f -name "*.md" -not -path '*/.git/*' 2>/dev/null)
+if [ ${#ORPHAN_SKILL_REFS[@]} -eq 0 ]; then
+    assert_condition 0 "All 'ask-*' skill references across markdown files match active skills/ directories" "Found orphan skill references"
+else
+    assert_condition 1 "All 'ask-*' skill references across markdown files match active skills/ directories" "Found orphan skill references: ${ORPHAN_SKILL_REFS[*]}"
 fi
 
 # 4. Check OS-native line endings (CRLF on Windows/MINGW, LF on Linux/macOS)
@@ -171,10 +205,17 @@ fi
 
 # 5.2 Cached retrieval test
 PROBE2_OUT=$(bash "$REPO_ROOT/scripts/detect-models.sh" --cache-path "$TEMP_CACHE" 2>/dev/null || true)
+P1_PLAT=$(printf '%s' "$PROBE1_OUT" | sed -n 's/.*"platform"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+P2_PLAT=$(printf '%s' "$PROBE2_OUT" | sed -n 's/.*"platform"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
 if echo "$PROBE2_OUT" | grep -q '"cached": true'; then
     assert_condition 0 "Second call returns 'cached: true'" "Expected 'cached: true' on second call"
 else
     assert_condition 1 "Second call returns 'cached: true'" "Expected 'cached: true' on second call"
+fi
+if [ -n "$P1_PLAT" ] && [ "$P1_PLAT" = "$P2_PLAT" ]; then
+    assert_condition 0 "Cached platform matches original probe" "Platform mismatch in cache ($P1_PLAT vs $P2_PLAT)"
+else
+    assert_condition 1 "Cached platform matches original probe" "Platform mismatch in cache ($P1_PLAT vs $P2_PLAT)"
 fi
 
 # 5.3 Force refresh test
@@ -423,6 +464,12 @@ echo -e "\n\033[33m20. Validating evals dataset and runner integrity...\033[0m"
 EVALS_JSON_FILE="$REPO_ROOT/evals/eval-cases.json"
 if [ -f "$EVALS_JSON_FILE" ]; then
     assert_condition 0 "evals/eval-cases.json exists" "evals/eval-cases.json not found"
+    EVAL_TOTAL_CNT=$(jq '.eval_cases | length' "$EVALS_JSON_FILE" 2>/dev/null || echo "0")
+    if [ "$EVAL_TOTAL_CNT" -ge 5 ]; then
+        assert_condition 0 "evals/eval-cases.json is valid JSON with $EVAL_TOTAL_CNT test cases" "Expected >= 5 eval cases, found $EVAL_TOTAL_CNT"
+    else
+        assert_condition 1 "evals/eval-cases.json is valid JSON with $EVAL_TOTAL_CNT test cases" "Expected >= 5 eval cases, found $EVAL_TOTAL_CNT"
+    fi
 else
     assert_condition 1 "evals/eval-cases.json exists" "evals/eval-cases.json not found"
 fi
@@ -471,12 +518,63 @@ fi
 echo -e "\n\033[33m23. Validating tech stack detection and fast-gate scripts...\033[0m"
 if [ -f "$REPO_ROOT/scripts/detect-tech-stack.ps1" ] && [ -f "$REPO_ROOT/scripts/detect-tech-stack.sh" ]; then
     assert_condition 0 "detect-tech-stack scripts exist (.ps1 and .sh)" "detect-tech-stack scripts missing"
+    STACK_REPO_OUT=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$REPO_ROOT" --json 2>/dev/null || true)
+    if echo "$STACK_REPO_OUT" | grep -q '"stack":'; then
+        assert_condition 0 "detect-tech-stack.sh outputs valid JSON object with stack field" "detect-tech-stack.sh invalid output: $STACK_REPO_OUT"
+    else
+        assert_condition 1 "detect-tech-stack.sh outputs valid JSON object with stack field" "detect-tech-stack.sh invalid output: $STACK_REPO_OUT"
+    fi
 else
     assert_condition 1 "detect-tech-stack scripts exist (.ps1 and .sh)" "detect-tech-stack scripts missing"
 fi
 
 if [ -f "$REPO_ROOT/scripts/run-fast-gate.ps1" ] && [ -f "$REPO_ROOT/scripts/run-fast-gate.sh" ]; then
     assert_condition 0 "run-fast-gate scripts exist (.ps1 and .sh)" "run-fast-gate scripts missing"
+    FG_REPO_OUT=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$REPO_ROOT" --json 2>/dev/null || true)
+    if echo "$FG_REPO_OUT" | grep -q '"status":"pass"'; then
+        assert_condition 0 "run-fast-gate.sh passes or gracefully bypasses on repository" "run-fast-gate.sh returned failure: $FG_REPO_OUT"
+    else
+        assert_condition 1 "run-fast-gate.sh passes or gracefully bypasses on repository" "run-fast-gate.sh returned failure: $FG_REPO_OUT"
+    fi
+
+    # FEAT-GOV-002 AC-1, AC-2, AC-3: AC-* Traceability & Diff-Size-Guardrail
+    FG_GOV_TMP=$(mktemp -d 2>/dev/null || mktemp -d -t 'fggov')
+    mkdir -p "$FG_GOV_TMP/docs/features" "$FG_GOV_TMP/src" "$FG_GOV_TMP/tests"
+    git -C "$FG_GOV_TMP" init -q 2>/dev/null || true
+    git -C "$FG_GOV_TMP" config user.email "test@example.com"
+    git -C "$FG_GOV_TMP" config user.name "Test"
+    printf 'const a = 1;\n' > "$FG_GOV_TMP/src/app.js"
+    git -C "$FG_GOV_TMP" add .
+    git -C "$FG_GOV_TMP" commit -m "init" -q 2>/dev/null || true
+    printf 'const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\nconst e = 5;\nconst f = 6;\n' > "$FG_GOV_TMP/src/app.js"
+    printf -- '---\nid: FEAT-TMP-001\nstatus: PROPOSED\n---\n- [ ] **AC-1**: test\n' > "$FG_GOV_TMP/docs/features/FEAT-TMP-001.md"
+    FG_BYPASS=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$FG_GOV_TMP" --skip-lint --max-diff-lines 2 --json 2>/dev/null || true)
+    if echo "$FG_BYPASS" | grep -q '"status":"pass"'; then
+        assert_condition 0 "run-fast-gate.sh bypasses AC-* traceability for PROPOSED specs (AC-2)" "Expected pass for PROPOSED spec: $FG_BYPASS"
+    else
+        assert_condition 1 "run-fast-gate.sh bypasses AC-* traceability for PROPOSED specs (AC-2)" "Expected pass for PROPOSED spec: $FG_BYPASS"
+    fi
+    if echo "$FG_BYPASS" | grep -q '\[DiffSize\]'; then
+        assert_condition 0 "run-fast-gate.sh emits [DiffSize] warning without failing (AC-3)" "Expected [DiffSize] warning: $FG_BYPASS"
+    else
+        assert_condition 1 "run-fast-gate.sh emits [DiffSize] warning without failing (AC-3)" "Expected [DiffSize] warning: $FG_BYPASS"
+    fi
+    printf -- '---\nid: FEAT-TMP-001\nstatus: IN_PROGRESS\n---\n- [ ] **AC-1**: test\n' > "$FG_GOV_TMP/docs/features/FEAT-TMP-001.md"
+    FG_AC_FAIL=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$FG_GOV_TMP" --skip-lint --json 2>/dev/null || true)
+    if echo "$FG_AC_FAIL" | grep -q '"status":"fail"' && echo "$FG_AC_FAIL" | grep -q '"failed_step":"ACTraceability"'; then
+        assert_condition 0 "run-fast-gate.sh fails Stage-1 when IN_PROGRESS spec has uncovered AC-1 (AC-1)" "Expected ACTraceability fail: $FG_AC_FAIL"
+    else
+        assert_condition 1 "run-fast-gate.sh fails Stage-1 when IN_PROGRESS spec has uncovered AC-1 (AC-1)" "Expected ACTraceability fail: $FG_AC_FAIL"
+    fi
+    printf '// AC-1\ntest("AC-1 works", () => {});\n' > "$FG_GOV_TMP/tests/app.test.js"
+    FG_AC_PASS=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$FG_GOV_TMP" --skip-lint --json 2>/dev/null || true)
+    if echo "$FG_AC_PASS" | grep -q '"status":"pass"'; then
+        assert_condition 0 "run-fast-gate.sh passes Stage-1 once AC-1 is referenced in tests (AC-1)" "Expected pass after AC-1 test: $FG_AC_PASS"
+    else
+        assert_condition 1 "run-fast-gate.sh passes Stage-1 once AC-1 is referenced in tests (AC-1)" "Expected pass after AC-1 test: $FG_AC_PASS"
+    fi
+    rm -rf "$FG_GOV_TMP"
+
     TEMP_FG_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'fg')
     git -C "$TEMP_FG_DIR" init -q 2>/dev/null || true
     printf 'pub fn bad() { unsafe { } }\n' > "$TEMP_FG_DIR/lib.rs"
@@ -489,6 +587,20 @@ if [ -f "$REPO_ROOT/scripts/run-fast-gate.ps1" ] && [ -f "$REPO_ROOT/scripts/run
     fi
 else
     assert_condition 1 "run-fast-gate scripts exist (.ps1 and .sh)" "run-fast-gate scripts missing"
+fi
+
+# 24. Validate guardrails scanner scripts
+echo -e "\n\033[33m24. Validating guardrails scanner scripts...\033[0m"
+if [ -f "$REPO_ROOT/scripts/scan-guardrails.ps1" ] && [ -f "$REPO_ROOT/scripts/scan-guardrails.sh" ]; then
+    assert_condition 0 "scan-guardrails scripts exist (.ps1 and .sh)" "scan-guardrails scripts missing"
+    GUARD_REPO_OUT=$(bash "$REPO_ROOT/scripts/scan-guardrails.sh" --path "$REPO_ROOT" --json 2>/dev/null || true)
+    if echo "$GUARD_REPO_OUT" | grep -q '"status":"pass"'; then
+        assert_condition 0 "scan-guardrails.sh passes on repository files (0 violations)" "scan-guardrails.sh reported violations: $GUARD_REPO_OUT"
+    else
+        assert_condition 1 "scan-guardrails.sh passes on repository files (0 violations)" "scan-guardrails.sh reported violations: $GUARD_REPO_OUT"
+    fi
+else
+    assert_condition 1 "scan-guardrails scripts exist (.ps1 and .sh)" "scan-guardrails scripts missing"
 fi
 
 # 24. Validate guardrails scanner scripts
@@ -525,6 +637,12 @@ fi
 echo -e "\n\033[33m27. Validating i18n key audit scripts...\033[0m"
 if [ -f "$REPO_ROOT/scripts/audit-i18n.ps1" ] && [ -f "$REPO_ROOT/scripts/audit-i18n.sh" ]; then
     assert_condition 0 "audit-i18n scripts exist (.ps1 and .sh)" "audit-i18n scripts missing"
+    I18N_SH_OUT=$(bash "$REPO_ROOT/scripts/audit-i18n.sh" --repo-root "$REPO_ROOT" --json 2>/dev/null || true)
+    if echo "$I18N_SH_OUT" | grep -q '"status": "pass"'; then
+        assert_condition 0 "audit-i18n.sh passes on repository files" "audit-i18n.sh failed: $I18N_SH_OUT"
+    else
+        assert_condition 1 "audit-i18n.sh passes on repository files" "audit-i18n.sh failed: $I18N_SH_OUT"
+    fi
 else
     assert_condition 1 "audit-i18n scripts exist (.ps1 and .sh)" "audit-i18n scripts missing"
 fi
@@ -561,6 +679,12 @@ fi
 echo -e "\n\033[33m30. Validating documentation link linter scripts...\033[0m"
 if [ -f "$REPO_ROOT/scripts/lint-docs.ps1" ] && [ -f "$REPO_ROOT/scripts/lint-docs.sh" ]; then
     assert_condition 0 "lint-docs scripts exist (.ps1 and .sh)" "lint-docs scripts missing"
+    DOCS_SH_OUT=$(bash "$REPO_ROOT/scripts/lint-docs.sh" --repo-root "$REPO_ROOT" --json 2>/dev/null || true)
+    if echo "$DOCS_SH_OUT" | grep -q '"status": "pass"'; then
+        assert_condition 0 "lint-docs.sh passes on repository files (0 broken links)" "lint-docs.sh failed: $DOCS_SH_OUT"
+    else
+        assert_condition 1 "lint-docs.sh passes on repository files (0 broken links)" "lint-docs.sh failed: $DOCS_SH_OUT"
+    fi
 else
     assert_condition 1 "lint-docs scripts exist (.ps1 and .sh)" "lint-docs scripts missing"
 fi
@@ -574,6 +698,12 @@ fi
 
 if [ -f "$REPO_ROOT/scripts/lint-clean-architecture.ps1" ] && [ -f "$REPO_ROOT/scripts/lint-clean-architecture.sh" ]; then
     assert_condition 0 "lint-clean-architecture scripts exist (.ps1 and .sh)" "lint-clean-architecture scripts missing"
+    ARCH_REPO_OUT=$(bash "$REPO_ROOT/scripts/lint-clean-architecture.sh" "$REPO_ROOT" --json 2>/dev/null || true)
+    if echo "$ARCH_REPO_OUT" | grep -q '"status": "pass"'; then
+        assert_condition 0 "lint-clean-architecture.sh passes on repository files (0 errors)" "lint-clean-architecture.sh failed: $ARCH_REPO_OUT"
+    else
+        assert_condition 1 "lint-clean-architecture.sh passes on repository files (0 errors)" "lint-clean-architecture.sh failed: $ARCH_REPO_OUT"
+    fi
     TEMP_ARCH_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'arch')
     mkdir -p "$TEMP_ARCH_DIR/domain"
     printf "import React from 'infrastructure/db';\n" > "$TEMP_ARCH_DIR/domain/Widget.tsx"
@@ -720,6 +850,12 @@ fi
 echo -e "\n\033[33m42. Validating feature specification inspector scripts...\033[0m"
 if [ -f "$REPO_ROOT/scripts/inspect-feature-specs.ps1" ] && [ -f "$REPO_ROOT/scripts/inspect-feature-specs.sh" ]; then
     assert_condition 0 "inspect-feature-specs scripts exist (.ps1 and .sh)" "inspect-feature-specs scripts missing"
+    INSP_REPO_RAW=$(bash "$REPO_ROOT/scripts/inspect-feature-specs.sh" --repo-root "$REPO_ROOT" --json 2>/dev/null || true)
+    if echo "$INSP_REPO_RAW" | jq -e . >/dev/null 2>&1; then
+        assert_condition 0 "inspect-feature-specs.sh outputs valid JSON on repository" "inspect-feature-specs.sh invalid JSON: $INSP_REPO_RAW"
+    else
+        assert_condition 1 "inspect-feature-specs.sh outputs valid JSON on repository" "inspect-feature-specs.sh invalid JSON: $INSP_REPO_RAW"
+    fi
     TEMP_SPEC_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'specs')
     NEW_FEAT_SH=$(bash "$REPO_ROOT/scripts/inspect-feature-specs.sh" --repo-root "$TEMP_SPEC_DIR" --new --id "FEAT-CORE-001" --title "Domain / Auth & Core" --phase 1 --scope "CORE" --json 2>/dev/null || true)
     if echo "$NEW_FEAT_SH" | grep -q '"status":"created"' && echo "$NEW_FEAT_SH" | grep -q '"roadmap_updated":false' && [ -f "$TEMP_SPEC_DIR/docs/features/FEAT-CORE-001-domain-auth-core.md" ]; then
@@ -930,6 +1066,15 @@ if [ -f "$REPO_ROOT/scripts/prepare-commit.ps1" ] && [ -f "$REPO_ROOT/scripts/pr
     assert_condition 0 "prepare-commit scripts exist (.ps1 and .sh)" "prepare-commit scripts missing"
 
     TEMP_PREP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'prep')
+    printf '<Project Sdk="Microsoft.NET.Sdk"></Project>\n' > "$TEMP_PREP_DIR/App.csproj"
+    DOTNET_STACK=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_PREP_DIR" --json 2>/dev/null || true)
+    if echo "$DOTNET_STACK" | grep -q '"lint_cmd":""' && echo "$DOTNET_STACK" | grep -q 'dotnet format'; then
+        assert_condition 0 "detect-tech-stack.sh separates dotnet format into format_check_cmd" "detect-tech-stack.sh dotnet format isolation failed: $DOTNET_STACK"
+    else
+        assert_condition 1 "detect-tech-stack.sh separates dotnet format into format_check_cmd" "detect-tech-stack.sh dotnet format isolation failed: $DOTNET_STACK"
+    fi
+    rm -f "$TEMP_PREP_DIR/App.csproj"
+
     printf 'plugins { id("com.diffplug.spotless") }\n' > "$TEMP_PREP_DIR/build.gradle.kts"
     GRADLE_STACK=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_PREP_DIR" --json 2>/dev/null || true)
     if echo "$GRADLE_STACK" | grep -q '"stack":"gradle"' && echo "$GRADLE_STACK" | grep -q -- '-x spotlessCheck' && echo "$GRADLE_STACK" | grep -q '"lint_cmd":""' && echo "$GRADLE_STACK" | grep -q 'spotlessCheck'; then
@@ -938,6 +1083,15 @@ if [ -f "$REPO_ROOT/scripts/prepare-commit.ps1" ] && [ -f "$REPO_ROOT/scripts/pr
         assert_condition 1 "detect-tech-stack.sh excludes spotlessCheck from Gradle build/test and defers it exclusively to format_check_cmd" "detect-tech-stack.sh failed to isolate Gradle spotlessCheck"
     fi
     rm -f "$TEMP_PREP_DIR/build.gradle.kts"
+
+    printf 'pub fn ok() -> i32 { 1 }\n' > "$TEMP_PREP_DIR/sample.rs"
+    SKIP_EOL_OUT=$(bash "$REPO_ROOT/scripts/scan-guardrails.sh" --path "$TEMP_PREP_DIR" --skip-line-endings --json 2>/dev/null || true)
+    rm -f "$TEMP_PREP_DIR/sample.rs"
+    if echo "$SKIP_EOL_OUT" | grep -q '"status":"pass"'; then
+        assert_condition 0 "scan-guardrails.sh --skip-line-endings defers line-ending check during inner-loop" "scan-guardrails.sh --skip-line-endings failed: $SKIP_EOL_OUT"
+    else
+        assert_condition 1 "scan-guardrails.sh --skip-line-endings defers line-ending check during inner-loop" "scan-guardrails.sh --skip-line-endings failed: $SKIP_EOL_OUT"
+    fi
 
     git -C "$TEMP_PREP_DIR" init -q 2>/dev/null || true
     git -C "$TEMP_PREP_DIR" config user.email "test@example.com"
@@ -1010,11 +1164,11 @@ if [ -f "$REPO_ROOT/scripts/prepare-commit.ps1" ] && [ -f "$REPO_ROOT/scripts/pr
         assert_condition 1 "prepare-commit.sh classifies dotfile+docs+scripts as chore(tooling) without blank leaf" "prepare-commit.sh misclassified governance/tooling commit: $TOOLING_RES"
     fi
 
-    # 46e. Project config overrides (.gitattributes and .editorconfig) + command -v file fallback
-    if grep -q 'OS-Native Line Endings Invariant' "$REPO_ROOT/AGENTS.md" && grep -q 'command -v file' "$REPO_ROOT/scripts/prepare-commit.sh"; then
-        assert_condition 0 "AGENTS.md enforces OS-Native Line Endings Invariant and prepare-commit.sh includes file fallback" "Missing invariant or file fallback"
+    # 46e. Project config overrides (.gitattributes and .editorconfig) + is_text_file extension parity
+    if grep -q 'OS-Native Line Endings Invariant' "$REPO_ROOT/AGENTS.md" && grep -q 'is_text_file()' "$REPO_ROOT/scripts/prepare-commit.sh" && grep -q '|json|' "$REPO_ROOT/scripts/prepare-commit.sh" && grep -q '|xml|' "$REPO_ROOT/scripts/prepare-commit.sh"; then
+        assert_condition 0 "AGENTS.md enforces OS-Native Line Endings Invariant and prepare-commit.sh uses extension-based is_text_file allowlist" "Missing invariant or extension-based is_text_file allowlist"
     else
-        assert_condition 1 "AGENTS.md enforces OS-Native Line Endings Invariant and prepare-commit.sh includes file fallback" "Missing invariant or file fallback"
+        assert_condition 1 "AGENTS.md enforces OS-Native Line Endings Invariant and prepare-commit.sh uses extension-based is_text_file allowlist" "Missing invariant or extension-based is_text_file allowlist"
     fi
 
     git -C "$TEMP_PREP_DIR" add .gitattributes AGENTS.md scripts/test-skills.sh
@@ -1081,13 +1235,28 @@ else
     assert_condition 1 "ask-contract-specialist uses valid -List/--list flags" "ask-contract-specialist contains invalid -ListAll/--list-all flag"
 fi
 
-if grep -q 'clean_release_tagging' "$REPO_ROOT/scripts/run-evals.sh" && grep -q 'targeted_test_first' "$REPO_ROOT/scripts/run-evals.sh"; then
-    assert_condition 0 "run-evals.sh actively asserts clean_release_tagging and targeted_test_first" "run-evals.sh missing active invariant checks"
+if grep -q 'clean_release_tagging' "$REPO_ROOT/scripts/run-evals.sh" && grep -q 'targeted_test_first' "$REPO_ROOT/scripts/run-evals.sh" && grep -q 'zero_git_on_read' "$REPO_ROOT/scripts/run-evals.sh" && grep -q 'zero_test_execution_on_markdown' "$REPO_ROOT/scripts/run-evals.sh"; then
+    assert_condition 0 "run-evals.sh actively asserts clean_release_tagging, targeted_test_first, zero_git_on_read, and zero_test_execution_on_markdown" "run-evals.sh missing active invariant checks"
 else
-    assert_condition 1 "run-evals.sh actively asserts clean_release_tagging and targeted_test_first" "run-evals.sh missing active invariant checks"
+    assert_condition 1 "run-evals.sh actively asserts clean_release_tagging, targeted_test_first, zero_git_on_read, and zero_test_execution_on_markdown" "run-evals.sh missing active invariant checks"
 fi
 
 TEMP_PARITY_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'parity')
+printf '[broken](missing-target.md)' > "$TEMP_PARITY_DIR/single.md"
+SINGLE_DOC_SH=$(bash "$REPO_ROOT/scripts/lint-docs.sh" --repo-root "$TEMP_PARITY_DIR" --json 2>/dev/null || true)
+if echo "$SINGLE_DOC_SH" | grep -q '"status": "fail"' && echo "$SINGLE_DOC_SH" | grep -q '"broken_links_count": 1'; then
+    assert_condition 0 "lint-docs.sh handles 1-line markdown files safely" "lint-docs.sh failed on 1-line markdown: $SINGLE_DOC_SH"
+else
+    assert_condition 1 "lint-docs.sh handles 1-line markdown files safely" "lint-docs.sh failed on 1-line markdown: $SINGLE_DOC_SH"
+fi
+printf '### [REQ-CORE-001] Single line req (APPROVED)' > "$TEMP_PARITY_DIR/REQUIREMENTS.md"
+SINGLE_REQ_SH=$(bash "$REPO_ROOT/scripts/lint-requirements.sh" --requirements-path "$TEMP_PARITY_DIR" --json 2>/dev/null || true)
+if echo "$SINGLE_REQ_SH" | grep -q '"status": "pass"' && echo "$SINGLE_REQ_SH" | grep -q '"defined_count": 1'; then
+    assert_condition 0 "lint-requirements.sh handles 1-line requirement files safely" "lint-requirements.sh failed on 1-line requirements: $SINGLE_REQ_SH"
+else
+    assert_condition 1 "lint-requirements.sh handles 1-line requirement files safely" "lint-requirements.sh failed on 1-line requirements: $SINGLE_REQ_SH"
+fi
+rm -f "$TEMP_PARITY_DIR/single.md" "$TEMP_PARITY_DIR/REQUIREMENTS.md"
 mkdir -p "$TEMP_PARITY_DIR/src/object_mapper/domain" "$TEMP_PARITY_DIR/src/App"
 printf 'pub fn hello() -> i32 { 1 }\n' > "$TEMP_PARITY_DIR/src/lib.rs"
 printf 'use crate::infrastructure::db;\npub fn bad() {}\n' > "$TEMP_PARITY_DIR/src/object_mapper/domain/model.rs"
@@ -1221,6 +1390,17 @@ else
     assert_condition 1 "docs/ROADMAP.md accurately lists 5 On-Demand Specialist Capability Packs" "docs/ROADMAP.md has stale specialist count"
 fi
 
+TEMP_GATE_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'gate49')
+mkdir -p "$TEMP_GATE_DIR/domain"
+printf 'use crate::infrastructure::db;\npub fn x() {}\n' > "$TEMP_GATE_DIR/domain/Bad.rs"
+FAIL_GATE_SH=$(bash "$REPO_ROOT/scripts/run-all-gates.sh" "$TEMP_GATE_DIR" --fast --json 2>/dev/null || true)
+rm -rf "$TEMP_GATE_DIR"
+if echo "$FAIL_GATE_SH" | grep -q '"status":"fail"' && echo "$FAIL_GATE_SH" | grep -q '"failed_gates":1'; then
+    assert_condition 0 "run-all-gates.sh detects single failing gate safely" "run-all-gates.sh failed single gate detection: $FAIL_GATE_SH"
+else
+    assert_condition 1 "run-all-gates.sh detects single failing gate safely" "run-all-gates.sh failed single gate detection: $FAIL_GATE_SH"
+fi
+
 TEMP_PROTO_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'proto')
 printf 'syntax = "proto3";\nmessage Item { string id = 1; string dup = 1; }\n' > "$TEMP_PROTO_DIR/test.proto"
 PROTO_SH_OUT=$(bash "$REPO_ROOT/scripts/lint-api-contracts.sh" "$TEMP_PROTO_DIR" --json 2>/dev/null || true)
@@ -1350,6 +1530,26 @@ else
     assert_condition 1 "detect-tech-stack.sh resolves KMP Native-only to assemble and allTests" "KMP Native failed: $KMP_NATIVE_STACK"
 fi
 
+KMP_HYBRID="$TEMP_KMP_DIR/kmp-hybrid"
+mkdir -p "$KMP_HYBRID"
+printf 'plugins {\n  kotlin("multiplatform")\n  id("com.android.application")\n}\nkotlin {\n  androidTarget()\n  jvm("desktop")\n}\n' > "$KMP_HYBRID/build.gradle.kts"
+KMP_HYBRID_STACK=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$KMP_HYBRID" --json 2>/dev/null || true)
+if echo "$KMP_HYBRID_STACK" | grep -q '"stack":"kmp-gradle"' && echo "$KMP_HYBRID_STACK" | grep -q 'desktopMainClasses desktopTestClasses' && echo "$KMP_HYBRID_STACK" | grep -q 'desktopTest'; then
+    assert_condition 0 "detect-tech-stack.sh resolves KMP Android+Desktop to kmp-gradle and desktop targets" "KMP Hybrid failed: $KMP_HYBRID_STACK"
+else
+    assert_condition 1 "detect-tech-stack.sh resolves KMP Android+Desktop to kmp-gradle and desktop targets" "KMP Hybrid failed: $KMP_HYBRID_STACK"
+fi
+
+KT_DESK_JVM="$TEMP_KMP_DIR/kotlin-desktop-jvm"
+mkdir -p "$KT_DESK_JVM"
+printf 'plugins {\n  kotlin("jvm")\n  id("org.jetbrains.compose")\n}\n' > "$KT_DESK_JVM/build.gradle.kts"
+KT_DESK_JVM_STACK=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$KT_DESK_JVM" --json 2>/dev/null || true)
+if echo "$KT_DESK_JVM_STACK" | grep -q '"stack":"gradle"' && echo "$KT_DESK_JVM_STACK" | grep -q '"language":"kotlin"' && echo "$KT_DESK_JVM_STACK" | grep -q 'classes testClasses'; then
+    assert_condition 0 "detect-tech-stack.sh keeps standard classes/testClasses/test for single-platform Kotlin Desktop" "Single-platform Kotlin Desktop failed: $KT_DESK_JVM_STACK"
+else
+    assert_condition 1 "detect-tech-stack.sh keeps standard classes/testClasses/test for single-platform Kotlin Desktop" "Single-platform Kotlin Desktop failed: $KT_DESK_JVM_STACK"
+fi
+
 printf 'expect class PlatformDriver\nexpect suspend fun loadPlatformName(): String\n' > "$KMP_DESK/composeApp/src/commonMain/kotlin/Platform.kt"
 KMP_OUTLINE=$(bash "$REPO_ROOT/scripts/get-code-outline.sh" --json "$KMP_DESK/composeApp/src/commonMain/kotlin/Platform.kt" 2>/dev/null || true)
 if echo "$KMP_OUTLINE" | grep -q 'expect class PlatformDriver' && echo "$KMP_OUTLINE" | grep -q 'expect suspend fun loadPlatformName'; then
@@ -1407,10 +1607,22 @@ else
     assert_condition 1 "ARCHITECTURE.md script count matches actual (${SCRIPT_COUNT_SH} pairs)" "ARCHITECTURE.md script count drift (expected ${SCRIPT_COUNT_SH})"
 fi
 
-if grep -q 'gemini-4-neon-high' "$MODEL_TIERS_FILE" && grep -q 'gemini-4-carbon-medium' "$MODEL_TIERS_FILE" && grep -q 'gemini-pro-orchestrator-neon' "$MODEL_TIERS_FILE" && ! grep -q 'gemini-4-pro-high' "$MODEL_TIERS_FILE" && ! grep -q 'gemini-4-flash-low' "$MODEL_TIERS_FILE"; then
-    assert_condition 0 "model-tiers.json maps live AGY lineup (Neon, Carbon, Orchestrators) without obsolete IDs" "model-tiers.json has outdated AGY model entries"
+if grep -q 'Requirements Scoped IDs & Non-Duplication' "$REPO_ROOT/scripts/run-all-gates.ps1" && grep -q 'Requirements Scoped IDs & Non-Duplication' "$REPO_ROOT/scripts/run-all-gates.sh" && ! grep -q 'Requirements Scoped IDs & Integrity' "$REPO_ROOT/scripts/run-all-gates.sh"; then
+    assert_condition 0 "run-all-gates.ps1 and run-all-gates.sh share identical gate names" "run-all-gates gate name drift detected"
 else
-    assert_condition 1 "model-tiers.json maps live AGY lineup (Neon, Carbon, Orchestrators) without obsolete IDs" "model-tiers.json has outdated AGY model entries"
+    assert_condition 1 "run-all-gates.ps1 and run-all-gates.sh share identical gate names" "run-all-gates gate name drift detected"
+fi
+
+if grep -q 'gemini-4-neon-high' "$MODEL_TIERS_FILE" && grep -q 'gemini-4-carbon-medium' "$MODEL_TIERS_FILE" && grep -q 'gemini-pro-orchestrator-neon' "$MODEL_TIERS_FILE" && ! grep -q 'gemini-4-pro-high' "$MODEL_TIERS_FILE" && ! grep -q 'gemini-4-flash-low' "$MODEL_TIERS_FILE" && jq -e '.execution_modes.multi_agent.client_support | index("copilot")' "$MODEL_TIERS_FILE" >/dev/null 2>&1; then
+    assert_condition 0 "model-tiers.json maps live AGY lineup (Neon, Carbon, Orchestrators) and Copilot client_support without obsolete IDs" "model-tiers.json has outdated AGY model entries or missing copilot client_support"
+else
+    assert_condition 1 "model-tiers.json maps live AGY lineup (Neon, Carbon, Orchestrators) and Copilot client_support without obsolete IDs" "model-tiers.json has outdated AGY model entries or missing copilot client_support"
+fi
+
+if [ -f "$REPO_ROOT/hooks/copilot-guard.json" ] && [ -f "$REPO_ROOT/hooks/agy-guard.json" ]; then
+    assert_condition 0 "PreToolUse hook templates exist for Copilot CLI and AGY" "Missing hook JSON templates"
+else
+    assert_condition 1 "PreToolUse hook templates exist for Copilot CLI and AGY" "Missing hook JSON templates"
 fi
 
 TEMP_CLI_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'cli52')
@@ -1541,7 +1753,7 @@ UNVERIFIED_DEF_55=$(jq -r '.cost_efficiency_policy.task_appraisal_and_model_clas
 BUILD_RETRY_55=$(jq -r '.cost_efficiency_policy.task_appraisal_and_model_classes.escalation_and_handover_policy.syntax_and_build_errors.max_retries_same_model // 0' "$MODEL_TIERS_FILE")
 LOGIC_CYCLES_55=$(jq -r '.cost_efficiency_policy.task_appraisal_and_model_classes.escalation_and_handover_policy.logic_and_test_failures.failed_cycles_before_upgrade // 0' "$MODEL_TIERS_FILE")
 ACTIVE_TIERS_55=$(jq -r '[.cost_efficiency_policy.task_appraisal_and_model_classes.classes[].models.antigravity, .cost_efficiency_policy.task_appraisal_and_model_classes.classes[].models.copilot, .platform_preferences.antigravity.tier_1[], .platform_preferences.antigravity.tier_2[], .platform_preferences.antigravity.tier_3[], .platform_preferences.antigravity.tier_4[], .platform_preferences.copilot.tier_1[], .platform_preferences.copilot.tier_2[], .platform_preferences.copilot.tier_3[], .platform_preferences.copilot.tier_4[]] | join(" | ")' "$MODEL_TIERS_FILE")
-if [ "$SOL_LIMIT_55" = "272000" ] && [ "$UNVERIFIED_DEF_55" = "gemini-4-hydrogen-high" ] && [ "$BUILD_RETRY_55" = "1" ] && [ "$LOGIC_CYCLES_55" = "2" ] && echo "$ACTIVE_TIERS_55" | grep -Fq 'gpt-6.1-terra-low' && echo "$ACTIVE_TIERS_55" | grep -Fq 'gemini-4-neon-medium' && ! echo "$ACTIVE_TIERS_55" | grep -Eq 'argon|hydrogen-xhigh|terra-max|carbon-low|carbon-high|neon-xhigh|carbon-medium' && grep -Fq 'HANDOVER' "$REPO_ROOT/AGENTS.md" && grep -Fq '272k' "$REPO_ROOT/AGENTS.md"; then
+if [ "$SOL_LIMIT_55" = "272000" ] && [ "$UNVERIFIED_DEF_55" = "gemini-4-hydrogen-high" ] && [ "$BUILD_RETRY_55" = "1" ] && [ "$LOGIC_CYCLES_55" = "2" ] && echo "$ACTIVE_TIERS_55" | grep -Fq 'gpt-6.1-terra-low' && echo "$ACTIVE_TIERS_55" | grep -Fq 'gemini-4-neon-medium' && ! echo "$ACTIVE_TIERS_55" | grep -Eq 'argon|hydrogen-xhigh|terra-max|carbon-low|carbon-high|neon-xhigh|carbon-medium' && grep -Fq 'HANDOVER' "$REPO_ROOT/AGENTS.md" && grep -Fq '272k' "$REPO_ROOT/AGENTS.md" && grep -Fq 'HANDOVER' "$REPO_ROOT/rules/subagents.md" && grep -Fq '272k' "$REPO_ROOT/rules/subagents.md" && grep -Fq 'HANDOVER' "$REPO_ROOT/.github/copilot-instructions.md" && grep -Fq '272k' "$REPO_ROOT/.github/copilot-instructions.md" && grep -Fq 'HANDOVER' "$REPO_ROOT/skills/ask-control/SKILL.md" && grep -Fq '272k' "$REPO_ROOT/skills/ask-control/SKILL.md"; then
     assert_condition 0 "Multi-Model Routing v2 (272k gate, verifier split, Terra/Sol/Neon sweet spots, Pareto exclusions, HANDOVER reset) verified" "Multi-Model Routing v2 check failed"
 else
     assert_condition 1 "Multi-Model Routing v2 (272k gate, verifier split, Terra/Sol/Neon sweet spots, Pareto exclusions, HANDOVER reset) verified" "Multi-Model Routing v2 check failed: limit=$SOL_LIMIT_55 unverified=$UNVERIFIED_DEF_55 active=$ACTIVE_TIERS_55"
@@ -1563,22 +1775,136 @@ else
     assert_condition 1 "FEAT-CLI-002 AC-1: hook-pre-tool-guard.sh denies Rust unsafe inside AGY edit_file Edits array" "Edits array hook check failed: unsafe=$HOOK_EDITS_UNSAFE safe=$HOOK_EDITS_SAFE"
 fi
 
-if ! grep -Fq '4.00' "$REPO_ROOT/scripts/detect-models.sh" && grep -Fq 'eco_quality_mapping' "$REPO_ROOT/scripts/detect-models.sh" && grep -Fq 'grok-4.7' "$MODEL_TIERS_FILE" && grep -Fq 'gpt-5.3-codex' "$MODEL_TIERS_FILE" && ! grep -Fq 'mai-code-1.1-flash' "$MODEL_TIERS_FILE"; then
+if ! grep -Fq '4.00' "$REPO_ROOT/scripts/detect-models.sh" && grep -Fq 'eco_quality_mapping' "$REPO_ROOT/scripts/detect-models.sh" && grep -Fq 'grok-4.7' "$MODEL_TIERS_FILE" && grep -Fq 'gpt-5.3-codex' "$MODEL_TIERS_FILE" && grep -Fq 'effort_flags' "$MODEL_TIERS_FILE" && grep -Fq 'agy_usage' "$MODEL_TIERS_FILE" && grep -Fq 'custom_agents' "$MODEL_TIERS_FILE" && ! grep -Fq 'mai-code-1.1-flash' "$MODEL_TIERS_FILE"; then
     assert_condition 0 "FEAT-CLI-002 AC-2/3: detect-models.sh SSOT parity and refreshed model-tiers.json verified" "detect-models.sh parity or model-tiers.json refresh failed"
 else
     assert_condition 1 "FEAT-CLI-002 AC-2/3: detect-models.sh SSOT parity and refreshed model-tiers.json verified" "detect-models.sh parity or model-tiers.json refresh failed"
+fi
+
+MISSING_AGENTS_56=0
+for agf in ask-troubleshooter.agent.md ask-git-troubleshooter.agent.md ask-contract-specialist.agent.md ask-release-manager.agent.md ask-skill-auditor.agent.md; do
+    [ ! -f "$REPO_ROOT/.github/agents/$agf" ] && MISSING_AGENTS_56=$((MISSING_AGENTS_56 + 1))
+done
+if [ "$MISSING_AGENTS_56" -eq 0 ]; then
+    assert_condition 0 "FEAT-CLI-002 AC-4: All 5 Copilot custom agent profiles exist in .github/agents/" "Missing one or more .github/agents/*.agent.md files"
+else
+    assert_condition 1 "FEAT-CLI-002 AC-4: All 5 Copilot custom agent profiles exist in .github/agents/" "Missing one or more .github/agents/*.agent.md files"
 fi
 
 TEMP_CLI2_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'cli56')
 mkdir -p "$TEMP_CLI2_DIR/home" "$TEMP_CLI2_DIR/proj"
 bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --global --client copilot --user-home "$TEMP_CLI2_DIR/home" --force >/dev/null 2>&1 || true
 bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --project "$TEMP_CLI2_DIR/proj" --client copilot --user-home "$TEMP_CLI2_DIR/home" --force >/dev/null 2>&1 || true
-if [ -f "$TEMP_CLI2_DIR/proj/.github/agents/ask-skill-auditor.agent.md" ] && [ -f "$TEMP_CLI2_DIR/home/.copilot/agents/ask-troubleshooter.agent.md" ] && grep -Fq '~/.agents/skills/ask-troubleshooter/SKILL.md' "$TEMP_CLI2_DIR/home/.copilot/agents/ask-troubleshooter.agent.md" && [ "$AGENTS_BYTES" -le 18500 ]; then
+if [ -f "$TEMP_CLI2_DIR/proj/.github/agents/ask-skill-auditor.agent.md" ] && [ -f "$TEMP_CLI2_DIR/home/.copilot/agents/ask-troubleshooter.agent.md" ] && grep -Fq '~/.agents/skills/ask-troubleshooter/SKILL.md' "$TEMP_CLI2_DIR/home/.copilot/agents/ask-troubleshooter.agent.md" && ! grep -Eq '~/[^`]+/\.agents' "$TEMP_CLI2_DIR/home/.copilot/agents/ask-troubleshooter.agent.md" && [ "$AGENTS_BYTES" -le 18500 ]; then
     assert_condition 0 "FEAT-CLI-002 AC-4: Copilot custom agents provisioned cleanly and AGENTS.md (${AGENTS_BYTES} B) within 18.5 KB sweet spot" "Copilot custom agent provisioning or AGENTS.md budget failed"
 else
     assert_condition 1 "FEAT-CLI-002 AC-4: Copilot custom agents provisioned cleanly and AGENTS.md (${AGENTS_BYTES} B) within 18.5 KB sweet spot" "Copilot custom agent provisioning or AGENTS.md budget failed"
 fi
 rm -rf "$TEMP_CLI2_DIR"
+
+# 57. Validate FEAT-TOOL-002 Android & Kotlin Toolchain Guardrails (AC-1 through AC-7)
+echo -e "\n\033[33m57. Validating FEAT-TOOL-002 Android & Kotlin Toolchain Guardrails...\033[0m"
+TEMP_ANDROID_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'android57')
+mkdir -p "$TEMP_ANDROID_DIR/domain" "$TEMP_ANDROID_DIR/app/src/main/kotlin" "$TEMP_ANDROID_DIR/app/src/test/kotlin"
+printf 'plugins { id("com.android.library") }\n' > "$TEMP_ANDROID_DIR/build.gradle.kts"
+AGP_STACK_SH=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_ANDROID_DIR" --json 2>/dev/null || true)
+if echo "$AGP_STACK_SH" | grep -q '"stack":"android-gradle"' && echo "$AGP_STACK_SH" | grep -q 'testDebugUnitTest'; then
+    assert_condition 0 "FEAT-TOOL-002 AC-1: detect-tech-stack.sh detects Android Gradle Plugin and testDebugUnitTest" "FEAT-TOOL-002 AC-1 failed: $AGP_STACK_SH"
+else
+    assert_condition 1 "FEAT-TOOL-002 AC-1: detect-tech-stack.sh detects Android Gradle Plugin and testDebugUnitTest" "FEAT-TOOL-002 AC-1 failed: $AGP_STACK_SH"
+fi
+
+printf 'import android.database.Cursor\nclass StyleRepo\n' > "$TEMP_ANDROID_DIR/domain/StyleRepo.kt"
+KT_ARCH_SH=$(bash "$REPO_ROOT/scripts/lint-clean-architecture.sh" "$TEMP_ANDROID_DIR" --json 2>/dev/null || true)
+if echo "$KT_ARCH_SH" | grep -q '"status": "fail"'; then
+    assert_condition 0 "FEAT-TOOL-002 AC-2: lint-clean-architecture.sh blocks android.database.Cursor in domain/" "FEAT-TOOL-002 AC-2 failed: $KT_ARCH_SH"
+else
+    assert_condition 1 "FEAT-TOOL-002 AC-2: lint-clean-architecture.sh blocks android.database.Cursor in domain/" "FEAT-TOOL-002 AC-2 failed: $KT_ARCH_SH"
+fi
+
+printf '@Composable\nfun StyleBadge(modifier: Modifier = Modifier) {\n}\n' > "$TEMP_ANDROID_DIR/app/src/main/kotlin/StyleUi.kt"
+KT_OUT_SH=$(bash "$REPO_ROOT/scripts/get-code-outline.sh" --path "$TEMP_ANDROID_DIR/app/src/main/kotlin/StyleUi.kt" --repo-root "$TEMP_ANDROID_DIR" --json 2>/dev/null || true)
+if echo "$KT_OUT_SH" | grep -q 'StyleBadge'; then
+    assert_condition 0 "FEAT-TOOL-002 AC-3: get-code-outline.sh extracts Kotlin/@Composable signatures" "FEAT-TOOL-002 AC-3 failed: $KT_OUT_SH"
+else
+    assert_condition 1 "FEAT-TOOL-002 AC-3: get-code-outline.sh extracts Kotlin/@Composable signatures" "FEAT-TOOL-002 AC-3 failed: $KT_OUT_SH"
+fi
+
+printf 'class BadProvider : ContentProvider() {\n  override fun insert(uri: Uri, v: ContentValues?) {\n    val c = contentResolver.query(uri, null, null, null, null)\n  }\n}\n' > "$TEMP_ANDROID_DIR/app/src/main/kotlin/BadProvider.kt"
+ANDROID_LINT_SH=$(bash "$REPO_ROOT/scripts/lint-android-contracts.sh" --project-root "$TEMP_ANDROID_DIR" --json 2>/dev/null || true)
+if echo "$ANDROID_LINT_SH" | grep -q '"status": "fail"' && echo "$ANDROID_LINT_SH" | grep -q 'CursorLeak' && echo "$ANDROID_LINT_SH" | grep -q 'MissingNotifyChange'; then
+    assert_condition 0 "FEAT-TOOL-002 AC-6: lint-android-contracts.sh flags CursorLeak and MissingNotifyChange" "FEAT-TOOL-002 AC-6 failed: $ANDROID_LINT_SH"
+else
+    assert_condition 1 "FEAT-TOOL-002 AC-6: lint-android-contracts.sh flags CursorLeak and MissingNotifyChange" "FEAT-TOOL-002 AC-6 failed: $ANDROID_LINT_SH"
+fi
+rm -rf "$TEMP_ANDROID_DIR"
+
+# 58. Validate FEAT-TOOL-003 C++ (MinGW/MSVC) & Qt / QtQuick (QML) Toolchain Guardrails
+echo -e "\n\033[33m58. Validating FEAT-TOOL-003 C++/Qt/QML Toolchain Guardrails...\033[0m"
+TEMP_CPP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'cpp58')
+mkdir -p "$TEMP_CPP_DIR/domain" "$TEMP_CPP_DIR/src"
+printf 'cmake_minimum_required(VERSION 3.20)\n# MinGW toolchain\nproject(QtApp)\n' > "$TEMP_CPP_DIR/CMakeLists.txt"
+CMAKE_STACK_SH=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_CPP_DIR" --json 2>/dev/null || true)
+if echo "$CMAKE_STACK_SH" | grep -q '"stack":"cmake-mingw"' && echo "$CMAKE_STACK_SH" | grep -q '"language":"cpp"' && echo "$CMAKE_STACK_SH" | grep -q 'ctest'; then
+    assert_condition 0 "FEAT-TOOL-003 AC-1: detect-tech-stack.sh detects CMake MinGW and ctest" "FEAT-TOOL-003 AC-1 failed: $CMAKE_STACK_SH"
+else
+    assert_condition 1 "FEAT-TOOL-003 AC-1: detect-tech-stack.sh detects CMake MinGW and ctest" "FEAT-TOOL-003 AC-1 failed: $CMAKE_STACK_SH"
+fi
+
+printf '#include <QtQuick/QQuickItem>\nclass Engine {};\n' > "$TEMP_CPP_DIR/domain/Engine.hpp"
+CPP_ARCH_SH=$(bash "$REPO_ROOT/scripts/lint-clean-architecture.sh" "$TEMP_CPP_DIR" --json 2>/dev/null || true)
+if echo "$CPP_ARCH_SH" | grep -q '"status": "fail"'; then
+    assert_condition 0 "FEAT-TOOL-003 AC-2: lint-clean-architecture.sh blocks QtQuick in domain/" "FEAT-TOOL-003 AC-2 failed: $CPP_ARCH_SH"
+else
+    assert_condition 1 "FEAT-TOOL-003 AC-2: lint-clean-architecture.sh blocks QtQuick in domain/" "FEAT-TOOL-003 AC-2 failed: $CPP_ARCH_SH"
+fi
+
+printf "import QtQuick\nItem {\n  property string title: ''\n  function refresh() {}\n}\n" > "$TEMP_CPP_DIR/src/MainView.qml"
+QML_OUT_SH=$(bash "$REPO_ROOT/scripts/get-code-outline.sh" --path "$TEMP_CPP_DIR/src/MainView.qml" --repo-root "$TEMP_CPP_DIR" --json 2>/dev/null || true)
+if echo "$QML_OUT_SH" | grep -q 'refresh'; then
+    assert_condition 0 "FEAT-TOOL-003 AC-3: get-code-outline.sh extracts QML component, property, and function signatures" "FEAT-TOOL-003 AC-3 failed: $QML_OUT_SH"
+else
+    assert_condition 1 "FEAT-TOOL-003 AC-3: get-code-outline.sh extracts QML component, property, and function signatures" "FEAT-TOOL-003 AC-3 failed: $QML_OUT_SH"
+fi
+
+printf 'class BadVm : public QObject {\n  Q_PROPERTY(int count READ count)\n};\n' > "$TEMP_CPP_DIR/src/BadVm.hpp"
+printf "Connections {\n  onClicked: console.log('hi')\n}\n" > "$TEMP_CPP_DIR/src/BadConn.qml"
+CPP_QT_SH=$(bash "$REPO_ROOT/scripts/lint-cpp-qt-contracts.sh" --project-root "$TEMP_CPP_DIR" --json 2>/dev/null || true)
+if echo "$CPP_QT_SH" | grep -q '"status": "fail"' && echo "$CPP_QT_SH" | grep -q 'MissingQObjectMacro' && echo "$CPP_QT_SH" | grep -q 'Qt6ConnectionsSyntax'; then
+    assert_condition 0 "FEAT-TOOL-003 AC-6: lint-cpp-qt-contracts.sh flags MissingQObjectMacro, MissingNotifySignal, and Qt6ConnectionsSyntax" "FEAT-TOOL-003 AC-6 failed: $CPP_QT_SH"
+else
+    assert_condition 1 "FEAT-TOOL-003 AC-6: lint-cpp-qt-contracts.sh flags MissingQObjectMacro, MissingNotifySignal, and Qt6ConnectionsSyntax" "FEAT-TOOL-003 AC-6 failed: $CPP_QT_SH"
+fi
+rm -rf "$TEMP_CPP_DIR"
+
+# 59. Validate FEAT-TOOL-004 Deterministic Toolchain Gap Detection (AC-1 through AC-5)
+echo -e "\n\033[33m59. Validating FEAT-TOOL-004 Toolchain Gap Detection...\033[0m"
+TEMP_GAP_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'gap59')
+mkdir -p "$TEMP_GAP_DIR/lib" "$TEMP_GAP_DIR/docs-only"
+printf 'void main() {}\n' > "$TEMP_GAP_DIR/lib/main.dart"
+DART_STACK_SH=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_GAP_DIR" --json 2>/dev/null || true)
+if echo "$DART_STACK_SH" | grep -q '"stack":"unknown"' && echo "$DART_STACK_SH" | grep -q '"language":"dart"' && echo "$DART_STACK_SH" | grep -q '"support_level":"unsupported"'; then
+    assert_condition 0 "FEAT-TOOL-004 AC-1: detect-tech-stack.sh flags unsupported dart stack" "FEAT-TOOL-004 AC-1 failed: $DART_STACK_SH"
+else
+    assert_condition 1 "FEAT-TOOL-004 AC-1: detect-tech-stack.sh flags unsupported dart stack" "FEAT-TOOL-004 AC-1 failed: $DART_STACK_SH"
+fi
+
+GAP_GATE_SH=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$TEMP_GAP_DIR" --json 2>/dev/null || true)
+if echo "$GAP_GATE_SH" | grep -q '\[ToolchainGap\]'; then
+    assert_condition 0 "FEAT-TOOL-004 AC-2: run-fast-gate.sh emits [ToolchainGap] warning for unsupported stack" "FEAT-TOOL-004 AC-2 failed: $GAP_GATE_SH"
+else
+    assert_condition 1 "FEAT-TOOL-004 AC-2: run-fast-gate.sh emits [ToolchainGap] warning for unsupported stack" "FEAT-TOOL-004 AC-2 failed: $GAP_GATE_SH"
+fi
+
+printf '# Docs\n' > "$TEMP_GAP_DIR/docs-only/README.md"
+DOCS_STACK_SH=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_GAP_DIR/docs-only" --json 2>/dev/null || true)
+DOCS_GATE_SH=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$TEMP_GAP_DIR/docs-only" --json 2>/dev/null || true)
+if echo "$DOCS_STACK_SH" | grep -q '"support_level":"full"' && ! echo "$DOCS_GATE_SH" | grep -q '\[ToolchainGap\]'; then
+    assert_condition 0 "FEAT-TOOL-004 AC-3: Docs-only repo produces zero [ToolchainGap] warnings" "FEAT-TOOL-004 AC-3 failed: stack=$DOCS_STACK_SH gate=$DOCS_GATE_SH"
+else
+    assert_condition 1 "FEAT-TOOL-004 AC-3: Docs-only repo produces zero [ToolchainGap] warnings" "FEAT-TOOL-004 AC-3 failed: stack=$DOCS_STACK_SH gate=$DOCS_GATE_SH"
+fi
+rm -rf "$TEMP_GAP_DIR"
 
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"

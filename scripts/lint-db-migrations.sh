@@ -9,6 +9,7 @@ JSON_OUTPUT=false
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --repo-root)
+            if [[ $# -lt 2 ]]; then echo "Error: --repo-root requires a value" >&2; exit 1; fi
             REPO_ROOT="$2"
             shift 2
             ;;
@@ -40,10 +41,10 @@ for dir in "migrations" "db/migrations" "sql/migrations" "src" "prisma/migration
             [ -z "$f" ] && continue
             bname=$(basename "$f")
             dname=$(dirname "$f")
-            if echo "$dname" | grep -iqE 'migration|/(up|down)(/|$)' || [[ "$bname" =~ ^[0-9]{3,}_|^V[0-9]+__|\.up\.sql$|\.down\.sql$ ]]; then
+            if echo "$dname" | grep -iqE 'migration|(^|/)(up|down)(/|$)' || [[ "$bname" =~ ^[0-9]{3,}_|^V[0-9]+__|\.[Uu][Pp]\.[Ss][Qq][Ll]$|\.[Dd][Oo][Ww][Nn]\.[Ss][Qq][Ll]$ ]]; then
                 MIGRATION_FILES+=("$f")
             fi
-        done < <(find "$REPO_ROOT/$dir" -type f \( -name "*.sql" -o -name "*.cs" -o -name "*.py" \) -not -path "*/.git/*" -not -path "*/_agents/*" -not -path "*/.agents/*" -not -path "*/bin/*" -not -path "*/obj/*" -not -path "*/target/*" -not -path "*/node_modules/*" 2>/dev/null || true)
+        done < <(find "$REPO_ROOT/$dir" -type f \( -iname "*.sql" -o -iname "*.cs" -o -iname "*.py" \) -not -path "*/.git/*" -not -path "*/_agents/*" -not -path "*/.agents/*" -not -path "*/bin/*" -not -path "*/obj/*" -not -path "*/target/*" -not -path "*/node_modules/*" 2>/dev/null || true)
     fi
 done
 
@@ -67,20 +68,21 @@ for file in "${MIGRATION_FILES[@]:-}"; do
     fi
 
     # Check destructive SQL commands
-    if [[ "$file" == *.sql ]]; then
-        if grep -iqE '\bDROP\s+TABLE\b' "$file"; then
-            WARNINGS+=("Destructive operation 'DROP TABLE' detected in '$base'")
+    base_lc=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')
+    if [[ "$base_lc" == *.sql ]]; then
+        if grep -iqE '(^|[^[:alnum:]_])DROP[[:space:]]+TABLE([^[:alnum:]_]|$)' "$file"; then
+            WARNINGS+=("Destructive operation 'DROP TABLE' detected in '$base' without cascade safeguard.")
         fi
-        if grep -iqE '\bTRUNCATE(\s+TABLE)?\b' "$file"; then
-            WARNINGS+=("Destructive operation 'TRUNCATE' detected in '$base'")
+        if grep -iqE '(^|[^[:alnum:]_])TRUNCATE([[:space:]]+TABLE)?([^[:alnum:]_]|$)' "$file"; then
+            WARNINGS+=("Destructive operation 'TRUNCATE' detected in '$base'.")
         fi
-        if grep -iqE '\bALTER\s+TABLE\s+.*\bDROP\s+COLUMN\b' "$file"; then
-            WARNINGS+=("Destructive operation 'DROP COLUMN' detected in '$base'")
+        if grep -iqE '(^|[^[:alnum:]_])ALTER[[:space:]]+TABLE[[:space:]]+.*(^|[^[:alnum:]_])DROP[[:space:]]+COLUMN([^[:alnum:]_]|$)' "$file"; then
+            WARNINGS+=("Destructive operation 'DROP COLUMN' detected in '$base'.")
         fi
 
         # Rollback symmetry check for .up.sql
-        if [[ "$base" == *.up.sql ]]; then
-            down_file="${file%.up.sql}.down.sql"
+        if [[ "$base_lc" == *.up.sql ]]; then
+            down_file="${file%.[Uu][Pp].[Ss][Qq][Ll]}.down.sql"
             if [ ! -f "$down_file" ]; then
                 WARNINGS+=("Reversible migration missing matching down script: '$(basename "$down_file")' not found for '$base'")
             fi
@@ -126,10 +128,14 @@ if [ "$JSON_OUTPUT" = true ]; then
     WARN_JSON=$(db_json_arr "${WARNINGS[@]:-}")
     echo "{\"status\":\"$STATUS\",\"migrations_count\":${#MIGRATION_FILES[@]},\"errors_count\":${#ERRORS[@]},\"warnings_count\":${#WARNINGS[@]},\"errors\":$ERR_JSON,\"warnings\":$WARN_JSON,\"message\":\"$(db_json_esc "$MSG")\"}"
 else
+    echo "============================================="
     echo "Database Migration Lint Summary"
+    echo "============================================="
     echo "Status: $STATUS"
     echo "Migrations Scanned: ${#MIGRATION_FILES[@]}"
     echo "Errors: ${#ERRORS[@]}, Warnings: ${#WARNINGS[@]}"
+    for err in "${ERRORS[@]:-}"; do [ -n "$err" ] && echo "  [ERROR] $err"; done
+    for warn in "${WARNINGS[@]:-}"; do [ -n "$warn" ] && echo "  [WARN] $warn"; done
 fi
 
 if [ "$STRICT" = true ] && [ "$STATUS" != "pass" ]; then

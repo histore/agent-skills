@@ -10,11 +10,12 @@ JSON_OUTPUT=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --json|-j)
+    --json|-JsonOutput|-j)
       JSON_OUTPUT=true
       shift
       ;;
     --base|-b|-BaseBranch)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       BASE_BRANCH="$2"
       shift 2
       ;;
@@ -23,6 +24,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --repo-root|-RepoRoot)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       REPO_ROOT="$2"
       shift 2
       ;;
@@ -70,7 +72,32 @@ done < <( {
   git -C "$REPO_ROOT" diff "${BASE_BRANCH}..HEAD" 2>/dev/null || true
 } | grep -oE 'REQ-[A-Za-z0-9_]+-[0-9]{3,}' | tr '[:lower:]' '[:upper:]' | sort -u || true )
 
-TITLE="feat: updates on ${CURRENT_BRANCH}"
+SCOPES_LIST=()
+if [[ -n "$COMMITS" ]]; then
+  while IFS= read -r c; do
+    [[ -z "$c" ]] && continue
+    msg=$(echo "$c" | sed -E 's/^[a-f0-9]+[[:space:]]+//')
+    if [[ "$msg" =~ ^[a-zA-Z0-9_-]+\(([^\)]+)\): ]]; then
+      sc="${BASH_REMATCH[1]}"
+      seen_sc=false
+      for ex_sc in "${SCOPES_LIST[@]:-}"; do
+        [[ "$ex_sc" == "$sc" ]] && seen_sc=true && break
+      done
+      [[ "$seen_sc" == "false" ]] && SCOPES_LIST+=("$sc")
+    fi
+  done <<< "$COMMITS"
+fi
+
+if [[ ${#SCOPES_LIST[@]} -gt 0 ]]; then
+  SCOPES_JOINED=""
+  for sc in "${SCOPES_LIST[@]}"; do
+    [[ -n "$SCOPES_JOINED" ]] && SCOPES_JOINED+=", "
+    SCOPES_JOINED+="$sc"
+  done
+  TITLE="feat(${SCOPES_JOINED}): implement changes for ${CURRENT_BRANCH}"
+else
+  TITLE="feat: updates on ${CURRENT_BRANCH}"
+fi
 
 PR_MD="## Summary of Changes"$'\n'
 if [[ -n "$COMMITS" ]]; then

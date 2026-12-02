@@ -8,20 +8,33 @@ REPO_ROOT=""
 CHECK_PARITY=false
 JSON_OUTPUT=false
 
-for arg in "$@"; do
-  case "$arg" in
-    --parity)
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --repo-root)
+      if [[ $# -lt 2 ]]; then echo "Error: --repo-root requires a value" >&2; exit 1; fi
+      REPO_ROOT="$2"
+      shift 2
+      ;;
+    --repo-root=*)
+      REPO_ROOT="${1#*=}"
+      shift
+      ;;
+    --parity|--check-parity)
       CHECK_PARITY=true
+      shift
       ;;
     --json|-j)
       JSON_OUTPUT=true
+      shift
       ;;
     -*)
+      shift
       ;;
     *)
       if [[ -z "$REPO_ROOT" ]]; then
-        REPO_ROOT="$arg"
+        REPO_ROOT="$1"
       fi
+      shift
       ;;
   esac
 done
@@ -30,8 +43,15 @@ if [[ -z "$REPO_ROOT" ]]; then
   REPO_ROOT="$(pwd)"
 fi
 
-if command -v python3 &>/dev/null; then
-  python3 - "$REPO_ROOT" "$CHECK_PARITY" "$JSON_OUTPUT" << 'EOF'
+PY_BIN=""
+if command -v python3 &>/dev/null && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python &>/dev/null && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+  PY_BIN="python"
+fi
+
+if [[ -n "$PY_BIN" ]]; then
+  "$PY_BIN" - "$REPO_ROOT" "$CHECK_PARITY" "$JSON_OUTPUT" << 'EOF'
 import os, re, json, sys
 
 repo_root = os.path.abspath(sys.argv[1])
@@ -43,7 +63,7 @@ md_files = []
 for root, dirs, files in os.walk(repo_root):
     dirs[:] = [d for d in dirs if d not in ignored_dirs]
     for f in files:
-        if f.endswith('.md'):
+        if f.lower().endswith('.md'):
             md_files.append(os.path.join(root, f))
 
 link_pattern = re.compile(r'\[([^\]]+)\]\(([^)]+)\)')
@@ -108,12 +128,12 @@ if json_output:
 else:
     print('=============================================')
     print('Deterministic Documentation & Link Integrity Linter')
-    print(f'Files: {len(md_files)} | Links: {total_checked}')
+    print(f'Markdown Files: {len(md_files)} | Links Checked: {total_checked}')
     print('=============================================')
     if is_pass:
         print('Documentation Status: PASS (0 broken relative links, 0 absolute path violations)')
     else:
-        print(f'Documentation Status: FAIL ({len(broken_links)} broken links, {len(absolute_violations)} absolute path violations, {len(parity_mismatches)} parity gaps)')
+        print(f'Documentation Status: FAIL ({len(broken_links)} broken links, {len(absolute_violations)} absolute violations, {len(parity_mismatches)} parity gaps)')
         for av in absolute_violations:
             print(f"  [Absolute Path Violation] {av['SourceFile']}:{av['Line']} -> {av['Target']} (must use relative path)")
         for bl in broken_links:
@@ -126,5 +146,10 @@ if not is_pass:
     sys.exit(1)
 EOF
 else
-  echo "python3 required for docs linting"
+  if [[ "$JSON_OUTPUT" == "true" ]]; then
+    echo '{"status":"fail","scanned_markdowns":0,"links_checked":0,"broken_links_count":0,"broken_links":[],"absolute_violations_count":0,"absolute_violations":[],"parity_mismatches":["python3 required for docs linting"]}'
+  else
+    echo "python3 required for docs linting" >&2
+  fi
+  exit 1
 fi

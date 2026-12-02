@@ -61,6 +61,8 @@ while [[ $# -gt 0 ]]; do
     *)
       if [[ -z "$PROJECT_ROOT" ]]; then
         PROJECT_ROOT="$1"
+      elif [[ -z "$TEST_FILTER" ]]; then
+        TEST_FILTER="$1"
       fi
       shift
       ;;
@@ -81,9 +83,16 @@ LINT_CMD=""
 SUPPORT_LEVEL="full"
 SUPPORT_GAPS=""
 
+PY_BIN=""
+if command -v python3 &>/dev/null && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python &>/dev/null && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+  PY_BIN="python"
+fi
+
 if [[ -f "$DETECT_SCRIPT" ]]; then
   STACK_JSON=$(bash "$DETECT_SCRIPT" "$PROJECT_ROOT" --json 2>/dev/null || echo '{}')
-  if command -v python3 &>/dev/null; then
+  if [[ -n "$PY_BIN" ]]; then
     {
       IFS= read -r STACK || true
       IFS= read -r LANG || true
@@ -93,7 +102,7 @@ if [[ -f "$DETECT_SCRIPT" ]]; then
       IFS= read -r LINT_CMD || true
       IFS= read -r SUPPORT_LEVEL || true
       IFS= read -r SUPPORT_GAPS || true
-    } < <(python3 - "$STACK_JSON" << 'EOF' 2>/dev/null | tr -d '\r' || true
+    } < <("$PY_BIN" - "$STACK_JSON" << 'EOF' 2>/dev/null | tr -d '\r' || true
 import json, sys
 try:
     d = json.loads(sys.argv[1])
@@ -109,6 +118,18 @@ except Exception:
     print('unknown\nunknown\n\n\n\n\nfull\n')
 EOF
     )
+  else
+    extract_json_str() {
+      printf '%s' "$STACK_JSON" | sed -nE "s/.*\"$1\":\"([^\"]*)\".*/\1/p" | head -n 1
+    }
+    STACK=$(extract_json_str "stack"); STACK="${STACK:-unknown}"
+    LANG=$(extract_json_str "language"); LANG="${LANG:-unknown}"
+    BUILD_CMD=$(extract_json_str "build_cmd")
+    TEST_CMD=$(extract_json_str "test_cmd")
+    FILTER_SYNTAX=$(extract_json_str "test_filter_syntax")
+    LINT_CMD=$(extract_json_str "lint_cmd")
+    SUPPORT_LEVEL=$(extract_json_str "support_level"); SUPPORT_LEVEL="${SUPPORT_LEVEL:-full}"
+    SUPPORT_GAPS=$(printf '%s' "$STACK_JSON" | sed -nE 's/.*"support_gaps":\[([^]]*)\].*/\1/p' | tr -d '"' | sed 's/,/, /g')
   fi
 fi
 
@@ -117,8 +138,8 @@ get_time_ns() {
   d=$(date +%s%N 2>/dev/null || true)
   if [[ "$d" =~ ^[0-9]+$ ]]; then
     echo "$d"
-  elif command -v python3 &>/dev/null; then
-    python3 -c 'import time; print(int(time.time()*1e9))'
+  elif [[ -n "$PY_BIN" ]]; then
+    "$PY_BIN" -c 'import time; print(int(time.time()*1e9))'
   else
     echo "$(( $(date +%s) * 1000000000 ))"
   fi
@@ -138,7 +159,13 @@ run_step() {
   tmp_out=$(mktemp)
   if ! (cd "$PROJECT_ROOT" && eval "$cmd") >"$tmp_out" 2>&1; then
     FAILED_STEP="$step_name"
-    ERROR_LOG=$(grep -iE -C 2 "error|failed|exception|assert|fatal|panicked" "$tmp_out" | head -n 12 || tail -n 8 "$tmp_out")
+    local matched
+    matched=$(grep -iE -C 2 "error|failed|exception|assert|fatal|panicked" "$tmp_out" | grep -vE '^[[:space:]]*--[[:space:]]*$' || true)
+    if [[ -n "$matched" ]]; then
+      ERROR_LOG=$(printf '%s\n' "$matched" | awk 'NF' | head -n 12)
+    else
+      ERROR_LOG=$(awk 'NF' "$tmp_out" | tail -n 8)
+    fi
     rm -f "$tmp_out"
     return 1
   fi
@@ -211,8 +238,8 @@ if [[ "$OVERALL_PASS" == "true" && "$SKIP_GUARDRAILS" == "false" ]]; then
     if ! ARCH_OUT=$(bash "${SCRIPT_DIR}/lint-clean-architecture.sh" "$PROJECT_ROOT" --working-tree --json 2>&1); then
       OVERALL_PASS=false
       FAILED_STEP="CleanArchitecture"
-      if command -v python3 &>/dev/null; then
-        ERROR_LOG=$(python3 - "$ARCH_OUT" << 'EOF' 2>/dev/null || printf '%s\n' "$ARCH_OUT"
+      if [[ -n "$PY_BIN" ]]; then
+        ERROR_LOG=$("$PY_BIN" - "$ARCH_OUT" << 'EOF' 2>/dev/null || printf '%s\n' "$ARCH_OUT"
 import json, sys
 try:
     d = json.loads(sys.argv[1])
@@ -232,8 +259,8 @@ EOF
     if ! SCAN_OUT=$(bash "${SCRIPT_DIR}/scan-guardrails.sh" --path "$PROJECT_ROOT" --working-tree --skip-line-endings --json 2>&1); then
       OVERALL_PASS=false
       FAILED_STEP="Guardrails"
-      if command -v python3 &>/dev/null; then
-        ERROR_LOG=$(python3 - "$SCAN_OUT" << 'EOF' 2>/dev/null || printf '%s\n' "$SCAN_OUT"
+      if [[ -n "$PY_BIN" ]]; then
+        ERROR_LOG=$("$PY_BIN" - "$SCAN_OUT" << 'EOF' 2>/dev/null || printf '%s\n' "$SCAN_OUT"
 import json, sys
 try:
     d = json.loads(sys.argv[1])
@@ -255,11 +282,26 @@ EOF
   fi
   if [[ "$OVERALL_PASS" == "true" && ( "$STACK" == "android-gradle" || "$LANG" == "kotlin" ) && -f "${SCRIPT_DIR}/lint-android-contracts.sh" ]]; then
     ANDROID_OUT=""
-    if ! ANDROID_OUT=$(bash "${SCRIPT_DIR}/lint-android-contracts.sh" --project-root "$PROJECT_ROOT" --working-tree --json 2>&1); then
+    ANDROID_RC=0
+    ANDROID_OUT=$(bash "${SCRIPT_DIR}/lint-android-contracts.sh" --project-root "$PROJECT_ROOT" --working-tree --json 2>&1) || ANDROID_RC=$?
+    if [[ -n "$PY_BIN" ]]; then
+      ANDROID_WARNS=$("$PY_BIN" - "$ANDROID_OUT" << 'EOF' 2>/dev/null || true
+import json, sys
+try:
+    d = json.loads(sys.argv[1])
+    for w in d.get('warnings', []):
+        print(f"[{w.get('Rule', 'AndroidContracts')}] {w.get('File', '')}:{w.get('Line', 0)} - {w.get('Message', '')}")
+except Exception:
+    pass
+EOF
+      )
+      [[ -n "$ANDROID_WARNS" ]] && WARNINGS_LOG+="${ANDROID_WARNS}"$'\n'
+    fi
+    if [[ $ANDROID_RC -ne 0 ]]; then
       OVERALL_PASS=false
       FAILED_STEP="AndroidContracts"
-      if command -v python3 &>/dev/null; then
-        ERROR_LOG=$(python3 - "$ANDROID_OUT" << 'EOF' 2>/dev/null || printf '%s\n' "$ANDROID_OUT"
+      if [[ -n "$PY_BIN" ]]; then
+        ERROR_LOG=$("$PY_BIN" - "$ANDROID_OUT" << 'EOF' 2>/dev/null || printf '%s\n' "$ANDROID_OUT"
 import json, sys
 try:
     d = json.loads(sys.argv[1])
@@ -276,11 +318,26 @@ EOF
   fi
   if [[ "$OVERALL_PASS" == "true" && ( "$LANG" == "cpp" || "$STACK" =~ cmake|msbuild ) && -f "${SCRIPT_DIR}/lint-cpp-qt-contracts.sh" ]]; then
     CPPQT_OUT=""
-    if ! CPPQT_OUT=$(bash "${SCRIPT_DIR}/lint-cpp-qt-contracts.sh" --project-root "$PROJECT_ROOT" --working-tree --json 2>&1); then
+    CPPQT_RC=0
+    CPPQT_OUT=$(bash "${SCRIPT_DIR}/lint-cpp-qt-contracts.sh" --project-root "$PROJECT_ROOT" --working-tree --json 2>&1) || CPPQT_RC=$?
+    if [[ -n "$PY_BIN" ]]; then
+      CPPQT_WARNS=$("$PY_BIN" - "$CPPQT_OUT" << 'EOF' 2>/dev/null || true
+import json, sys
+try:
+    d = json.loads(sys.argv[1])
+    for w in d.get('warnings', []):
+        print(f"[{w.get('Rule', 'CppQtContracts')}] {w.get('File', '')}:{w.get('Line', 0)} - {w.get('Message', '')}")
+except Exception:
+    pass
+EOF
+      )
+      [[ -n "$CPPQT_WARNS" ]] && WARNINGS_LOG+="${CPPQT_WARNS}"$'\n'
+    fi
+    if [[ $CPPQT_RC -ne 0 ]]; then
       OVERALL_PASS=false
       FAILED_STEP="CppQtContracts"
-      if command -v python3 &>/dev/null; then
-        ERROR_LOG=$(python3 - "$CPPQT_OUT" << 'EOF' 2>/dev/null || printf '%s\n' "$CPPQT_OUT"
+      if [[ -n "$PY_BIN" ]]; then
+        ERROR_LOG=$("$PY_BIN" - "$CPPQT_OUT" << 'EOF' 2>/dev/null || printf '%s\n' "$CPPQT_OUT"
 import json, sys
 try:
     d = json.loads(sys.argv[1])
@@ -330,11 +387,11 @@ EOF
         ! -path '*/node_modules/*' ! -path '*/target/*' ! -path '*/bin/*' ! -path '*/obj/*' \
         ! -path '*/.git/*' ! -path '*/_agents/*' ! -path '*/.agents/*' ! -path '*/dist/*' ! -path '*/build/*' \
         \( -ipath '*/tests/*' -o -ipath '*/test/*' -o -ipath '*/androidTest/*' -o -ipath '*/commonTest/*' -o -ipath '*/jvmTest/*' -o -ipath '*/desktopTest/*' -o -ipath '*/androidUnitTest/*' -o -ipath '*/androidInstrumentedTest/*' -o -ipath '*/iosTest/*' -o -ipath '*/jsTest/*' -o -ipath '*/wasmJsTest/*' -o -ipath '*/nativeTest/*' -o -ipath '*/specs/*' -o -ipath '*/__tests__/*' -o -ipath '*/evals/*' \
-           -o -iname '*test.*' -o -name '*Test.kt' -o -name '*Test.java' -o -name '*Test.cpp' -o -name 'tst_*.cpp' -o -name 'tst_*.qml' -o -iname '*spec.*' -o -iname '*_test.*' -o -name 'eval-cases.json' -o -name 'test-skills.ps1' -o -name 'test-skills.sh' \) \
+           -o -iname '*test.*' -o -iname '*Test.kt' -o -iname '*Test.java' -o -iname '*Test.cpp' -o -iname '*Test.cc' -o -iname '*Test.cxx' -o -iname 'tst_*.cpp' -o -iname 'tst_*.qml' -o -iname '*spec.*' -o -iname '*_test.*' -o -name 'eval-cases.json' -o -name 'test-skills.ps1' -o -name 'test-skills.sh' \) \
         -print0 2>/dev/null)
 
       for sf in "${ACTIVE_SPECS[@]}"; do
-        REL_SPEC="${sf#${PROJECT_ROOT}/}"
+        REL_SPEC="${sf#${PROJECT_ROOT%/}/}"
         while IFS= read -r ac_id; do
           [[ -z "$ac_id" ]] && continue
           if ! grep -qE "\b${ac_id}\b" "$TEST_CORPUS_FILE" 2>/dev/null; then
@@ -342,7 +399,7 @@ EOF
             FAILED_STEP="ACTraceability"
             ERROR_LOG+="[ACTraceability] ${REL_SPEC}: Missing test reference for ${ac_id} (reference ${ac_id} in a test name or comment)"$'\n'
           fi
-        done < <(grep -E '^[[:space:]]*-[[:space:]]*\[[ xX]\][[:space:]]*\*\*AC-[0-9]+\*\*' "$sf" 2>/dev/null | grep -oE 'AC-[0-9]+' || true)
+        done < <(sed -nE 's/^[[:space:]]*-[[:space:]]*\[[ xX]\][[:space:]]*\*\*(AC-[0-9]+)\*\*.*/\1/p' "$sf" 2>/dev/null || true)
       done
       rm -f "$TEST_CORPUS_FILE"
     fi
@@ -356,8 +413,8 @@ if [[ "$END_TIME" =~ ^[0-9]+$ && "$START_TIME" =~ ^[0-9]+$ && ${#END_TIME} -gt 1
 fi
 
 if [[ "$JSON_OUTPUT" == "true" ]]; then
-  if command -v python3 &>/dev/null; then
-    python3 - "$OVERALL_PASS" "$FAILED_STEP" "$DURATION_MS" "$BYPASSED_NO_CODE" "$ERROR_LOG" "$WARNINGS_LOG" << 'EOF'
+  if [[ -n "$PY_BIN" ]]; then
+    "$PY_BIN" - "$OVERALL_PASS" "$FAILED_STEP" "$DURATION_MS" "$BYPASSED_NO_CODE" "$ERROR_LOG" "$WARNINGS_LOG" << 'EOF'
 import json, sys
 ok_s, step, dur_s, byp_s, raw_err, raw_warn = sys.argv[1:7]
 errs = [l.strip() for l in raw_err.splitlines() if l.strip()] if ok_s != "true" else []
@@ -378,6 +435,7 @@ EOF
         [[ -z "$eline" ]] && continue
         eline="${eline//\\/\\\\}"
         eline="${eline//\"/\\\"}"
+        eline="${eline//$'\t'/\\t}"
         eline="${eline//$'\r'/}"
         [[ -n "$ERR_ARR" ]] && ERR_ARR+=","
         ERR_ARR+="\"$eline\""
@@ -388,6 +446,7 @@ EOF
       [[ -z "$wline" ]] && continue
       wline="${wline//\\/\\\\}"
       wline="${wline//\"/\\\"}"
+      wline="${wline//$'\t'/\\t}"
       wline="${wline//$'\r'/}"
       [[ -n "$WARN_ARR" ]] && WARN_ARR+=","
       WARN_ARR+="\"$wline\""
@@ -406,8 +465,10 @@ else
       echo "Stage-1 Fast-Gate: PASS (${DURATION_MS}ms) - Zero errors"
     fi
   else
-    echo "Stage-1 Fast-Gate: FAIL at step '$FAILED_STEP'"
-    echo "$ERROR_LOG"
+    echo "Stage-1 Fast-Gate: FAIL at step '$FAILED_STEP' (${DURATION_MS}ms)"
+    while IFS= read -r eline; do
+      [[ -n "$eline" ]] && echo "  - $eline"
+    done <<< "$ERROR_LOG"
   fi
   if [[ -n "$WARNINGS_LOG" ]]; then
     while IFS= read -r wline; do

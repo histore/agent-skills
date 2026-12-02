@@ -46,14 +46,14 @@ if [[ -f "${PROJECT_ROOT}/Cargo.toml" ]]; then
   FORMAT_CHECK_CMD="cargo fmt --check"
   FORMAT_FIX_CMD="cargo fmt"
   MANIFEST="Cargo.toml"
-elif [[ -f "${PROJECT_ROOT}/Directory.Build.props" ]] || compgen -G "${PROJECT_ROOT}/*.sln" > /dev/null 2>&1 || [[ -n "$(find "$PROJECT_ROOT" -maxdepth 3 -name "*.*proj" -type f 2>/dev/null | head -n 1)" ]]; then
+elif [[ -f "${PROJECT_ROOT}/Directory.Build.props" ]] || ([[ -n "$(find "$PROJECT_ROOT" -maxdepth 2 -name "*.sln" -type f 2>/dev/null | head -n 1)" ]] && [[ -z "$(find "$PROJECT_ROOT" -maxdepth 3 -name "*.vcxproj" -type f 2>/dev/null | head -n 1)" ]]) || [[ -n "$(find "$PROJECT_ROOT" -maxdepth 3 \( -name "*.csproj" -o -name "*.fsproj" \) -type f 2>/dev/null | head -n 1)" ]]; then
   STACK="dotnet"
   LANG="csharp"
   BUILD_CMD="dotnet build -v quiet"
   TEST_CMD="dotnet test --verbosity quiet"
   FILTER_SYNTAX="dotnet test --verbosity quiet --filter {filter}"
   LINT_CMD=""
-  SLN_FILE=$(compgen -G "${PROJECT_ROOT}/*.sln" | head -n 1 || true)
+  SLN_FILE=$(find "$PROJECT_ROOT" -maxdepth 2 -name "*.sln" -type f 2>/dev/null | head -n 1 || true)
   if [[ -n "$SLN_FILE" ]]; then
     FORMAT_CHECK_CMD="dotnet format \"$(basename "$SLN_FILE")\" --verify-no-changes"
     FORMAT_FIX_CMD="dotnet format \"$(basename "$SLN_FILE")\""
@@ -100,7 +100,11 @@ elif [[ -f "${PROJECT_ROOT}/pyproject.toml" ]] || [[ -f "${PROJECT_ROOT}/require
   else
     LINT_CMD="flake8 -q"
   fi
-  MANIFEST="pyproject.toml / requirements.txt"
+  if [[ -f "${PROJECT_ROOT}/pyproject.toml" ]]; then
+    MANIFEST="pyproject.toml"
+  else
+    MANIFEST="requirements.txt"
+  fi
 elif [[ -f "${PROJECT_ROOT}/go.mod" ]]; then
   STACK="go"
   LANG="go"
@@ -189,10 +193,10 @@ elif [[ -f "${PROJECT_ROOT}/build.gradle.kts" ]] || [[ -f "${PROJECT_ROOT}/build
     fi
 
     if [[ ${#JVM_TARGETS[@]} -eq 0 ]]; then
-      if grep -qiE "(^|[^A-Za-z0-9_])desktopMain([^A-Za-z0-9_]|$)" <<< "$GRADLE_BUILD_RAW" || [[ -n "$(find "$PROJECT_ROOT" -maxdepth 4 -type d ! -path "*/.git/*" ! -path "*/.gradle/*" ! -path "*/build/*" -name "desktopMain" 2>/dev/null | head -n 1)" ]]; then
+      if grep -qiE "(^|[^A-Za-z0-9_])desktopMain([^A-Za-z0-9_]|$)" <<< "$GRADLE_BUILD_RAW" || [[ -n "$(find "$PROJECT_ROOT" -maxdepth 4 -type d ! -path "*/.git/*" ! -path "*/.gradle/*" ! -path "*/build/*" ! -path "*/_agents/*" ! -path "*/.agents/*" -name "desktopMain" 2>/dev/null | head -n 1)" ]]; then
         JVM_TARGETS+=("desktop")
       fi
-      if grep -qiE "(^|[^A-Za-z0-9_])jvmMain([^A-Za-z0-9_]|$)" <<< "$GRADLE_BUILD_RAW" || [[ -n "$(find "$PROJECT_ROOT" -maxdepth 4 -type d ! -path "*/.git/*" ! -path "*/.gradle/*" ! -path "*/build/*" -name "jvmMain" 2>/dev/null | head -n 1)" ]]; then
+      if grep -qiE "(^|[^A-Za-z0-9_])jvmMain([^A-Za-z0-9_]|$)" <<< "$GRADLE_BUILD_RAW" || [[ -n "$(find "$PROJECT_ROOT" -maxdepth 4 -type d ! -path "*/.git/*" ! -path "*/.gradle/*" ! -path "*/build/*" ! -path "*/_agents/*" ! -path "*/.agents/*" -name "jvmMain" 2>/dev/null | head -n 1)" ]]; then
         JVM_TARGETS+=("jvm")
       fi
     fi
@@ -313,7 +317,19 @@ else
         LINT_CMD="pwsh -NoProfile -Command 'Invoke-ScriptAnalyzer -Path . -Recurse -Severity Error'"
       fi
     fi
-    MANIFEST="*.ps1"
+    PSD1_SAMPLE=$(find "$PROJECT_ROOT" -maxdepth 4 -type f \
+      ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/build/*" ! -path "*/target/*" ! -path "*/bin/*" ! -path "*/obj/*" \
+      -iname "*.psd1" 2>/dev/null | head -n 1 || true)
+    PSM1_SAMPLE=$(find "$PROJECT_ROOT" -maxdepth 4 -type f \
+      ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/build/*" ! -path "*/target/*" ! -path "*/bin/*" ! -path "*/obj/*" \
+      -iname "*.psm1" 2>/dev/null | head -n 1 || true)
+    if [[ -n "$PSD1_SAMPLE" ]]; then
+      MANIFEST="$(basename "$PSD1_SAMPLE")"
+    elif [[ -n "$PSM1_SAMPLE" ]]; then
+      MANIFEST="$(basename "$PSM1_SAMPLE")"
+    else
+      MANIFEST="*.ps1"
+    fi
   elif [[ -n "$SH_SAMPLE" ]]; then
     STACK="shell"
     LANG="bash"
@@ -338,7 +354,7 @@ else
     else
       BUILD_CMD="python -m compileall -q ."
     fi
-    if [[ -n "$(find "$PROJECT_ROOT" -maxdepth 4 -type f ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" \( -name "test_*.py" -o -name "*_test.py" \) 2>/dev/null | head -n 1)" ]]; then
+    if [[ -n "$(find "$PROJECT_ROOT" -maxdepth 4 -type f ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" \( -iname "test_*.py" -o -iname "*_test.py" \) 2>/dev/null | head -n 1)" ]]; then
       TEST_CMD="pytest -q"
       FILTER_SYNTAX="pytest -q -k {filter}"
     fi
@@ -359,11 +375,12 @@ ARCH_LANGS="rust csharp typescript javascript python go kotlin java cpp powershe
 GAPS=()
 
 if [[ "$STACK" == "unknown" ]]; then
-  SAMPLE_CODE=$(find "$PROJECT_ROOT" -maxdepth 3 -type f \
+  SAMPLE_CODE=$(find "$PROJECT_ROOT" -maxdepth 4 -type f \
     ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/build/*" ! -path "*/target/*" \
-    \( -name "*.dart" -o -name "*.swift" -o -name "*.php" -o -name "*.rb" -o -name "*.zig" -o -name "*.scala" -o -name "*.ex" -o -name "*.exs" \) 2>/dev/null | head -n 1 || true)
+    \( -iname "*.dart" -o -iname "*.swift" -o -iname "*.php" -o -iname "*.rb" -o -iname "*.zig" -o -iname "*.scala" -o -iname "*.ex" -o -iname "*.exs" -o -iname "*.rs" -o -iname "*.cs" -o -iname "*.ts" -o -iname "*.js" -o -iname "*.py" -o -iname "*.go" -o -iname "*.kt" -o -iname "*.java" -o -iname "*.cpp" -o -iname "*.c" -o -iname "*.qml" \) 2>/dev/null | head -n 1 || true)
   if [[ -n "$SAMPLE_CODE" ]]; then
-    case "${SAMPLE_CODE##*.}" in
+    EXT_LOWER=$(printf '%s' "${SAMPLE_CODE##*.}" | tr '[:upper:]' '[:lower:]')
+    case "$EXT_LOWER" in
       dart) LANG="dart" ;; swift) LANG="swift" ;; php) LANG="php" ;; rb) LANG="ruby" ;;
       zig) LANG="zig" ;; scala) LANG="scala" ;; ex|exs) LANG="elixir" ;;
     esac
@@ -411,8 +428,9 @@ if [[ "$JSON_OUTPUT" == "true" ]]; then
   ESC_LINT="$(json_escape "$LINT_CMD")"
   ESC_FMT_CHECK="$(json_escape "$FORMAT_CHECK_CMD")"
   ESC_FMT_FIX="$(json_escape "$FORMAT_FIX_CMD")"
+  ESC_MANIFEST="$(json_escape "$MANIFEST")"
   cat <<EOF
-{"stack":"$STACK","language":"$LANG","build_cmd":"$ESC_BUILD","test_cmd":"$ESC_TEST","test_filter_syntax":"$ESC_FILTER","lint_cmd":"$ESC_LINT","format_check_cmd":"$ESC_FMT_CHECK","format_fix_cmd":"$ESC_FMT_FIX","manifest_file":"$MANIFEST","support_level":"$SUPPORT_LEVEL","support_gaps":$SUPPORT_GAPS_JSON}
+{"stack":"$STACK","language":"$LANG","build_cmd":"$ESC_BUILD","test_cmd":"$ESC_TEST","test_filter_syntax":"$ESC_FILTER","lint_cmd":"$ESC_LINT","format_check_cmd":"$ESC_FMT_CHECK","format_fix_cmd":"$ESC_FMT_FIX","manifest_file":"$ESC_MANIFEST","support_level":"$SUPPORT_LEVEL","support_gaps":$SUPPORT_GAPS_JSON}
 EOF
 else
   echo "============================================="

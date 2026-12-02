@@ -62,10 +62,12 @@ print_usage() {
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -p|--project)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       TARGET_PROJECT="$2"
       shift 2
       ;;
     -c|--client)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       CLIENT="$2"
       CLIENT_EXPLICIT=true
       shift 2
@@ -75,6 +77,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     -t|--folder-type)
+      if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       FOLDER_TYPE="$2"
       FOLDER_TYPE_EXPLICIT=true
       shift 2
@@ -92,6 +95,7 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --user-home)
+      if [[ $# -lt 2 ]]; then echo "Error: --user-home requires a value" >&2; exit 1; fi
       USER_HOME="$2"
       shift 2
       ;;
@@ -115,6 +119,17 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+case "$CLIENT" in
+  all|agy|copilot) ;;
+  *) echo "Invalid --client '$CLIENT'. Allowed: all, agy, copilot" >&2; exit 1 ;;
+esac
+if [[ "$FOLDER_TYPE_EXPLICIT" == true ]]; then
+  case "$FOLDER_TYPE" in
+    _agents|.agents|both) ;;
+    *) echo "Invalid --folder-type '$FOLDER_TYPE'. Allowed: _agents, .agents, both" >&2; exit 1 ;;
+  esac
+fi
 
 USER_HOME="$(normalize_path_string "$USER_HOME")"
 
@@ -173,12 +188,12 @@ create_symlink() {
     fi
   fi
 
-  if [[ -L "$link_path" || -d "$link_path" ]]; then
+  if [[ -L "$link_path" || -e "$link_path" ]]; then
     if [[ "$FORCE" != true ]]; then
       echo "  [SKIP] Link already exists: ${link_path} (use --force to overwrite)"
       return 0
     fi
-    echo "  [REMOVE] Existing link: ${link_path}"
+    echo "  [REMOVE] Existing link/directory: ${link_path}"
     rm -rf "$link_path"
   fi
 
@@ -472,8 +487,10 @@ EOF
     DETECT_SCRIPT="${SCRIPT_DIR}/detect-tech-stack.sh"
     if [[ -f "$DETECT_SCRIPT" ]]; then
       STACK_JSON=$(bash "$DETECT_SCRIPT" "$TARGET_DIR" --json 2>/dev/null || echo '{}')
-      if command -v python3 >/dev/null 2>&1; then
-        DETECTED_STACKS=$(python3 - "$STACK_JSON" << 'PYEOF' 2>/dev/null || echo "Auto-detected"
+      PY_BIN=""
+      if command -v python3 >/dev/null 2>&1; then PY_BIN="python3"; elif command -v python >/dev/null 2>&1; then PY_BIN="python"; fi
+      if [[ -n "$PY_BIN" ]]; then
+        DETECTED_STACKS=$("$PY_BIN" - "$STACK_JSON" << 'PYEOF' 2>/dev/null || echo "Auto-detected"
 import json, sys
 d = json.loads(sys.argv[1])
 st, lg = d.get("stack", "unknown"), d.get("language", "unknown")
@@ -507,7 +524,7 @@ Dependencies point strictly inward:
 - Living Feature Specifications: [docs/ROADMAP.md](docs/ROADMAP.md)
 - Module Architecture Specs: \`docs/architecture/modules/\`
 EOF
-      echo "  [OK] Scaffolded ARCHITECTURE.md"
+      echo "  [OK] Scaffolded ARCHITECTURE.md (Stack: ${DETECTED_STACKS})"
     fi
 
     ROADMAP_FILE="${TARGET_DIR}/docs/ROADMAP.md"

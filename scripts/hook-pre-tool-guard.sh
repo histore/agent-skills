@@ -15,19 +15,19 @@ PAYLOAD_FILE=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --format|-f)
+    --format|-Format|-f)
       FORMAT="${2:-auto}"
       shift 2
       ;;
-    --format=*)
+    --format=*|-Format=*)
       FORMAT="${1#*=}"
       shift
       ;;
-    --payload-file|-p)
+    --payload-file|-PayloadFile|-p)
       PAYLOAD_FILE="${2:-}"
       shift 2
       ;;
-    --payload-file=*)
+    --payload-file=*|-PayloadFile=*)
       PAYLOAD_FILE="${1#*=}"
       shift
       ;;
@@ -37,6 +37,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+case "$FORMAT" in
+  auto|agy|copilot) ;;
+  *) echo "Invalid --format '$FORMAT'. Allowed: auto, agy, copilot" >&2; exit 1 ;;
+esac
+
 RAW_PAYLOAD=""
 if [[ -n "$PAYLOAD_FILE" && -f "$PAYLOAD_FILE" ]]; then
   RAW_PAYLOAD="$(cat "$PAYLOAD_FILE")"
@@ -44,7 +49,7 @@ elif [[ ! -t 0 ]]; then
   RAW_PAYLOAD="$(cat)"
 fi
 
-if [[ -z "$RAW_PAYLOAD" ]]; then
+if [[ -z "${RAW_PAYLOAD//[[:space:]]/}" ]]; then
   if [[ "$FORMAT" == "copilot" ]]; then
     echo '{}'
   else
@@ -53,12 +58,29 @@ if [[ -z "$RAW_PAYLOAD" ]]; then
   exit 0
 fi
 
-if command -v python3 >/dev/null 2>&1; then
-  python3 - "$FORMAT" <<'PYEOF' "$RAW_PAYLOAD"
+PY_BIN=""
+if command -v python3 >/dev/null 2>&1 && python3 -c 'import sys; sys.exit(0)' >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(0 if sys.version_info[0]>=3 else 1)' >/dev/null 2>&1; then
+  PY_BIN="python"
+fi
+
+if [[ -n "$PY_BIN" ]]; then
+  TMP_PAYLOAD_FILE=""
+  if [[ -n "$PAYLOAD_FILE" && -f "$PAYLOAD_FILE" ]]; then
+    INPUT_FILE="$PAYLOAD_FILE"
+  else
+    TMP_PAYLOAD_FILE=$(mktemp)
+    trap 'rm -f "$TMP_PAYLOAD_FILE"' EXIT
+    printf '%s' "$RAW_PAYLOAD" > "$TMP_PAYLOAD_FILE"
+    INPUT_FILE="$TMP_PAYLOAD_FILE"
+  fi
+  "$PY_BIN" - "$FORMAT" "$INPUT_FILE" <<'PYEOF'
 import json, re, sys
 
 fmt = sys.argv[1]
-raw = sys.argv[2]
+with open(sys.argv[2], "r", encoding="utf-8", errors="ignore") as pf:
+    raw = pf.read()
 
 def emit(resolved_fmt, deny, reason=""):
     if resolved_fmt == "copilot":
@@ -79,9 +101,9 @@ except Exception:
     sys.exit(0)
 
 if fmt == "auto":
-    if isinstance(payload, dict) and ("toolCall" in payload or "hookEventName" in payload):
+    if isinstance(payload, dict) and (payload.get("toolCall") is not None or payload.get("hookEventName") is not None):
         resolved_fmt = "agy"
-    elif isinstance(payload, dict) and ("toolName" in payload or "toolArgs" in payload):
+    elif isinstance(payload, dict) and (payload.get("toolName") is not None or payload.get("toolArgs") is not None):
         resolved_fmt = "copilot"
     else:
         resolved_fmt = "agy"
@@ -135,7 +157,9 @@ fi
 # Minimal shell fallback when python3 is unavailable
 RESOLVED_FMT="$FORMAT"
 if [[ "$RESOLVED_FMT" == "auto" ]]; then
-  if echo "$RAW_PAYLOAD" | grep -q '"toolName"'; then
+  if echo "$RAW_PAYLOAD" | grep -qE '"(toolCall|hookEventName)"'; then
+    RESOLVED_FMT="agy"
+  elif echo "$RAW_PAYLOAD" | grep -qE '"(toolName|toolArgs)"'; then
     RESOLVED_FMT="copilot"
   else
     RESOLVED_FMT="agy"
@@ -143,12 +167,14 @@ if [[ "$RESOLVED_FMT" == "auto" ]]; then
 fi
 
 DENY_REASON=""
-if echo "$RAW_PAYLOAD" | grep -Eqi 'git[[:space:]].*push.*(--force|-f)' && ! echo "$RAW_PAYLOAD" | grep -qi -- '--force-with-lease'; then
-  DENY_REASON="Destructive 'git push --force' is blocked by agent-skills PreToolUse guardrail."
-elif echo "$RAW_PAYLOAD" | grep -Eqi 'git[[:space:]].*reset.*--hard'; then
-  DENY_REASON="Destructive 'git reset --hard' is blocked by agent-skills PreToolUse guardrail."
-elif echo "$RAW_PAYLOAD" | grep -Eqi 'git[[:space:]].*(add|stage|commit).*(_agents|\.agents)'; then
-  DENY_REASON="Submodule Isolation Guardrail: staging or committing '_agents' or '.agents' is prohibited."
+if echo "$RAW_PAYLOAD" | grep -Eqi '(^|[^[:alnum:]_])git[[:space:]].*push.*(--force|-f)([^[:alnum:]_-]|$)' && ! echo "$RAW_PAYLOAD" | grep -qi -- '--force-with-lease'; then
+  DENY_REASON="Destructive 'git push --force' is blocked by agent-skills PreToolUse guardrail. Use '--force-with-lease' only after explicit user confirmation."
+elif echo "$RAW_PAYLOAD" | grep -Eqi '(^|[^[:alnum:]_])git[[:space:]].*reset.*--hard([^[:alnum:]_]|$)'; then
+  DENY_REASON="Destructive 'git reset --hard' is blocked by agent-skills PreToolUse guardrail. Create a safety snapshot via diagnose-git-state and confirm with the user first."
+elif echo "$RAW_PAYLOAD" | grep -Eqi '(^|[^[:alnum:]_])git[[:space:]].*(add|stage|commit)[[:space:]].*(^|[[:space:]"'\''/\\])(_agents|\.agents)($|[[:space:]"'\''/\\])'; then
+  DENY_REASON="Submodule Isolation Guardrail: staging or committing '_agents' or '.agents' submodule paths in host workspace commits is prohibited."
+elif echo "$RAW_PAYLOAD" | grep -Eqi '\.rs"' && echo "$RAW_PAYLOAD" | grep -Eq '(^|[^[:alnum:]_])unsafe[[:space:]]*(\{|fn([^[:alnum:]_]|$)|trait([^[:alnum:]_]|$)|impl([^[:alnum:]_]|$)|extern([^[:alnum:]_]|$))|#\[unsafe\('; then
+  DENY_REASON="Safe Rust Invariant: 'unsafe' constructs and Rust 2024 '#[unsafe(...)]' attributes are strictly prohibited in Rust codebases."
 fi
 
 if [[ -n "$DENY_REASON" ]]; then

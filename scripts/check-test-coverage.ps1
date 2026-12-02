@@ -75,7 +75,7 @@ if ($ReportPath) {
         $parentHint = Split-Path $pattern -Parent
         $match = Get-ChildItem -Path $RepoRoot -Filter $leaf -Recurse -Depth 6 -ErrorAction SilentlyContinue |
                  Where-Object {
-                     $_.FullName -notmatch '[\\/](\.git|_agents|\.agents)[\\/]' -and
+                     $_.FullName -notmatch '[\\/](\.git|_agents|\.agents|node_modules)[\\/]' -and
                      ([string]::IsNullOrEmpty($parentHint) -or $parentHint -match '\*' -or $_.FullName.Replace('\', '/') -match ("/" + [regex]::Escape($parentHint.Replace('\', '/')) + "/"))
                  } |
                  Select-Object -First 1

@@ -518,6 +518,22 @@ if (Test-Path $runFastGatePs1) {
         Set-Content -Path (Join-Path $fgTmp "tests\app.test.js") -Value "// AC-1`ntest('AC-1 works', () => {});" -Encoding UTF8
         $outPass = & $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $fgTmp -SkipLint -JsonOutput | ConvertFrom-Json
         Assert-Condition ($outPass.status -eq "pass") "run-fast-gate.ps1 passes Stage-1 once AC-1 is referenced in tests (AC-1)" "Expected pass after adding AC-1 test, got $($outPass.status)"
+
+        # Empty build_cmd + Rust unsafe must still fail Stage-1 guardrails
+        $fgRustTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("fg_rust_" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Path $fgRustTmp -Force | Out-Null
+        try {
+            $ErrorActionPreference = 'Continue'
+            git -C $fgRustTmp init -q 2>$null
+            $ErrorActionPreference = $prevEap
+            [System.IO.File]::WriteAllText((Join-Path $fgRustTmp "lib.rs"), "pub fn bad() { unsafe { } }`r`n", (New-Object System.Text.UTF8Encoding($false)))
+            $rustRaw = $null
+            try { $rustRaw = & $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $fgRustTmp -JsonOutput 2>$null } catch {}
+            $rustObj = if ($rustRaw) { $rustRaw | ConvertFrom-Json } else { $null }
+            Assert-Condition ($null -ne $rustObj -and $rustObj.status -eq "fail") "run-fast-gate.ps1 enforces guardrails even without build_cmd" "run-fast-gate.ps1 skipped guardrails when build_cmd was empty"
+        } finally {
+            Remove-Item -Path $fgRustTmp -Recurse -Force -ErrorAction SilentlyContinue
+        }
     } catch {
         Assert-Condition $false "run-fast-gate.ps1 FEAT-GOV-002 temp repo tests" "Exception: $_"
     } finally {
@@ -710,6 +726,18 @@ if (Test-Path $coveragePs1) {
     try {
         $covOut = & $psExe -NoProfile -ExecutionPolicy Bypass -File $coveragePs1 -JsonOutput | ConvertFrom-Json
         Assert-Condition ($covOut.status -eq "pass") "check-test-coverage.ps1 executes cleanly and returns pass ($($covOut.status))" "check-test-coverage.ps1 reported failure"
+
+        $tempCovDir = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString())
+        New-Item -ItemType Directory -Path (Join-Path $tempCovDir "coverage") -Force | Out-Null
+        try {
+            [System.IO.File]::WriteAllText((Join-Path $tempCovDir "coverage\coverage-summary.json"), '{"total":{"lines":{"pct":85.5},"branches":{"pct":70.0}}}', (New-Object System.Text.UTF8Encoding($false)))
+            $covSummRaw = $null
+            try { $covSummRaw = & $psExe -NoProfile -ExecutionPolicy Bypass -File $coveragePs1 -RepoRoot $tempCovDir -Threshold 80 -JsonOutput 2>$null } catch {}
+            $covSummObj = if ($covSummRaw) { $covSummRaw | ConvertFrom-Json } else { $null }
+            Assert-Condition ($null -ne $covSummObj -and $covSummObj.status -eq "pass" -and $covSummObj.coverage_found -eq $true -and $null -ne $covSummObj.report_file -and $covSummObj.branch_coverage_pct -eq 70) "check-test-coverage.ps1 discovers nested coverage-summary.json with full JSON schema" "check-test-coverage.ps1 failed coverage-summary.json check ($covSummRaw)"
+        } finally {
+            Remove-Item -LiteralPath $tempCovDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
     } catch {
         Assert-Condition $false "check-test-coverage.ps1 executes cleanly" "Execution error: $_"
     }
@@ -727,6 +755,19 @@ if (Test-Path $dbMigPs1) {
     try {
         $dbOut = & $psExe -NoProfile -ExecutionPolicy Bypass -File $dbMigPs1 -JsonOutput | ConvertFrom-Json
         Assert-Condition ($dbOut.status -eq "pass") "lint-db-migrations.ps1 executes cleanly and returns pass ($($dbOut.status))" "lint-db-migrations.ps1 reported failure"
+
+        $tempDbDir = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString())
+        New-Item -ItemType Directory -Path (Join-Path $tempDbDir "src\db") -Force | Out-Null
+        try {
+            [System.IO.File]::WriteAllText((Join-Path $tempDbDir "src\db\0001_a.sql"), "CREATE TABLE t (id INT);`r`n", (New-Object System.Text.UTF8Encoding($false)))
+            [System.IO.File]::WriteAllText((Join-Path $tempDbDir "src\db\0001_b.sql"), "CREATE TABLE t2 (id INT);`r`n", (New-Object System.Text.UTF8Encoding($false)))
+            $dbDupRaw = $null
+            try { $dbDupRaw = & $psExe -NoProfile -ExecutionPolicy Bypass -File $dbMigPs1 -RepoRoot $tempDbDir -JsonOutput 2>$null } catch {}
+            $dbDupObj = if ($dbDupRaw) { $dbDupRaw | ConvertFrom-Json } else { $null }
+            Assert-Condition ($null -ne $dbDupObj -and $dbDupObj.status -eq "fail") "lint-db-migrations.ps1 detects duplicate version collision recursively" "lint-db-migrations.ps1 missed duplicate version collision ($dbDupRaw)"
+        } finally {
+            Remove-Item -LiteralPath $tempDbDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
     } catch {
         Assert-Condition $false "lint-db-migrations.ps1 executes cleanly" "Execution error: $_"
     }
@@ -853,6 +894,10 @@ if (Test-Path $inspectFeatPs1) {
 
             $archiveOut = & $psExe -NoProfile -ExecutionPolicy Bypass -File $inspectFeatPs1 -RepoRoot $tempDir -ArchiveConcept "CONCEPT-CORE-001" -JsonOutput | ConvertFrom-Json
             Assert-Condition ($archiveOut.status -eq "archived" -and (Test-Path (Join-Path $tempDir $archiveOut.destination))) "inspect-feature-specs.ps1 archives concept draft" "inspect-feature-specs.ps1 concept archiving failed"
+
+            $driftInit = & $psExe -NoProfile -ExecutionPolicy Bypass -File $inspectFeatPs1 -RepoRoot $tempDir -CheckDrift -UpdateState -JsonOutput | ConvertFrom-Json
+            $driftSync = & $psExe -NoProfile -ExecutionPolicy Bypass -File $inspectFeatPs1 -RepoRoot $tempDir -CheckDrift -JsonOutput | ConvertFrom-Json
+            Assert-Condition ($driftInit.status -eq "drift_detected" -and $driftSync.status -eq "synchronized" -and (Test-Path (Join-Path $tempDir "docs\.spec-state.json"))) "inspect-feature-specs.ps1 -CheckDrift and -UpdateState track spec hashes" "inspect-feature-specs.ps1 architecture drift tracking failed"
         } finally {
             if (Test-Path $tempDir) { Remove-Item -Path $tempDir -Recurse -Force }
         }
@@ -1124,7 +1169,7 @@ try {
     # 46e. Project config overrides (.gitattributes eol=lf and .editorconfig end_of_line=lf) take precedence over OS-native CRLF on Windows
     Assert-Condition ($agentsContent -match 'OS-Native Line Endings Invariant') "AGENTS.md enforces OS-Native Line Endings Invariant" "AGENTS.md missing OS-Native Line Endings Invariant"
     $prepShRaw = Get-Content -Path $prepCommitSh -Raw -Encoding UTF8
-    Assert-Condition ($prepShRaw -match 'command -v file') "prepare-commit.sh includes command -v file fallback allowlist" "prepare-commit.sh missing command -v file fallback"
+    Assert-Condition ($prepShRaw -match 'is_text_file\(\)' -and $prepShRaw -match '\|json\|' -and $prepShRaw -match '\|xml\|') "prepare-commit.sh uses extension-based is_text_file allowlist matching prepare-commit.ps1" "prepare-commit.sh missing extension-based is_text_file allowlist"
 
     git -C $prepRepo add .gitattributes AGENTS.md scripts/test-skills.ps1
     git -C $prepRepo commit -q -m "chore: baseline"
@@ -1175,6 +1220,34 @@ try {
     try { $unkEvalRaw = & $psExe -NoProfile -ExecutionPolicy Bypass -File $runEvalsPs1 -EvalFile $unknownEvalFile -JsonOutput 2>$null } catch {}
     $unkEvalObj = if ($unkEvalRaw) { $unkEvalRaw | ConvertFrom-Json } else { $null }
     Assert-Condition ($null -ne $unkEvalObj -and $unkEvalObj.failed -eq 1) "run-evals.ps1 rejects unknown/unhandled required_invariants" "run-evals.ps1 silently passed an unknown required_invariant"
+
+    New-Item -ItemType Directory -Path (Join-Path $tempSingleDir "src\object_mapper\domain") -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $tempSingleDir "src\App") -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $tempSingleDir "src\lib.rs"), "pub fn hello() -> i32 { 1 }`r`n", (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText((Join-Path $tempSingleDir "src\object_mapper\domain\model.rs"), "use crate::infrastructure::db;`r`npub fn bad() {}`r`n", (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText((Join-Path $tempSingleDir "src\App\App.csproj"), "<Project Sdk=`"Microsoft.NET.Sdk`"></Project>`r`n", (New-Object System.Text.UTF8Encoding($false)))
+    [System.IO.File]::WriteAllText((Join-Path $tempSingleDir "secret.json"), ("{`"token`":`"ghp_" + "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789`"}`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+
+    $outlinePsObj = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\get-code-outline.ps1") -JsonOutput -Path (Join-Path $tempSingleDir "src\lib.rs") | ConvertFrom-Json
+    Assert-Condition ($outlinePsObj.status -eq "pass" -and ($outlinePsObj.files[0].signatures -match 'pub fn hello')) "get-code-outline.ps1 -JsonOutput handles flag-before-path and extracts signatures" "get-code-outline.ps1 flag-before-path failed"
+
+    $objArchRaw = $null
+    try { $objArchRaw = & $psExe -NoProfile -ExecutionPolicy Bypass -File $cleanArchPs1 -TargetPath $tempSingleDir -JsonOutput 2>$null } catch {}
+    $objArchObj = if ($objArchRaw) { $objArchRaw | ConvertFrom-Json } else { $null }
+    Assert-Condition ($null -ne $objArchObj -and $objArchObj.status -eq "fail" -and $objArchObj.violations[0].Type -eq "LayerBoundaryViolation") "lint-clean-architecture.ps1 scans object_mapper/domain with PascalCase JSON parity" "lint-clean-architecture.ps1 missed object_mapper/domain ($objArchRaw)"
+
+    $secJsonRaw = $null
+    try { $secJsonRaw = & $psExe -NoProfile -ExecutionPolicy Bypass -File $scanGuardPs1 -ScanPath ($tempSingleDir + "\") -SkipLineEndings -JsonOutput 2>$null } catch {}
+    $secJsonObj = if ($secJsonRaw) { $secJsonRaw | ConvertFrom-Json } else { $null }
+    Assert-Condition ($null -ne $secJsonObj -and $secJsonObj.status -eq "fail" -and ($secJsonObj.violations | Where-Object { $_.Rule -eq "SecretDetection" -and $_.File -match 'secret\.json' })) "scan-guardrails.ps1 handles trailing slash, .json secrets, and structured JSON parity" "scan-guardrails.ps1 missed .json secret ($secJsonRaw)"
+
+    $nestedCsprojObj = & $psExe -NoProfile -ExecutionPolicy Bypass -File $detectStackPs1 -ProjectRoot $tempSingleDir -JsonOutput | ConvertFrom-Json
+    Assert-Condition ($nestedCsprojObj.stack -eq "dotnet") "detect-tech-stack.ps1 discovers nested .csproj up to depth 2" "detect-tech-stack.ps1 missed nested .csproj ($($nestedCsprojObj.stack))"
+
+    $logFailRaw = $null
+    try { $logFailRaw = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\collect-test-failures.ps1") -LogText "FAIL UserMapperTests" -JsonOutput 2>$null } catch {}
+    $logFailObj = if ($logFailRaw) { $logFailRaw | ConvertFrom-Json } else { $null }
+    Assert-Condition ($null -ne $logFailObj -and $logFailObj.failed_count -eq 1 -and $logFailObj.failures[0].TestName -eq "UserMapperTests") "collect-test-failures.ps1 -LogText extracts failed test diagnostics with PascalCase parity" "collect-test-failures.ps1 -LogText failed ($logFailRaw)"
 } finally {
     if (Test-Path $tempSingleDir) { Remove-Item -LiteralPath $tempSingleDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
@@ -1211,6 +1284,9 @@ try {
     $postGitStatus = (git -C $stagedRepo status --porcelain 2>$null)
     $ErrorActionPreference = $prevEap
     Assert-Condition ($stagedRevRes.status -eq "clean" -and ($stagedRevRes.reverted_whitespace_files -contains "notes.md") -and [string]::IsNullOrWhiteSpace($postGitStatus)) "prepare-commit.ps1 reverts staged whitespace-only diffs cleanly from HEAD" "prepare-commit.ps1 failed to revert staged whitespace-only diff ($postGitStatus)"
+
+    $ciPosObj = & $psExe -NoProfile -ExecutionPolicy Bypass -File $ciLintPs1 $repoRoot -Strict -JsonOutput | ConvertFrom-Json
+    Assert-Condition ($ciPosObj.status -eq "pass" -and $ciPosObj.workflows_count -ge 1) "lint-ci-workflows.ps1 accepts positional repo root argument" "lint-ci-workflows.ps1 positional arg failed"
 } finally {
     if (Test-Path $tempAuditDir) { Remove-Item -LiteralPath $tempAuditDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
@@ -1235,6 +1311,25 @@ try {
     try { $failGateRaw = & $psExe -NoProfile -ExecutionPolicy Bypass -File $allGatesPs1 -RepoRoot $tempGateDir -Fast -JsonOutput 2>$null } catch {}
     $failGateObj = if ($failGateRaw) { $failGateRaw | ConvertFrom-Json } else { $null }
     Assert-Condition ($null -ne $failGateObj -and $failGateObj.status -eq "fail" -and $failGateObj.failed_gates -eq 1) "run-all-gates.ps1 detects single failing gate safely (PS 5.1 scalar array wrapping)" "run-all-gates.ps1 failed to report single failing gate ($failGateRaw)"
+
+    $tempProtoDir = Join-Path $tempGateDir "proto-repo"
+    New-Item -ItemType Directory -Path $tempProtoDir -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $tempProtoDir "test.proto"), "syntax = `"proto3`";`r`nmessage Item { string id = 1; string dup = 1; }`r`n", (New-Object System.Text.UTF8Encoding($false)))
+    $protoRaw = $null
+    try { $protoRaw = & $psExe -NoProfile -ExecutionPolicy Bypass -File $apiContractPs1 $tempProtoDir -JsonOutput 2>$null } catch {}
+    $protoObj = if ($protoRaw) { $protoRaw | ConvertFrom-Json } else { $null }
+    Assert-Condition ($null -ne $protoObj -and $protoObj.status -eq "fail" -and ($protoObj.errors -join " ") -match 'Duplicate field tag') "lint-api-contracts.ps1 detects duplicate Protobuf field tags with positional repo root" "lint-api-contracts.ps1 missed duplicate Protobuf tag ($protoRaw)"
+
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    git -C $tempProtoDir init -q 2>$null
+    git -C $tempProtoDir config user.email "test@example.com" 2>$null
+    git -C $tempProtoDir config user.name "Test User" 2>$null
+    git -C $tempProtoDir add test.proto 2>$null
+    git -C $tempProtoDir commit -q -m "chore: init" 2>$null
+    $ErrorActionPreference = $prevEap
+    $cleanWtObj = & $psExe -NoProfile -ExecutionPolicy Bypass -File $scanGuardPs1 -ScanPath $tempProtoDir -WorkingTree -JsonOutput | ConvertFrom-Json
+    Assert-Condition ($cleanWtObj.status -eq "pass" -and $cleanWtObj.scanned_files_count -eq 0) "scan-guardrails.ps1 -WorkingTree handles clean repo with 0 files safely" "scan-guardrails.ps1 -WorkingTree failed on 0 files"
 } finally {
     if (Test-Path $tempGateDir) { Remove-Item -LiteralPath $tempGateDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
@@ -1269,12 +1364,45 @@ try {
     try { $scopedArchRaw = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\lint-clean-architecture.ps1") -TargetPath $scopedArchRepo -JsonOutput 2>$null } catch {}
     $scopedArchObj = if ($scopedArchRaw) { $scopedArchRaw | ConvertFrom-Json } else { $null }
     Assert-Condition ($null -ne $scopedArchObj -and $scopedArchObj.status -eq "fail" -and $scopedArchObj.error_count -eq 1) "lint-clean-architecture.ps1 catches non-word-prefixed forbidden_imports (@prisma/client)" "lint-clean-architecture.ps1 missed @prisma/client violation ($scopedArchRaw)"
+
+    # 50c. prepare-commit.ps1 -Direct normalizes .json EOL cleanly
+    $jsonPrepRepo = Join-Path $tempHardeningDir "json-prep"
+    New-Item -ItemType Directory -Path $jsonPrepRepo -Force | Out-Null
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    git -C $jsonPrepRepo init -q 2>$null
+    git -C $jsonPrepRepo config user.email "test@example.com" 2>$null
+    git -C $jsonPrepRepo config user.name "Test User" 2>$null
+    git -C $jsonPrepRepo config core.autocrlf false 2>$null
+    $ErrorActionPreference = $prevEap
+    [System.IO.File]::WriteAllText((Join-Path $jsonPrepRepo "config.json"), "{`"ok`":true}`n", (New-Object System.Text.UTF8Encoding($false)))
+    $jsonPrepObj = & $psExe -NoProfile -ExecutionPolicy Bypass -File $prepCommitPs1 -RepoRoot $jsonPrepRepo -Direct -JsonOutput | ConvertFrom-Json
+    Assert-Condition ($jsonPrepObj.status -eq "ready" -and $jsonPrepObj.normalized_count -eq 1) "prepare-commit.ps1 -Direct normalizes .json EOL cleanly" "prepare-commit.ps1 failed .json normalization"
+
+    # 50d. lint-requirements.ps1 positional root + -NextId -Scope AUTH
+    $reqScopeOut = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\lint-requirements.ps1") $tempHardeningDir -NextId -Scope AUTH | Out-String).Trim()
+    Assert-Condition ($reqScopeOut -eq "REQ-AUTH-001") "lint-requirements.ps1 accepts -NextId -Scope AUTH" "lint-requirements.ps1 failed -NextId -Scope AUTH: '$reqScopeOut'"
+
+    # 50e. detect-models.ps1 detects ~/.gemini/antigravity-cli
+    $agyHomeDir = Join-Path $tempHardeningDir "agy-home"
+    New-Item -ItemType Directory -Path (Join-Path $agyHomeDir ".gemini\antigravity-cli") -Force | Out-Null
+    $origUserProfile = $env:USERPROFILE
+    $origHome = $env:HOME
+    try {
+        $env:USERPROFILE = $agyHomeDir
+        $env:HOME = $agyHomeDir
+        $agyOutObj = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-models.ps1") -CachePath (Join-Path $tempHardeningDir "agy-cache.json") -Force | ConvertFrom-Json
+        Assert-Condition ($agyOutObj.platform -eq "antigravity") "detect-models.ps1 detects ~/.gemini/antigravity-cli" "detect-models.ps1 missed ~/.gemini/antigravity-cli ($($agyOutObj.platform))"
+    } finally {
+        $env:USERPROFILE = $origUserProfile
+        $env:HOME = $origHome
+    }
 } finally {
     if (Test-Path $tempHardeningDir) { Remove-Item -LiteralPath $tempHardeningDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 $prepShRaw = Get-Content -Path (Join-Path $repoRoot "scripts\prepare-commit.sh") -Raw -Encoding UTF8
-Assert-Condition ($prepShRaw -match 'is_text_file\(\)' -and $prepShRaw -match 'is_text_file "\$full_fmt"' -and $prepShRaw -match 'application/\(json\|xml\|javascript\|x-sh\|x-shellscript\)') "prepare-commit.sh guards binary files during --format and detects .json/.xml/.js text files cleanly" "prepare-commit.sh missing is_text_file guard or MIME allowlist parity"
+Assert-Condition ($prepShRaw -match 'is_text_file\(\)' -and $prepShRaw -match 'is_text_file "\$full_fmt"' -and $prepShRaw -match '\|json\|' -and $prepShRaw -match '\|xml\|' -and $prepShRaw -match '\|js\|') "prepare-commit.sh guards binary files during --format and detects .json/.xml/.js text files cleanly" "prepare-commit.sh missing is_text_file guard or extension allowlist parity"
 
 $detectShRaw = Get-Content -Path (Join-Path $repoRoot "scripts\detect-models.sh") -Raw -Encoding UTF8
 Assert-Condition ($detectShRaw -match '\.gemini/antigravity-cli') "detect-models.sh detects ~/.gemini/antigravity-cli (matching detect-models.ps1)" "detect-models.sh missing .gemini/antigravity-cli detection"
