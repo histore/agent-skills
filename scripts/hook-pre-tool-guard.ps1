@@ -37,8 +37,9 @@ function Write-HookResponse {
     if ($ClientFormat -eq 'copilot') {
         if ($Deny) {
             [ordered]@{
-                permissionDecision = 'deny'
-                reason             = $Reason
+                permissionDecision       = 'deny'
+                permissionDecisionReason = $Reason
+                reason                   = $Reason
             } | ConvertTo-Json -Compress
         } else {
             '{}'
@@ -97,6 +98,13 @@ if ($null -ne $payload.toolCall -and $null -ne $payload.toolCall.args) {
     $argsObj = $payload.toolCall.args
 } elseif ($null -ne $payload.toolArgs) {
     $argsObj = $payload.toolArgs
+}
+if ($argsObj -is [string] -and -not [string]::IsNullOrWhiteSpace($argsObj)) {
+    try {
+        $argsObj = $argsObj | ConvertFrom-Json
+    } catch {
+        $argsObj = $null
+    }
 }
 
 $commandText = ''

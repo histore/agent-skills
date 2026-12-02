@@ -1906,6 +1906,21 @@ else
 fi
 rm -rf "$TEMP_GAP_DIR"
 
+# 59. Audit Ratchet: Copilot CLI serialized JSON-string toolArgs + permissionDecisionReason + GitTroubleshooter edit tool
+HOOK_STR_FORCE=$(printf '%s' '{"toolName":"bash","toolArgs":"{\"command\":\"git push --force origin main\"}"}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+HOOK_STR_RUST=$(printf '%s' '{"toolName":"edit","toolArgs":"{\"path\":\"src/lib.rs\",\"new_str\":\"unsafe { ptr::read(p) }\"}"}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+if echo "$HOOK_STR_FORCE" | grep -q '"permissionDecision":"deny"' && echo "$HOOK_STR_FORCE" | grep -q '"permissionDecisionReason":' && echo "$HOOK_STR_RUST" | grep -q '"permissionDecision":"deny"'; then
+    assert_condition 0 "Audit Ratchet: hook-pre-tool-guard.sh denies Copilot serialized JSON-string toolArgs and emits permissionDecisionReason" "Copilot serialized toolArgs guard failed: force=$HOOK_STR_FORCE rust=$HOOK_STR_RUST"
+else
+    assert_condition 1 "Audit Ratchet: hook-pre-tool-guard.sh denies Copilot serialized JSON-string toolArgs and emits permissionDecisionReason" "Copilot serialized toolArgs guard failed: force=$HOOK_STR_FORCE rust=$HOOK_STR_RUST"
+fi
+
+if grep -Eq '^tools:.*\bedit\b' "$REPO_ROOT/.github/agents/ask-git-troubleshooter.agent.md"; then
+    assert_condition 0 "Audit Ratchet: ask-git-troubleshooter.agent.md includes 'edit' tool for conflict resolution" "ask-git-troubleshooter.agent.md missing 'edit' tool"
+else
+    assert_condition 1 "Audit Ratchet: ask-git-troubleshooter.agent.md includes 'edit' tool for conflict resolution" "ask-git-troubleshooter.agent.md missing 'edit' tool"
+fi
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

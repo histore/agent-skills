@@ -1872,6 +1872,20 @@ try {
     }
 
     Assert-Condition ($agentsBytes -le 18500) "FEAT-CLI-002: AGENTS.md ($agentsBytes B) stays within 14-18.5 KB sweet spot" "AGENTS.md ($agentsBytes B) exceeded 18.5 KB sweet spot"
+
+    # 59e. Audit Ratchet: Copilot CLI serialized JSON-string toolArgs + permissionDecisionReason + GitTroubleshooter edit tool
+    $pCopStrForce = Join-Path $tempCli2Dir "cop-str-force.json"
+    [System.IO.File]::WriteAllText($pCopStrForce, '{"toolName":"bash","toolArgs":"{\"command\":\"git push --force origin main\"}"}', $utf8NoBom59)
+    $rCopStrForce = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pCopStrForce | ConvertFrom-Json
+    Assert-Condition (($rCopStrForce.permissionDecision -eq 'deny') -and (-not [string]::IsNullOrWhiteSpace($rCopStrForce.permissionDecisionReason))) "Audit Ratchet: hook-pre-tool-guard.ps1 denies Copilot serialized JSON-string toolArgs and emits permissionDecisionReason" "Copilot serialized toolArgs force-push guard failed"
+
+    $pCopStrRust = Join-Path $tempCli2Dir "cop-str-rust.json"
+    [System.IO.File]::WriteAllText($pCopStrRust, '{"toolName":"edit","toolArgs":"{\"path\":\"src/lib.rs\",\"new_str\":\"unsafe { ptr::read(p) }\"}"}', $utf8NoBom59)
+    $rCopStrRust = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pCopStrRust | ConvertFrom-Json
+    Assert-Condition ($rCopStrRust.permissionDecision -eq 'deny') "Audit Ratchet: hook-pre-tool-guard.ps1 denies Rust 'unsafe' inside Copilot serialized JSON-string toolArgs" "Copilot serialized toolArgs Safe-Rust guard failed"
+
+    $gitAgentText = Get-Content -LiteralPath (Join-Path $repoRoot ".github\agents\ask-git-troubleshooter.agent.md") -Raw -Encoding UTF8
+    Assert-Condition ($gitAgentText -match '(?m)^tools:.*\bedit\b') "Audit Ratchet: ask-git-troubleshooter.agent.md includes 'edit' tool for conflict resolution" "ask-git-troubleshooter.agent.md missing 'edit' tool"
 } finally {
     if (Test-Path $tempCli2Dir) { Remove-Item -LiteralPath $tempCli2Dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
