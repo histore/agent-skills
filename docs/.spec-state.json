@@ -5,12 +5,12 @@
                                                                   "id":  "FEAT-EFF-001",
                                                                   "hash":  "4124b07ccc607ba4f11b06fc98ca74965deadc9db2cca43f692a9e37b000d154"
                                                               },
-    "docs/features/FEAT-TOOL-003-cpp-qt-qml-guardrails.md":  {
-                                                                 "phase":  "1",
-                                                                 "status":  "IMPLEMENTED",
-                                                                 "id":  "FEAT-TOOL-003",
-                                                                 "hash":  "8c231c5f4af0989f82ed8dc5c30b5a84c40cac99a7b8f12b44059d93a62ffcaa"
-                                                             },
+    "docs/features/FEAT-CLI-002-agy-1522-and-copilot-custom-agents.md":  {
+                                                                             "phase":  "1",
+                                                                             "status":  "IMPLEMENTED",
+                                                                             "id":  "FEAT-CLI-002",
+                                                                             "hash":  "567c69732c4f3f85c06b451f190d86d10cc69c2351db276cbb6681d23a5c19b3"
+                                                                         },
     "docs/features/FEAT-ROLE-001-subagent-role-system.md":  {
                                                                 "phase":  "0",
                                                                 "status":  "VERIFIED",
@@ -29,6 +29,12 @@
                                                               "id":  "FEAT-TOOL-001",
                                                               "hash":  "1cf76ccf8ceeed17e8c24ca27f005b9eac56a325aabed95d84df98552fff9189"
                                                           },
+    "docs/features/FEAT-TOOL-003-cpp-qt-qml-guardrails.md":  {
+                                                                 "phase":  "1",
+                                                                 "status":  "IMPLEMENTED",
+                                                                 "id":  "FEAT-TOOL-003",
+                                                                 "hash":  "8c231c5f4af0989f82ed8dc5c30b5a84c40cac99a7b8f12b44059d93a62ffcaa"
+                                                             },
     "docs/features/FEAT-GOV-002-pareto-autonomy-verification.md":  {
                                                                        "phase":  "1",
                                                                        "status":  "IMPLEMENTED",

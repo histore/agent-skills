@@ -335,6 +335,24 @@ $inlinedBody
         [System.IO.File]::WriteAllText($userInstructionsFile, ($instructionContent -replace "`r?`n", $nl), (New-Object System.Text.UTF8Encoding($false)))
         Write-Host "  [OK] Generated Zero-Reload Copilot user instructions (inlined via .agents): $userInstructionsFile" -ForegroundColor Green
 
+        $srcAgentsDir = Join-Path $repoRoot ".github\agents"
+        if (Test-Path -LiteralPath $srcAgentsDir) {
+            $copilotAgentsOutDir = Join-Path $effectiveHome ".copilot\agents"
+            if (-not (Test-Path $copilotAgentsOutDir)) {
+                New-Item -ItemType Directory -Path $copilotAgentsOutDir -Force | Out-Null
+            }
+            foreach ($agentFile in (Get-ChildItem -LiteralPath $srcAgentsDir -Filter "*.agent.md" -File)) {
+                $agentRaw = Get-Content -LiteralPath $agentFile.FullName -Raw -Encoding UTF8
+                $agentInlined = $agentRaw.
+                    Replace('`.agents/skills/', ('`' + $copilotAgentsSlash + '/skills/')).
+                    Replace('`.agents/scripts/', ('`' + $copilotAgentsSlash + '/scripts/')).
+                    Replace('`rules/model-tiers.json`', ('`' + $copilotAgentsSlash + '/rules/model-tiers.json`'))
+                $destAgent = Join-Path $copilotAgentsOutDir $agentFile.Name
+                [System.IO.File]::WriteAllText($destAgent, ($agentInlined -replace "`r?`n", $nl), (New-Object System.Text.UTF8Encoding($false)))
+            }
+            Write-Host "  [OK] Provisioned Copilot CLI custom agents: $copilotAgentsOutDir" -ForegroundColor Green
+        }
+
         if ($WithHooks) {
             $copilotHooksDir = Join-Path $effectiveHome ".copilot\hooks"
             if (-not (Test-Path $copilotHooksDir)) {
@@ -365,6 +383,7 @@ $inlinedBody
         Write-Host "`nGitHub Copilot CLI Setup (~/.agents):" -ForegroundColor Cyan
         Write-Host "  - User Root: $copilotAgentsDir" -ForegroundColor White
         Write-Host "  - Instructions (Zero-Reload inlined): ~/.copilot/instructions/agent-skills.instructions.md" -ForegroundColor White
+        Write-Host "  - Custom Agents: ~/.copilot/agents/*.agent.md (invoke via '/agent')" -ForegroundColor White
         Write-Host "  - Skills: Auto-discovered from ~/.agents/skills" -ForegroundColor White
         if ($WithHooks) {
             Write-Host "  - PreToolUse Hook: ~/.copilot/hooks/agent-skills-guard.json" -ForegroundColor White
@@ -445,6 +464,23 @@ $inlinedBody
                 } else {
                     Copy-Item -LiteralPath $instrFile.FullName -Destination $destFile -Force
                     Write-Host "  [OK] Provisioned path-specific instruction: .github/instructions/$($instrFile.Name)" -ForegroundColor Green
+                }
+            }
+        }
+
+        $srcAgentsDir = Join-Path $repoRoot ".github\agents"
+        if (Test-Path -LiteralPath $srcAgentsDir) {
+            $destAgentsDir = Join-Path $githubDir "agents"
+            if (-not (Test-Path $destAgentsDir)) {
+                New-Item -ItemType Directory -Path $destAgentsDir -Force | Out-Null
+            }
+            foreach ($agentFile in (Get-ChildItem -LiteralPath $srcAgentsDir -Filter "*.agent.md" -File)) {
+                $destAgent = Join-Path $destAgentsDir $agentFile.Name
+                if ((Test-Path $destAgent) -and (-not $Force)) {
+                    Write-Host "  [SKIP] .github/agents/$($agentFile.Name) already exists" -ForegroundColor Yellow
+                } else {
+                    Copy-Item -LiteralPath $agentFile.FullName -Destination $destAgent -Force
+                    Write-Host "  [OK] Provisioned Copilot custom agent: .github/agents/$($agentFile.Name)" -ForegroundColor Green
                 }
             }
         }

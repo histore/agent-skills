@@ -42,7 +42,7 @@
           "characteristics": "Multi-module & architecture: GPT-6.2 Sol high/xhigh up to 272k input tokens; auto-switches >272k or on frontier demand to Gemini 4 Neon high.",
           "models": {
             "antigravity": "pro / gemini-4-neon-high / gemini-pro-orchestrator-neon / claude-opus-5-5-high",
-            "copilot": "gpt-6.2-sol-high / gpt-6.2-sol-xhigh / gemini-4-neon-high / gpt-6.2-astra / claude-fable-5.2 / claude-opus-5.5",
+            "copilot": "gpt-6.2-sol-high / gpt-6.2-sol-xhigh / gemini-4-neon-high / gpt-6.2-astra / claude-fable-5.2 / claude-opus-5.5 / grok-4.7",
             "generic": "deep-reasoning-flagship"
           },
           "reasoning_budget": "high_extended",
@@ -255,7 +255,13 @@
   "platform_preferences": {
     "antigravity": {
       "customization_root": "_agents",
-      "native_capabilities": ["invoke_subagent", "run_workflow", "user_invoked_swarm", "pre_tool_use_hooks", "dual_model_orchestrators", "plugins", "agy_cli"],
+      "native_capabilities": ["invoke_subagent", "run_workflow", "user_invoked_swarm", "pre_tool_use_hooks", "post_tool_use_overwrite_result", "effort_flags", "agy_usage", "conversations_compact", "acp", "dual_model_orchestrators", "plugins", "agy_cli"],
+      "effort_levels": ["low", "medium", "high", "xhigh", "max"],
+      "dual_model_orchestrators": {
+        "planner_options": ["gemini-4-neon", "gemini-4-carbon", "claude-opus-5.5"],
+        "executor_options": ["gemini-4-hydrogen", "claude-sonnet-5.5"],
+        "cli_example": "--model \"Orchestrator (Carbon)\""
+      },
       "aggregate_rules_budget_tokens": 20000,
       "tier_1": ["gemini-4-neon-high", "gemini-pro-orchestrator-neon", "claude-opus-5-5-high"],
       "tier_1_exception": ["gemini-4-neon-high", "claude-opus-5-5-high"],
@@ -266,14 +272,18 @@
     },
     "copilot": {
       "customization_root": ".agents",
-      "native_capabilities": ["plan_mode", "autopilot_with_guardrails", "fleet_parallel_subagents", "pre_tool_use_hooks", "native_compact", "path_specific_instructions", "cloud_delegation", "chronicle_cost_tips"],
-      "auto_routing_behavior": "When Copilot model selection is set to 'Auto' or invoked via 'copilot --model', steer reasoning via native effort settings, /plan before execution, /compact for long threads, and concise output checkpoints.",
-      "tier_1": ["gpt-6.2-sol-high", "gpt-6.2-sol-xhigh", "gemini-4-neon-high", "gpt-6.2-astra", "claude-fable-5.2", "claude-opus-5-5-high"],
-      "tier_1_exception": ["gemini-4-neon-high", "gpt-6.2-astra", "claude-fable-5.2", "claude-opus-5-5-high"],
+      "native_capabilities": ["plan_mode", "autopilot_with_guardrails", "fleet_parallel_subagents", "custom_agents", "explore_task_builtins", "pre_tool_use_hooks", "post_tool_use_hooks", "native_compact", "path_specific_instructions", "cloud_delegation_resume", "chronicle_cost_tips"],
+      "auto_routing_behavior": "When Copilot model selection is set to 'Auto' (eligible for Auto rate/multiplier discount) or invoked via 'copilot --model', steer reasoning via native /model effort settings, /plan before execution, Explore/Task built-ins, /compact for long threads, and concise output checkpoints.",
+      "lts_base_model": "gpt-5.3-codex",
+      "data_retention_notes": {
+        "claude-fable-5.2": "Requires 30-day prompt/output retention by default (not used for training) unless an eligible Enterprise uses ZDR/Enterprise Frontier Safeguards."
+      },
+      "tier_1": ["gpt-6.2-sol-high", "gpt-6.2-sol-xhigh", "gemini-4-neon-high", "gpt-6.2-astra", "claude-fable-5.2", "claude-opus-5-5-high", "grok-4.7"],
+      "tier_1_exception": ["gemini-4-neon-high", "gpt-6.2-astra", "claude-fable-5.2", "claude-opus-5-5-high", "grok-4.7"],
       "manual_escalation_only": ["gemini-4-neon-xhigh", "gemini-4-carbon-medium"],
       "tier_2": ["gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gpt-6.2-sol-medium", "gemini-4-neon-medium", "claude-sonnet-5-5-high"],
-      "tier_3": ["gpt-6.1-terra-medium", "gpt-6.2-sol-medium", "gemini-4-neon-medium", "claude-sonnet-5-5-medium", "mai-code-2"],
-      "tier_4": ["gpt-6.1-terra-low", "gpt-6.2-sol-low", "gpt-6-luna", "claude-haiku-5.5", "gemini-3.8-flash", "mai-code-2-flash", "mai-code-1.1-flash"],
+      "tier_3": ["gpt-6.1-terra-medium", "gpt-6.2-sol-medium", "gemini-4-neon-medium", "claude-sonnet-5-5-medium", "mai-code-2", "gpt-5.3-codex"],
+      "tier_4": ["gpt-6.1-terra-low", "gpt-6.2-sol-low", "gpt-6-luna", "claude-haiku-5.5", "gemini-3.8-flash", "mai-code-2-flash"],
       "billing_model": "github_ai_credits_token_based",
       "ai_credit_usd": 0.01,
       "model_catalog": [

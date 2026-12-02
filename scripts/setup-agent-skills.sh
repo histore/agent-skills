@@ -275,6 +275,22 @@ ${INLINED_BODY}
 EOF
     echo "  [OK] Generated Zero-Reload Copilot user instructions (inlined via .agents): ${USER_INSTRUCTIONS_FILE}"
 
+    SRC_AGENTS_DIR="${REPO_ROOT}/.github/agents"
+    if [[ -d "$SRC_AGENTS_DIR" ]]; then
+      COPILOT_AGENTS_OUT_DIR="${USER_HOME}/.copilot/agents"
+      mkdir -p "${COPILOT_AGENTS_OUT_DIR}"
+      for agent_file in "${SRC_AGENTS_DIR}"/*.agent.md; do
+        [[ -f "$agent_file" ]] || continue
+        agent_name="$(basename "$agent_file")"
+        sed \
+          -e "s|\`\.agents/skills/|\`${COPILOT_AGENTS_DIR}/skills/|g" \
+          -e "s|\`\.agents/scripts/|\`${COPILOT_AGENTS_DIR}/scripts/|g" \
+          -e "s|\`rules/model-tiers\.json\`|\`${COPILOT_AGENTS_DIR}/rules/model-tiers.json\`|g" \
+          "$agent_file" > "${COPILOT_AGENTS_OUT_DIR}/${agent_name}"
+      done
+      echo "  [OK] Provisioned Copilot CLI custom agents: ${COPILOT_AGENTS_OUT_DIR}"
+    fi
+
     if [[ "$WITH_HOOKS" == true ]]; then
       COPILOT_HOOKS_DIR="${USER_HOME}/.copilot/hooks"
       mkdir -p "${COPILOT_HOOKS_DIR}"
@@ -305,6 +321,7 @@ EOF
     echo "GitHub Copilot CLI Setup (~/.agents):"
     echo "  - User Root: ${COPILOT_AGENTS_DIR}"
     echo "  - Instructions (Zero-Reload inlined): ~/.copilot/instructions/agent-skills.instructions.md"
+    echo "  - Custom Agents: ~/.copilot/agents/*.agent.md (invoke via '/agent')"
     echo "  - Skills: Auto-discovered from ~/.agents/skills"
     if [[ "$WITH_HOOKS" == true ]]; then
       echo "  - PreToolUse Hook: ~/.copilot/hooks/agent-skills-guard.json"
@@ -378,6 +395,22 @@ else
         else
           cp -f "$instr_file" "$dest_instr"
           echo "  [OK] Provisioned path-specific instruction: .github/instructions/${instr_name}"
+        fi
+      done
+    fi
+
+    SRC_AGENTS_DIR="${REPO_ROOT}/.github/agents"
+    if [[ -d "$SRC_AGENTS_DIR" ]]; then
+      mkdir -p "${TARGET_DIR}/.github/agents"
+      for agent_file in "${SRC_AGENTS_DIR}"/*.agent.md; do
+        [[ -f "$agent_file" ]] || continue
+        agent_name="$(basename "$agent_file")"
+        dest_agent="${TARGET_DIR}/.github/agents/${agent_name}"
+        if [[ -f "$dest_agent" && "$FORCE" != true ]]; then
+          echo "  [SKIP] .github/agents/${agent_name} already exists"
+        else
+          cp -f "$agent_file" "$dest_agent"
+          echo "  [OK] Provisioned Copilot custom agent: .github/agents/${agent_name}"
         fi
       done
     fi

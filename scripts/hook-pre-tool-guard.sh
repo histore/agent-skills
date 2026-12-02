@@ -102,6 +102,16 @@ written_parts = [
     str(args[k]) for k in ("Replacement", "Content", "new_str", "file_text", "content")
     if args.get(k)
 ]
+for edits_key in ("Edits", "edits"):
+    edits_val = args.get(edits_key)
+    if isinstance(edits_val, list):
+        for item in edits_val:
+            if isinstance(item, dict):
+                for k in ("Replacement", "replacement", "new_str", "Content", "content", "file_text"):
+                    if item.get(k):
+                        written_parts.append(str(item[k]))
+            elif isinstance(item, str) and item:
+                written_parts.append(item)
 written = "\n".join(written_parts)
 
 deny_reason = ""

@@ -167,7 +167,7 @@ function Build-EcoQualityMapping {
 
     $ecoBId = if ($bRanked) { $bRanked.eco } else { Resolve-AvailableModel @($Pairs.profile_b.eco, "gpt-6.2-sol-low", "mai-code-2") $AvailableIds $Pairs.profile_b.eco }
     $qualBId = if ($bRanked) { $bRanked.quality } else { Resolve-AvailableModel @($Pairs.profile_b.quality, "gemini-4-neon-medium", "claude-sonnet-5.5") $AvailableIds $Pairs.profile_b.quality }
-    $qualC272 = Resolve-AvailableModel @($Pairs.profile_c.quality_above_272k, "gemini-4-hydrogen-high") $AvailableIds $Pairs.profile_c.quality_above_272k
+    $qualC272 = Resolve-AvailableModel @($Pairs.profile_c.quality_above_272k, "gemini-4-neon-high") $AvailableIds $Pairs.profile_c.quality_above_272k
 
     return [ordered]@{
         ranking_strategy      = "capability_class_first_then_estimated_task_cost"
@@ -283,7 +283,7 @@ if ($isAntigravityEnv) {
         $modelList = @()
         foreach ($item in $rawModels) {
             foreach ($line in ($item -split "`r?`n")) {
-                if ($line -match '^(\S+)\s+(.+)$' -and $matches[1] -ne "Fetching") {
+                if ($line -match '^([a-z0-9][a-z0-9._-]+)\s+(.+)$' -and $matches[1] -notin @("Fetching", "ERROR", "Failed")) {
                     $modelList += [ordered]@{
                         id   = $matches[1]
                         name = $matches[2].Trim()

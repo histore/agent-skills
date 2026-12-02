@@ -182,7 +182,7 @@ Both **Google Antigravity (AGY / Gemini)** and **GitHub Copilot (VS Code & CLI)*
 | AI Assistant | Canonical Directory | User Level (Global Machine Scope) | Project Level (Project Scope) |
 | :--- | :--- | :--- | :--- |
 | **Google Antigravity (AGY / Gemini)** | **`_agents`** | `~/_agents/` linked into `~/.gemini/config/` (`skills`, `rules`) + optional `~/.gemini/GEMINI.md` | Directory link or submodule in `_agents/` + project `AGENTS.md` |
-| **GitHub Copilot (VS Code & CLI)** | **`.agents`** | `~/.agents/` + Zero-Reload inlined `~/.copilot/instructions/agent-skills.instructions.md` | Directory link or submodule in `.agents/` + `.github/copilot-instructions.md` |
+| **GitHub Copilot (VS Code & CLI)** | **`.agents`** | `~/.agents/` + Zero-Reload inlined `~/.copilot/instructions/agent-skills.instructions.md` + `~/.copilot/agents/*.agent.md` | Directory link or submodule in `.agents/` + `.github/copilot-instructions.md` + `.github/agents/*.agent.md` |
 | **Automated 1-Click Setup (Both)** | `_agents` & `.agents` | `pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -Global`<br>`./scripts/setup-agent-skills.sh --global` | `pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -TargetProject <dir>`<br>`./scripts/setup-agent-skills.sh -p <dir>` |
 
 ---
@@ -302,9 +302,9 @@ Enables all 6 capability packs, model tier mappings, and the `ask-control` orche
 
 ---
 
-### Manual Setup: GitHub Copilot (VS Code & CLI — `.agents`)
+### GitHub Copilot (VS Code & CLI — `.agents`)
 
-GitHub Copilot defaults to **Compound Phased Execution** (`Control` -> `Developer` -> `Verifikation` -> `CommitManager`) for KV-cache efficiency, while Copilot CLI also supports native `/plan`, `/autopilot`, `/fleet` subagents, `/compact`, path-specific `.github/instructions/*.instructions.md`, and deterministic `preToolUse` hooks (`.github/hooks/`). It integrates strictly via **`.agents`** at both user level (`~/.agents`) and project level (`./.agents`).
+GitHub Copilot defaults to **Compound Phased Execution** (`Control` -> `Developer` -> `Verifikation` -> `CommitManager`) for KV-cache efficiency, while Copilot CLI also supports native `/plan`, `/autopilot`, `/fleet` subagents, `Explore`/`Task` built-ins, custom agents (`/agent` via `.github/agents/*.agent.md`), `/delegate` (`&`, `/resume`), `/compact`, path-specific `.github/instructions/*.instructions.md`, and deterministic `preToolUse` hooks (`.github/hooks/`). It integrates strictly via **`.agents`** at both user level (`~/.agents`) and project level (`./.agents`).
 
 > [!TIP]
 > **Copilot Efficiency, Path-Specific Rules & Avoiding Double Injection**:
@@ -328,6 +328,7 @@ GitHub Copilot defaults to **Compound Phased Execution** (`Control` -> `Develope
 3. **GitHub Copilot CLI (`copilot`) Setup**:
    The GitHub Copilot CLI automatically discovers both instructions and personal skills without manual `copilot skill add` loops:
    - **Instructions**: Auto-discovered from `~/.copilot/instructions/*.instructions.md`
+   - **Custom Agents**: Auto-discovered from `~/.copilot/agents/*.agent.md` (invoke via `/agent`)
    - **Personal Skills**: Auto-discovered from `~/.agents/skills/`
    ```bash
    copilot instruction list

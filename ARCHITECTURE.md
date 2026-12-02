@@ -1,7 +1,7 @@
 # System Architecture Baseline: Agent Skills Toolkit
 
 > **Status**: APPROVED  
-> **Last Synchronized**: 2026-11-26  
+> **Last Synchronized**: 2026-12-02  
 > **Governance Authority**: `AGENTS.md`  
 
 This document describes the architectural baseline of the **Agent Skills Toolkit**, providing specialized subagent roles, adaptive execution pipelines, deterministic zero-token helper scripts, and automated quality gates for Google Antigravity and GitHub Copilot.
@@ -80,7 +80,7 @@ The toolkit is structured in strict accordance with Clean Architecture principle
   - SemVer and release calculators (`calculate-semver`, `generate-changelog`)
   - Living specs inspector & scaffolding (`inspect-feature-specs`)
   - Unified quality gates runner (`run-all-gates`)
-- Path-specific Copilot modular instructions in `.github/instructions/*.instructions.md` (`applyTo` globs) to keep the always-on prefix compact.
+- Path-specific Copilot modular instructions in `.github/instructions/*.instructions.md` (`applyTo` globs) and native Copilot custom agent profiles in `.github/agents/*.agent.md` (`/agent`) keep the always-on prefix compact while exposing all 5 specialists natively.
 
 ---
 

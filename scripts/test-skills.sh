@@ -1553,6 +1553,33 @@ else
     assert_condition 1 "Concept workflow enforces end-of-concept model recommendations and pre-edit Complexity-Overflow Warning Gate" "Missing concept model recommendation or Complexity-Overflow Warning Gate"
 fi
 
+# 56. Validating FEAT-CLI-002 (AGY 1.5.22 Multi-Edit Hook, Detect-Models Parity, Model Refresh & Copilot Custom Agents)
+echo -e "\n\033[33m56. Validating FEAT-CLI-002 (Multi-Edit Hook, Detect-Models Parity, Model Refresh & Copilot Custom Agents)...\033[0m"
+HOOK_EDITS_UNSAFE=$(printf '%s' '{"hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"Path":"src/lib.rs","Edits":[{"Target":"pub fn ok() {}","Replacement":"pub fn ok() { unsafe { ptr::null::<u8>(); } }"}]}}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+HOOK_EDITS_SAFE=$(printf '%s' '{"hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"Path":"src/lib.rs","Edits":[{"Target":"pub fn a() {}","Replacement":"pub fn a() -> i32 { 1 }"}]}}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+if echo "$HOOK_EDITS_UNSAFE" | grep -q '"decision":"deny"' && echo "$HOOK_EDITS_SAFE" | grep -q '"decision":"allow"'; then
+    assert_condition 0 "FEAT-CLI-002 AC-1: hook-pre-tool-guard.sh denies Rust unsafe inside AGY edit_file Edits array" "Edits array hook check failed: unsafe=$HOOK_EDITS_UNSAFE safe=$HOOK_EDITS_SAFE"
+else
+    assert_condition 1 "FEAT-CLI-002 AC-1: hook-pre-tool-guard.sh denies Rust unsafe inside AGY edit_file Edits array" "Edits array hook check failed: unsafe=$HOOK_EDITS_UNSAFE safe=$HOOK_EDITS_SAFE"
+fi
+
+if ! grep -Fq '4.00' "$REPO_ROOT/scripts/detect-models.sh" && grep -Fq 'eco_quality_mapping' "$REPO_ROOT/scripts/detect-models.sh" && grep -Fq 'grok-4.7' "$MODEL_TIERS_FILE" && grep -Fq 'gpt-5.3-codex' "$MODEL_TIERS_FILE" && ! grep -Fq 'mai-code-1.1-flash' "$MODEL_TIERS_FILE"; then
+    assert_condition 0 "FEAT-CLI-002 AC-2/3: detect-models.sh SSOT parity and refreshed model-tiers.json verified" "detect-models.sh parity or model-tiers.json refresh failed"
+else
+    assert_condition 1 "FEAT-CLI-002 AC-2/3: detect-models.sh SSOT parity and refreshed model-tiers.json verified" "detect-models.sh parity or model-tiers.json refresh failed"
+fi
+
+TEMP_CLI2_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'cli56')
+mkdir -p "$TEMP_CLI2_DIR/home" "$TEMP_CLI2_DIR/proj"
+bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --global --client copilot --user-home "$TEMP_CLI2_DIR/home" --force >/dev/null 2>&1 || true
+bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --project "$TEMP_CLI2_DIR/proj" --client copilot --user-home "$TEMP_CLI2_DIR/home" --force >/dev/null 2>&1 || true
+if [ -f "$TEMP_CLI2_DIR/proj/.github/agents/ask-skill-auditor.agent.md" ] && [ -f "$TEMP_CLI2_DIR/home/.copilot/agents/ask-troubleshooter.agent.md" ] && grep -Fq '~/.agents/skills/ask-troubleshooter/SKILL.md' "$TEMP_CLI2_DIR/home/.copilot/agents/ask-troubleshooter.agent.md" && [ "$AGENTS_BYTES" -le 18500 ]; then
+    assert_condition 0 "FEAT-CLI-002 AC-4: Copilot custom agents provisioned cleanly and AGENTS.md (${AGENTS_BYTES} B) within 18.5 KB sweet spot" "Copilot custom agent provisioning or AGENTS.md budget failed"
+else
+    assert_condition 1 "FEAT-CLI-002 AC-4: Copilot custom agents provisioned cleanly and AGENTS.md (${AGENTS_BYTES} B) within 18.5 KB sweet spot" "Copilot custom agent provisioning or AGENTS.md budget failed"
+fi
+rm -rf "$TEMP_CLI2_DIR"
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

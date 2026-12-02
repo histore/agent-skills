@@ -8,14 +8,14 @@ All workflows leverage deterministic zero-token helper scripts ([`scripts/`](scr
 
 ## Overview: Execution Paradigm Differences
 
-| Workflow Aspect | Google Antigravity (AGY 1.5+) | GitHub Copilot (CLI & VS Code) |
+| Workflow Aspect | Google Antigravity (AGY 1.5.22+) | GitHub Copilot (CLI & VS Code) |
 | :--- | :--- | :--- |
-| **Customization Root** | **`_agents`** (`./_agents/` project, `~/_agents/` user, optional `.agent/hooks.json` / `~/.gemini/config/hooks.json`) | **`.agents`** (`./.agents/` project, `~/.agents/` user, `.github/instructions/*.instructions.md`, optional `.github/hooks/`) |
-| **Execution Mode** | Compound Execution (default) + selective `invoke_subagent`, `run_workflow` fan-out, and user-invoked `/swarm` | Compound Execution (default) + native `/plan` (`Shift+Tab`), `/autopilot`, selective `/fleet` subagents, and `/compact` |
-| **Default Entry Point** | `/ask-control <task>` or automatic via `~/.gemini/GEMINI.md` | Start conversation directly; governed by `.github/copilot-instructions.md` (use `/instructions` to manage scope) |
+| **Customization Root** | **`_agents`** (`./_agents/` project, `~/_agents/` user, optional `.agent/hooks.json` / `~/.gemini/config/hooks.json`) | **`.agents`** (`./.agents/` project, `~/.agents/` user, `.github/instructions/*.instructions.md`, `.github/agents/*.agent.md`, optional `.github/hooks/`) |
+| **Execution Mode** | Compound Execution (default) + selective `invoke_subagent`, `run_workflow` fan-out, `--effort`/`--mode`, `agy usage`, and user-invoked `/swarm` | Compound Execution (default) + native `/plan` (`Shift+Tab`), `/autopilot`, `Explore`/`Task`, `/agent`, `/fleet`, `/delegate` (`&`), and `/compact` |
+| **Default Entry Point** | `/ask-control <task>` or automatic via `~/.gemini/GEMINI.md` | Start conversation directly; governed by `.github/copilot-instructions.md` (`/instructions` for scope, `/agent` for specialists) |
 | **Zero-Reload Invariant** | Core roles (`Developer`, `Verifikation`, `CommitManager`) are embedded (24 KB/file cap, 20k-token aggregate budget) | Core rules are embedded in `copilot-instructions.md`; rare/stack rules load via `applyTo` in `.github/instructions/` |
-| **On-Demand Specialists** | Loaded dynamically per slash command or subagent dispatch (`_agents/skills/`) | Auto-discovered / referenced via `.agents/skills/<name>/SKILL.md` (`/skills` to inspect) |
-| **Quality Gates & Hooks** | Stage-1 script (`./_agents/scripts/run-fast-gate.ps1`) + optional `PreToolUse` hook (`hooks.json`) | Stage-1 script (`./.agents/scripts/run-fast-gate.ps1`) + optional `preToolUse` hook (`.github/hooks/`) |
+| **On-Demand Specialists** | Loaded dynamically per slash command or subagent dispatch (`_agents/skills/`) | Native `/agent` profiles (`.github/agents/*.agent.md`, `~/.copilot/agents/`) or `.agents/skills/<name>/SKILL.md` (`/skills`) |
+| **Quality Gates & Hooks** | Stage-1 script (`./_agents/scripts/run-fast-gate.ps1`) + optional `PreToolUse` (`Edits`-aware) / `PostToolUse` hooks (`hooks.json`) | Stage-1 script (`./.agents/scripts/run-fast-gate.ps1`) + optional `preToolUse` / `postToolUse` hooks (`.github/hooks/`) |
 
 ---
 
@@ -101,21 +101,25 @@ Cross-cutting refactorings, persistence redesigns, or stubborn distributed deadl
 
 ### Antigravity (AGY)
 ```text
+# Check quota without spending tokens & compact saved sessions offline:
+agy usage --json
+agy conversations compact
+
 /ask-control --premium Refactor the entire persistence and transaction layer to Unit of Work.
 ```
-*(If `--premium` or `--eco` is omitted, `Control` displays an interactive selection modal via `ask_question`: `[1] Premium`, `[2] Balanced`, `[3] Eco`. For structured multi-module fan-out, AGY can use `run_workflow`; for large multi-team work, the user can explicitly invoke `/swarm`.)*
+*(If `--premium` or `--eco` is omitted, `Control` displays an interactive selection modal via `ask_question`: `[1] Premium`, `[2] Balanced`, `[3] Eco`. Adjust reasoning explicitly via `agy --effort low|medium|high|xhigh|max`. For structured multi-module fan-out, AGY can use `run_workflow`; for large multi-team work, the user can explicitly invoke `/swarm`.)*
 
 ### GitHub Copilot
 ```text
 # 1. Start in Plan Mode (Shift+Tab or /plan) for architectural contract & Quota Gate:
 /plan Refactor the entire persistence and transaction layer to Unit of Work.
 
-# 2. After plan & quota approval, optionally parallelize independent modules via /fleet or execute via /autopilot:
+# 2. After plan & quota approval, parallelize via /fleet, delegate asynchronously via & / /delegate, or run /autopilot:
 /fleet Refactor persistence adapters and author integration tests in parallel, then run ./.agents/scripts/run-fast-gate.ps1
 ```
 *Workflow*: Copilot outputs the Quota Protection Gate in chat:
 > `[Quota Gate] Profile C detected. Choose [1] Premium (Deep Thinking), [2] Balanced (70% savings), or [3] Eco (Fast).`
-After the user confirms, Copilot executes via Compound Execution (or `/fleet` for independent modules) and uses `/compact` if the session grows long.
+After the user confirms, Copilot executes via Compound Execution (using `Explore`/`Task` built-ins, `/agent` specialists, `/fleet`, or `/delegate` + `/resume` for background work) and uses `/compact` if the session grows long.
 
 ---
 

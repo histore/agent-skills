@@ -117,6 +117,25 @@ if ($null -ne $argsObj) {
             $writtenParts.Add([string]$val)
         }
     }
+
+    foreach ($editsProp in @('Edits', 'edits')) {
+        $editsVal = $argsObj.$editsProp
+        if ($null -ne $editsVal) {
+            foreach ($editItem in @($editsVal)) {
+                if ($null -eq $editItem) { continue }
+                if ($editItem -is [string]) {
+                    if (-not [string]::IsNullOrEmpty($editItem)) { $writtenParts.Add($editItem) }
+                } else {
+                    foreach ($subProp in @('Replacement', 'replacement', 'new_str', 'Content', 'content', 'file_text')) {
+                        $subVal = $editItem.$subProp
+                        if (-not [string]::IsNullOrEmpty($subVal)) {
+                            $writtenParts.Add([string]$subVal)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 $denyReason = ''

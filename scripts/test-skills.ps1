@@ -1694,7 +1694,59 @@ $conceptTmplRaw58 = Get-Content -Path (Join-Path $repoRoot "docs\templates\CONCE
 $conceptInstrRaw58 = Get-Content -Path (Join-Path $repoRoot ".github\instructions\concepts.instructions.md") -Raw -Encoding UTF8
 $contractRaw58 = Get-Content -Path (Join-Path $repoRoot "skills\ask-contract-specialist\SKILL.md") -Raw -Encoding UTF8
 $hasConceptRoutingGate = ($conceptTmplRaw58.Contains('Recommended Execution Profile & Models') -and $conceptInstrRaw58.Contains('Complexity-Overflow Warning Gate') -and $contractRaw58.Contains('End-of-Concept Model Recommendation') -and $contractRaw58.Contains('Complexity-Overflow Warning Gate') -and $agentsRaw58.Contains('halt with an explicit warning') -and $copRaw58.Contains('halt with a warning'))
-Assert-Condition $hasConceptRoutingGate "Concept workflow enforces end-of-concept model recommendations and pre-edit Complexity-Overflow Warning Gate" "Missing concept model recommendation or Complexity-Overflow Warning Gate"
+Assert-Condition ($hasConceptRoutingGate) "Concept workflow enforces end-of-concept model recommendations and pre-edit Complexity-Overflow Warning Gate" "Missing concept model recommendation or Complexity-Overflow Warning Gate"
+
+# 59. Validating FEAT-CLI-002 (AGY 1.5.22 Multi-Edit Hook, Detect-Models SSOT Parity, Model Catalog Refresh & Copilot Custom Agents)
+Write-Host "`n59. Validating FEAT-CLI-002 (Multi-Edit Hook, Detect-Models Parity, Model Refresh & Copilot Custom Agents)..." -ForegroundColor Yellow
+$tempCli2Dir = Join-Path ([System.IO.Path]::GetTempPath()) ("cli2_" + [System.Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $tempCli2Dir -Force | Out-Null
+try {
+    $utf8NoBom59 = New-Object System.Text.UTF8Encoding($false)
+
+    # 59a. AC-1: hook-pre-tool-guard.ps1 catches unsafe inside edit_file Edits array
+    $pEditsUnsafe = Join-Path $tempCli2Dir "agy-edits-unsafe.json"
+    [System.IO.File]::WriteAllText($pEditsUnsafe, '{"hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"Path":"src/lib.rs","Edits":[{"Target":"pub fn ok() {}","Replacement":"pub fn ok() { unsafe { ptr::null::<u8>(); } }"}]}}}', $utf8NoBom59)
+    $rEditsUnsafe = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pEditsUnsafe | ConvertFrom-Json
+    Assert-Condition ($rEditsUnsafe.decision -eq 'deny') "FEAT-CLI-002 AC-1: hook-pre-tool-guard.ps1 denies Rust 'unsafe' inside AGY edit_file Edits array" "Expected deny for Rust unsafe inside Edits array"
+
+    $pEditsSafe = Join-Path $tempCli2Dir "agy-edits-safe.json"
+    [System.IO.File]::WriteAllText($pEditsSafe, '{"hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"Path":"src/lib.rs","Edits":[{"Target":"pub fn a() {}","Replacement":"pub fn a() -> i32 { 1 }"}]}}}', $utf8NoBom59)
+    $rEditsSafe = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pEditsSafe | ConvertFrom-Json
+    Assert-Condition ($rEditsSafe.decision -eq 'allow') "FEAT-CLI-002 AC-1: hook-pre-tool-guard.ps1 allows safe AGY edit_file Edits array" "Expected allow for safe Edits array"
+
+    # 59b. AC-2: detect-models.sh/.ps1 SSOT parity
+    $dmPs1Raw59 = Get-Content -Path (Join-Path $repoRoot "scripts\detect-models.ps1") -Raw -Encoding UTF8
+    $dmShRaw59 = Get-Content -Path (Join-Path $repoRoot "scripts\detect-models.sh") -Raw -Encoding UTF8
+    Assert-Condition ((-not $dmShRaw59.Contains('4.00')) -and $dmShRaw59.Contains('eco_quality_mapping') -and $dmPs1Raw59.Contains('Resolve-AvailableModel @($Pairs.profile_c.quality_above_272k, "gemini-4-neon-high")')) "FEAT-CLI-002 AC-2: detect-models.sh and .ps1 match SSOT thresholds, eco_quality_mapping, and >272k fallback" "detect-models SSOT parity drift detected"
+
+    # 59c. AC-3: Model catalog & AGY 1.5.22 / Copilot capabilities refresh
+    $hasRefreshedModels = ($mtRaw55.Contains('grok-4.7') -and $mtRaw55.Contains('gpt-5.3-codex') -and $mtRaw55.Contains('effort_flags') -and $mtRaw55.Contains('agy_usage') -and $mtRaw55.Contains('custom_agents') -and (-not $mtRaw55.Contains('mai-code-1.1-flash')))
+    Assert-Condition $hasRefreshedModels "FEAT-CLI-002 AC-3: model-tiers.json includes grok-4.7, gpt-5.3-codex, AGY 1.5.22 & Copilot capabilities without mai-code-1.1-flash" "model-tiers.json missing refreshed models/capabilities or retains mai-code-1.1-flash"
+
+    # 59d. AC-4: 5 Copilot custom agents & setup provisioning
+    $expectedAgents = @('ask-troubleshooter.agent.md', 'ask-git-troubleshooter.agent.md', 'ask-contract-specialist.agent.md', 'ask-release-manager.agent.md', 'ask-skill-auditor.agent.md')
+    $allAgentsExist = (@($expectedAgents | Where-Object { Test-Path (Join-Path $repoRoot ".github\agents\$_") }).Count -eq 5)
+    Assert-Condition $allAgentsExist "FEAT-CLI-002 AC-4: All 5 Copilot custom agent profiles exist in .github/agents/" "Missing one or more .github/agents/*.agent.md files"
+
+    $fakeHome59 = Join-Path $tempCli2Dir "home"
+    $fakeProj59 = Join-Path $tempCli2Dir "proj"
+    New-Item -ItemType Directory -Path $fakeHome59, $fakeProj59 -Force | Out-Null
+    try {
+        & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\setup-agent-skills.ps1") -Global -Client copilot -UserHome $fakeHome59 -Force | Out-Null
+        & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\setup-agent-skills.ps1") -TargetProject $fakeProj59 -Client copilot -UserHome $fakeHome59 -Force | Out-Null
+        $globalAgentFile = Join-Path $fakeHome59 ".copilot\agents\ask-troubleshooter.agent.md"
+        $globalAgentText = if (Test-Path $globalAgentFile) { Get-Content -LiteralPath $globalAgentFile -Raw -Encoding UTF8 } else { "" }
+        $projAgentOk = Test-Path (Join-Path $fakeProj59 ".github\agents\ask-skill-auditor.agent.md")
+        Assert-Condition ($projAgentOk -and ($globalAgentText -match '~/.agents/skills/ask-troubleshooter/SKILL\.md') -and ($globalAgentText -notmatch '~/[^`\r\n]+/\.agents')) "FEAT-CLI-002 AC-4: setup-agent-skills.ps1 provisions project/global Copilot custom agents without corrupting ~/.agents/ fallbacks" "Copilot custom agent provisioning or fallback path check failed"
+    } finally {
+        Remove-SafeReparsePoint (Join-Path $fakeHome59 ".agents")
+        Remove-SafeReparsePoint (Join-Path $fakeProj59 ".agents")
+    }
+
+    Assert-Condition ($agentsBytes -le 18500) "FEAT-CLI-002: AGENTS.md ($agentsBytes B) stays within 14-18.5 KB sweet spot" "AGENTS.md ($agentsBytes B) exceeded 18.5 KB sweet spot"
+} finally {
+    if (Test-Path $tempCli2Dir) { Remove-Item -LiteralPath $tempCli2Dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
 
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
