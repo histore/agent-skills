@@ -89,20 +89,22 @@ function Invoke-GateStep {
     param([string]$StepName, [string]$CommandLine)
     if ([string]::IsNullOrWhiteSpace($CommandLine)) { return $true }
     
+    $stdinFile = Join-Path ([System.IO.Path]::GetTempPath()) "gate_stdin_${PID}_$([guid]::NewGuid().ToString('N')).log"
     $stdoutFile = Join-Path ([System.IO.Path]::GetTempPath()) "gate_stdout_${PID}_$([guid]::NewGuid().ToString('N')).log"
     $stderrFile = Join-Path ([System.IO.Path]::GetTempPath()) "gate_stderr_${PID}_$([guid]::NewGuid().ToString('N')).log"
     try {
+        [System.IO.File]::WriteAllBytes($stdinFile, [byte[]]@())
         $escapedRoot = $ProjectRoot.Replace("'", "''")
         $fullScript = "`$ProgressPreference = 'SilentlyContinue'; Set-Location -LiteralPath '$escapedRoot'; $CommandLine"
         $encodedCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($fullScript))
-        $proc = Start-Process -FilePath $psExe -ArgumentList "-NoProfile", "-OutputFormat", "Text", "-EncodedCommand", $encodedCmd -NoNewWindow -PassThru -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
+        $proc = Start-Process -FilePath $psExe -ArgumentList "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", $encodedCmd -NoNewWindow -PassThru -RedirectStandardInput $stdinFile -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile
         $null = $proc.Handle
         $proc.WaitForExit()
         $exitCode = if ($null -ne $proc.ExitCode) { $proc.ExitCode } else { 0 }
 
         $stdout = if (Test-Path $stdoutFile) { Get-Content $stdoutFile -Raw } else { "" }
         $stderr = if (Test-Path $stderrFile) { Get-Content $stderrFile -Raw } else { "" }
-        Remove-Item $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
+        Remove-Item $stdinFile, $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
 
         if ($exitCode -ne 0) {
             $combined = ($stderr + "`n" + $stdout) -split "`r?`n"

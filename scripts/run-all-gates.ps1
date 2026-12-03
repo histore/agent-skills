@@ -100,7 +100,7 @@ function Run-Gate {
     }
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    $cmdArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $fullScript) + $ScriptArgs
+    $cmdArgs = @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $fullScript) + $ScriptArgs
     
     $prevLocation = Get-Location
     $outputLines = @()

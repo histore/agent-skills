@@ -157,7 +157,7 @@ run_step() {
 
   local tmp_out
   tmp_out=$(mktemp)
-  if ! (cd "$PROJECT_ROOT" && eval "$cmd") >"$tmp_out" 2>&1; then
+  if ! (cd "$PROJECT_ROOT" && eval "$cmd" </dev/null) >"$tmp_out" 2>&1; then
     FAILED_STEP="$step_name"
     local matched
     matched=$(grep -iE -C 2 "error|failed|exception|assert|fatal|panicked" "$tmp_out" | grep -vE '^[[:space:]]*--[[:space:]]*$' || true)

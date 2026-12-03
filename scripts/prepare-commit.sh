@@ -420,7 +420,7 @@ EOF
     run_fmt_check() {
       local fmt_out=""
       local rc=0
-      fmt_out=$(cd "$REPO_ROOT" && eval "$FORMAT_CMD" 2>&1) || rc=$?
+      fmt_out=$(cd "$REPO_ROOT" && eval "$FORMAT_CMD" </dev/null 2>&1) || rc=$?
       LAST_FMT_OUT="$fmt_out"
       if [[ $rc -ne 0 ]]; then
         return 1
@@ -436,7 +436,7 @@ EOF
     else
       if [[ "$FORMAT_FIX" == "true" && -n "$FORMAT_FIX_CMD" && ${#AMBIGUOUS_FILES[@]} -eq 0 ]]; then
         FIX_OUT=""
-        if FIX_OUT=$(cd "$REPO_ROOT" && eval "$FORMAT_FIX_CMD" 2>&1); then
+        if FIX_OUT=$(cd "$REPO_ROOT" && eval "$FORMAT_FIX_CMD" </dev/null 2>&1); then
           for rel_fmt in "${HOST_FILES[@]:-}"; do
             [[ -z "$rel_fmt" ]] && continue
             full_fmt="${REPO_ROOT}/${rel_fmt}"

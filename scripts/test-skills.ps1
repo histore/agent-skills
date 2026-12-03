@@ -1899,6 +1899,11 @@ try {
         $env:PATH = $origPath59
         $env:ANTIGRAVITY_CLI_ALIAS = $origAgyAlias59
     }
+
+    $fgNonIntRaw = Get-Content -LiteralPath (Join-Path $repoRoot "scripts\run-fast-gate.ps1") -Raw -Encoding UTF8
+    $pcNonIntRaw = Get-Content -LiteralPath (Join-Path $repoRoot "scripts\prepare-commit.ps1") -Raw -Encoding UTF8
+    $ragNonIntRaw = Get-Content -LiteralPath (Join-Path $repoRoot "scripts\run-all-gates.ps1") -Raw -Encoding UTF8
+    Assert-Condition ($fgNonIntRaw.Contains('"-NonInteractive"') -and $fgNonIntRaw.Contains('-RedirectStandardInput') -and $pcNonIntRaw.Contains('"-NonInteractive"') -and $pcNonIntRaw.Contains('-RedirectStandardInput') -and $ragNonIntRaw.Contains('"-NonInteractive"')) "Audit Ratchet: orchestrator PowerShell subprocesses enforce -NonInteractive and stdin EOF" "Missing -NonInteractive or -RedirectStandardInput in orchestrator scripts"
 } finally {
     if (Test-Path $tempCli2Dir) { Remove-Item -LiteralPath $tempCli2Dir -Recurse -Force -ErrorAction SilentlyContinue }
 }

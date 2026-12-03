@@ -405,12 +405,17 @@ if ($hasExecutableChanges -and -not $hasDecisionItems -and $submoduleFiles.Count
 
     if (-not [string]::IsNullOrWhiteSpace($formatCommand)) {
         function Invoke-FormatCmd([string]$Cmd) {
+            $inFile = Join-Path ([System.IO.Path]::GetTempPath()) "fmt_${PID}_$([guid]::NewGuid().ToString('N')).in"
             $outFile = Join-Path ([System.IO.Path]::GetTempPath()) "fmt_${PID}_$([guid]::NewGuid().ToString('N')).log"
-            $p = Start-Process -FilePath $psExe -ArgumentList "-NoProfile", "-Command", "Set-Location '$RepoRoot'; $Cmd" -NoNewWindow -PassThru -RedirectStandardOutput $outFile -RedirectStandardError "${outFile}.err"
+            [System.IO.File]::WriteAllBytes($inFile, [byte[]]@())
+            $escapedRoot = $RepoRoot.Replace("'", "''")
+            $fullScript = "`$ProgressPreference = 'SilentlyContinue'; Set-Location -LiteralPath '$escapedRoot'; $Cmd"
+            $encodedCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($fullScript))
+            $p = Start-Process -FilePath $psExe -ArgumentList "-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", $encodedCmd -NoNewWindow -PassThru -RedirectStandardInput $inFile -RedirectStandardOutput $outFile -RedirectStandardError "${outFile}.err"
             $p.WaitForExit()
             $out = if (Test-Path $outFile) { (Get-Content $outFile -Raw) } else { "" }
             $err = if (Test-Path "${outFile}.err") { (Get-Content "${outFile}.err" -Raw) } else { "" }
-            Remove-Item $outFile, "${outFile}.err" -Force -ErrorAction SilentlyContinue
+            Remove-Item $inFile, $outFile, "${outFile}.err" -Force -ErrorAction SilentlyContinue
             $code = $p.ExitCode
             if ($Cmd -match '^gofmt\s+-l' -and -not [string]::IsNullOrWhiteSpace($out)) {
                 $code = 1

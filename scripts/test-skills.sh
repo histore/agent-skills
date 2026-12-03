@@ -1931,6 +1931,12 @@ else
     assert_condition 1 "Audit Ratchet: detect-models.sh Antigravity offline fallback uses Antigravity-native models instead of Copilot IDs" "Unexpected Antigravity offline eco_quality_mapping: $AGY_OFFLINE_OUT"
 fi
 
+if grep -Fq '</dev/null' "$REPO_ROOT/scripts/run-fast-gate.sh" && grep -Fq '</dev/null' "$REPO_ROOT/scripts/prepare-commit.sh"; then
+    assert_condition 0 "Audit Ratchet: run-fast-gate.sh and prepare-commit.sh close stdin (</dev/null) on eval subprocesses" "Missing </dev/null stdin redirect in run-fast-gate.sh or prepare-commit.sh"
+else
+    assert_condition 1 "Audit Ratchet: run-fast-gate.sh and prepare-commit.sh close stdin (</dev/null) on eval subprocesses" "Missing </dev/null stdin redirect in run-fast-gate.sh or prepare-commit.sh"
+fi
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"
