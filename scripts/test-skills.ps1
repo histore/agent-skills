@@ -1886,6 +1886,19 @@ try {
 
     $gitAgentText = Get-Content -LiteralPath (Join-Path $repoRoot ".github\agents\ask-git-troubleshooter.agent.md") -Raw -Encoding UTF8
     Assert-Condition ($gitAgentText -match '(?m)^tools:.*\bedit\b') "Audit Ratchet: ask-git-troubleshooter.agent.md includes 'edit' tool for conflict resolution" "ask-git-troubleshooter.agent.md missing 'edit' tool"
+
+    $origPath59 = $env:PATH
+    $origAgyAlias59 = $env:ANTIGRAVITY_CLI_ALIAS
+    try {
+        $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+        $env:ANTIGRAVITY_CLI_ALIAS = "1"
+        $agyOfflineProbe = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-models.ps1") -CachePath (Join-Path $tempCli2Dir "agy-offline-cache.json") -Force | ConvertFrom-Json
+        $agyEcoJson = $agyOfflineProbe.eco_quality_mapping | ConvertTo-Json -Compress
+        Assert-Condition ($agyOfflineProbe.platform -eq 'antigravity' -and $agyOfflineProbe.eco_quality_mapping.profile_a.eco -eq 'gemini-3.8-flash-low' -and $agyOfflineProbe.eco_quality_mapping.profile_c.quality -eq 'gemini-4-neon-high' -and ($agyEcoJson -notmatch 'gpt-6\.1-terra|gpt-6\.2-sol')) "Audit Ratchet: detect-models.ps1 Antigravity offline fallback uses Antigravity-native models instead of Copilot IDs" "Unexpected Antigravity offline eco_quality_mapping: $agyEcoJson"
+    } finally {
+        $env:PATH = $origPath59
+        $env:ANTIGRAVITY_CLI_ALIAS = $origAgyAlias59
+    }
 } finally {
     if (Test-Path $tempCli2Dir) { Remove-Item -LiteralPath $tempCli2Dir -Recurse -Force -ErrorAction SilentlyContinue }
 }

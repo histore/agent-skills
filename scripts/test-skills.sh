@@ -1921,6 +1921,16 @@ else
     assert_condition 1 "Audit Ratchet: ask-git-troubleshooter.agent.md includes 'edit' tool for conflict resolution" "ask-git-troubleshooter.agent.md missing 'edit' tool"
 fi
 
+TEMP_AGY_OFFLINE=$(mktemp -d 2>/dev/null || mktemp -d -t 'agyoff')
+mkdir -p "$TEMP_AGY_OFFLINE/.gemini/antigravity"
+AGY_OFFLINE_OUT=$(HOME="$TEMP_AGY_OFFLINE" PATH="/usr/bin:/bin" ANTIGRAVITY_CLI_ALIAS="1" bash "$REPO_ROOT/scripts/detect-models.sh" --cache-path "$TEMP_AGY_OFFLINE/cache.json" --force 2>/dev/null || true)
+rm -rf "$TEMP_AGY_OFFLINE"
+if echo "$AGY_OFFLINE_OUT" | grep -q '"platform": "antigravity"' && echo "$AGY_OFFLINE_OUT" | grep -q 'gemini-3\.8-flash-low' && echo "$AGY_OFFLINE_OUT" | grep -q 'gemini-4-neon-high' && ! echo "$AGY_OFFLINE_OUT" | grep -Eq 'gpt-6\.1-terra|gpt-6\.2-sol'; then
+    assert_condition 0 "Audit Ratchet: detect-models.sh Antigravity offline fallback uses Antigravity-native models instead of Copilot IDs" "Unexpected Antigravity offline eco_quality_mapping: $AGY_OFFLINE_OUT"
+else
+    assert_condition 1 "Audit Ratchet: detect-models.sh Antigravity offline fallback uses Antigravity-native models instead of Copilot IDs" "Unexpected Antigravity offline eco_quality_mapping: $AGY_OFFLINE_OUT"
+fi
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

@@ -226,6 +226,10 @@ try:
         print("{}")
         sys.exit(0)
     avail = [x["id"] for x in json.loads(sys.argv[2])]
+    if not avail:
+        agy_prefs = ssot.get("platform_preferences", {}).get("antigravity", {})
+        for tk in ("tier_1", "tier_2", "tier_3", "tier_4"):
+            avail.extend([str(m) for m in (agy_prefs.get(tk) or []) if m])
     def resolve_avail(cands, default_fb):
         clean = [c for c in cands if c and str(c).strip()]
         if not avail:

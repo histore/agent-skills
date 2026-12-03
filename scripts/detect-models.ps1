@@ -327,6 +327,9 @@ if ($isAntigravityEnv) {
     $availableIds = @()
     if ($modelList -and $modelList.Count -gt 0) {
         $availableIds = @($modelList | ForEach-Object { $_.id })
+    } elseif ($ssot -and $ssot.platform_preferences.antigravity) {
+        $ap = $ssot.platform_preferences.antigravity
+        $availableIds = @($ap.tier_1 + $ap.tier_2 + $ap.tier_3 + $ap.tier_4 | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     }
     $result.eco_quality_mapping = if ($ssot -and $ssot.cost_efficiency_policy.task_appraisal_and_model_classes.eco_quality_pairs) {
         Build-EcoQualityMapping -Pairs $ssot.cost_efficiency_policy.task_appraisal_and_model_classes.eco_quality_pairs -AvailableIds $availableIds -Platform "antigravity"
