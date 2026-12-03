@@ -341,7 +341,7 @@ $result = [ordered]@{
     failed_step = $failedStep
     duration_ms = $sw.ElapsedMilliseconds
     bypassed_code_gate = $bypassedNoCode
-    errors = if (-not $overallPass) { $failureLogs.ToArray() } else { @() }
+    errors = @(if (-not $overallPass) { $failureLogs.ToArray() })
     warnings = $warnings.ToArray()
 }
 

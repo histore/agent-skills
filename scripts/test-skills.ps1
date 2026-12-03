@@ -1904,6 +1904,10 @@ try {
     $pcNonIntRaw = Get-Content -LiteralPath (Join-Path $repoRoot "scripts\prepare-commit.ps1") -Raw -Encoding UTF8
     $ragNonIntRaw = Get-Content -LiteralPath (Join-Path $repoRoot "scripts\run-all-gates.ps1") -Raw -Encoding UTF8
     Assert-Condition ($fgNonIntRaw.Contains('"-NonInteractive"') -and $fgNonIntRaw.Contains('-RedirectStandardInput') -and $pcNonIntRaw.Contains('"-NonInteractive"') -and $pcNonIntRaw.Contains('-RedirectStandardInput') -and $ragNonIntRaw.Contains('"-NonInteractive"')) "Audit Ratchet: orchestrator PowerShell subprocesses enforce -NonInteractive and stdin EOF" "Missing -NonInteractive or -RedirectStandardInput in orchestrator scripts"
+
+    $fgJsonRaw = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\run-fast-gate.ps1") -ProjectRoot $tempCli2Dir -SkipGuardrails -JsonOutput | Out-String).Trim()
+    $diagJsonRaw = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\diagnose-git-state.ps1") -RepoRoot $repoRoot -JsonOutput | Out-String).Trim()
+    Assert-Condition ($fgJsonRaw.Contains('"errors":[]') -and $diagJsonRaw.Contains('"conflicted_files":[]')) "Audit Ratchet: run-fast-gate.ps1 and diagnose-git-state.ps1 serialize empty JSON arrays as [] in PowerShell 5.1" "Unexpected empty JSON array serialization: fg=$fgJsonRaw diag=$diagJsonRaw"
 } finally {
     if (Test-Path $tempCli2Dir) { Remove-Item -LiteralPath $tempCli2Dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
