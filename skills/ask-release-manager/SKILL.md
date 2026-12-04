@@ -21,8 +21,10 @@ Model capability tiers, reference models, and calibrated thinking budgets are dy
 
 ## Lifecycle Action Execution Governance & Core Principles
 
-1. **Strict Action Execution (Atomic Scope)**:
-   - When the user requests **`release`**, execute version determination, user confirmation gate, tag creation, and tag push. Do not trigger external deployments or other actions unsolicited.
+1. **Strict Action Execution & Zero-Redundancy Scope**:
+   - **Direct Release** (explicit bump/release instruction such as `"create a minor release"` or `/ask-release-manager minor`): Execute **one single command** via `calculate-semver.ps1 -ExecuteTagAndPush -JsonOutput` (`calculate-semver.sh --execute --json`), which atomically verifies `main`/clean/sync, pushes unpushed `main` commits, creates the annotated tag with generated release notes, and pushes the tag. Do not trigger external deployments or other actions unsolicited.
+   - **Review-First Release** (empty `$ARGUMENTS`, user asks to preview the tag/release message, or breaking-change/anomaly confirmation is needed): Run `calculate-semver.ps1 -CheckSync -JsonOutput` (`--check-sync --json`) once, present `next_version` + `release_notes` for approval, and upon confirmation execute `calculate-semver.ps1 -ExecuteTagAndPush -JsonOutput` (`--execute --json`) directly.
+   - **No-Redundant-Probes Invariant**: Once `calculate-semver` returns `is_main: true`, `is_clean: true`, and `behind_origin: 0`, **never** issue follow-up `git status`, `git log`, `git ls-remote`, `git show`, `.github/workflows`, or `generate-changelog` calls before tagging. On sandbox `.git`/network permission errors, retry that single `calculate-semver` call with `BypassSandbox: true` rather than splitting into separate `git` commands.
 2. **State-Driven Prerequisite Resolution**:
    - **Branch Prerequisite**: Releases must be created on `main`. If the active branch is a feature branch but all work is merged, verify working tree is clean and switch to `main`.
    - **Sync Prerequisite**: If local `main` is behind `origin/main`, execute `git pull origin main`. If local `main` has unpushed commits, execute `git push origin main` before creating the release tag.
@@ -43,20 +45,18 @@ Model capability tiers, reference models, and calibrated thinking budgets are dy
 ## Core Capabilities & Workflows
 
 ### 1. SemVer Calculation & Release Tagging
-- **Consolidated Pre-Flight & SemVer Calculation (Single Tool Call)**:
+- **Consolidated Direct Release (Single Tool Call — Preferred for Explicit Release Commands)**:
   ```powershell
   $semverScript = @("./_agents/scripts/calculate-semver.ps1", "./.agents/scripts/calculate-semver.ps1", "./scripts/calculate-semver.ps1", "$HOME/_agents/scripts/calculate-semver.ps1", "$HOME/.agents/scripts/calculate-semver.ps1") | Where-Object { Test-Path $_ } | Select-Object -First 1
-  if ($semverScript) { pwsh -NoProfile -ExecutionPolicy Bypass -File $semverScript -CheckSync -JsonOutput }
+  if ($semverScript) { powershell -NoProfile -ExecutionPolicy Bypass -File $semverScript -ExecuteTagAndPush -JsonOutput }
   ```
-- **Null-Safe Branch Resolution**:
+  - Linux / macOS: `bash "$SCRIPT_PATH" --execute --json` (pass `-VersionOverride <vX.Y.Z>` / `--version-override <vX.Y.Z>` when a specific version is requested).
+- **Pre-Flight / Message-Review Release (When Checking Notes Before Tagging)**:
+  - Run the same script with `-CheckSync -JsonOutput` (`--check-sync --json`) to inspect `next_version`, `bump_type`, and `release_notes` without modifying Git state; after user approval, run `-ExecuteTagAndPush -JsonOutput` (`--execute --json`) directly.
+- **Null-Safe Branch Resolution** (only if a custom scriptless fallback is required):
   ```powershell
   $rawBranch = git branch --show-current
   $branch = if ($rawBranch) { $rawBranch.Trim() } else { "detached-head" }
-  ```
-- **Tag Creation & Atomic Push**:
-  ```powershell
-  git tag -a "v$newVersion" -m "release: v$newVersion"
-  git push origin "v$newVersion"
   ```
 
 ### 2. Automated Changelog & Documentation Generation

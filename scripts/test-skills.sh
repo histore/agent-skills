@@ -2098,6 +2098,46 @@ else
     assert_condition 1 "setup-agent-skills.sh --update/--dry-run protects ARCHITECTURE.md, preserves customized files, and creates .bak on --update --force" "arch1=$ARCH_OK1 custom1=$CUSTOM_OK1 arch2=$ARCH_OK2 bak=$BAK_OK upd=$UPD_OK"
 fi
 
+# 63. Validating Atomic Release Execution & Review-vs-Direct Commit/Release Governance
+echo -e "\n\033[33m63. Validating Atomic Release Execution & Review-vs-Direct Governance...\033[0m"
+TEMP_REL63=$(mktemp -d 2>/dev/null || mktemp -d -t 'rel63')
+BARE63="$TEMP_REL63/remote.git"
+WORK63="$TEMP_REL63/work"
+mkdir -p "$BARE63" "$WORK63"
+git init --bare "$BARE63" -q 2>/dev/null || true
+git -C "$WORK63" init -q 2>/dev/null || true
+git -C "$WORK63" checkout -b main -q 2>/dev/null || true
+git -C "$WORK63" config user.email "test@example.com" 2>/dev/null || true
+git -C "$WORK63" config user.name "Test" 2>/dev/null || true
+git -C "$WORK63" remote add origin "$BARE63" 2>/dev/null || true
+echo 'v1' > "$WORK63/app.txt"
+git -C "$WORK63" add app.txt 2>/dev/null || true
+git -C "$WORK63" commit -m "chore: init" -q 2>/dev/null || true
+git -C "$WORK63" tag -a "v0.1.0" -m "Release v0.1.0" 2>/dev/null || true
+git -C "$WORK63" push -u origin main -q 2>/dev/null || true
+git -C "$WORK63" push origin "v0.1.0" -q 2>/dev/null || true
+echo 'v2' > "$WORK63/app.txt"
+git -C "$WORK63" add app.txt 2>/dev/null || true
+git -C "$WORK63" commit -m "feat(core): add fast release" -q 2>/dev/null || true
+
+REL_OUT63=$(bash "$REPO_ROOT/scripts/calculate-semver.sh" --repo-root "$WORK63" --execute --json 2>/dev/null || true)
+REMOTE_TAGS63=$(git -C "$BARE63" tag -l 2>/dev/null || true)
+REMOTE_MAIN63=$(git -C "$BARE63" rev-parse refs/heads/main 2>/dev/null || true)
+LOCAL_MAIN63=$(git -C "$WORK63" rev-parse HEAD 2>/dev/null || true)
+TAG_MSG63=$(git -C "$WORK63" tag -n20 v0.2.0 2>/dev/null || true)
+rm -rf "$TEMP_REL63"
+if echo "$REL_OUT63" | grep -q '"tag_pushed":true' && echo "$REL_OUT63" | grep -q '"next_version":"v0.2.0"' && echo "$REL_OUT63" | grep -q '"ahead_origin":0' && echo "$REMOTE_TAGS63" | grep -q 'v0.2.0' && [ "$REMOTE_MAIN63" = "$LOCAL_MAIN63" ] && echo "$TAG_MSG63" | grep -q 'Release v0.2.0' && echo "$TAG_MSG63" | grep -q 'feat(core): add fast release'; then
+    assert_condition 0 "calculate-semver.sh --execute pushes ahead main commits, tags HEAD with release notes, and pushes tag" "REL_OUT63=$REL_OUT63"
+else
+    assert_condition 1 "calculate-semver.sh --execute pushes ahead main commits, tags HEAD with release notes, and pushes tag" "REL_OUT63=$REL_OUT63 REMOTE_MAIN=$REMOTE_MAIN63 LOCAL_MAIN=$LOCAL_MAIN63 TAG_MSG=$TAG_MSG63"
+fi
+
+if grep -q -- '-ExecuteTagAndPush' "$RELEASE_MGR_FILE" && grep -q 'No-Redundant-Probes Invariant' "$RELEASE_MGR_FILE" && grep -q 'Prepare Commit' "$CONTROL_FILE" && grep -q 'Direct Commit / Push / Release' "$CONTROL_FILE"; then
+    assert_condition 0 "ReleaseManager and Control skills enforce review-vs-direct commit/release flows without redundant git probes" "Governance check failed"
+else
+    assert_condition 1 "ReleaseManager and Control skills enforce review-vs-direct commit/release flows without redundant git probes" "Governance check failed"
+fi
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

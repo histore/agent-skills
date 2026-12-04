@@ -66,7 +66,12 @@ fi
 BEHIND_COUNT=0
 AHEAD_COUNT=0
 if [[ "$CHECK_SYNC" == "true" || "$EXECUTE" == "true" ]]; then
-  git -C "$REPO_ROOT" fetch origin main >/dev/null 2>&1 || true
+  if ! git -C "$REPO_ROOT" fetch origin main >/dev/null 2>&1; then
+    if [[ "$EXECUTE" == "true" ]]; then
+      echo "Error: Failed to fetch origin/main (check network or permissions)." >&2
+      exit 1
+    fi
+  fi
   COUNTS=$(git -C "$REPO_ROOT" rev-list --left-right --count "main...origin/main" 2>/dev/null || true)
   if [[ -n "$COUNTS" ]]; then
     read -r AHEAD_COUNT BEHIND_COUNT <<< "$COUNTS" || true
@@ -168,11 +173,25 @@ if [[ "$EXECUTE" == "true" ]]; then
     echo "Error: Local branch is behind origin/main ($BEHIND_COUNT commits). Run 'git pull origin main' first." >&2
     exit 1
   fi
-
-  if git -C "$REPO_ROOT" tag -a "$NEXT_TAG" -m "Release $NEXT_TAG" >/dev/null 2>&1 && \
-     git -C "$REPO_ROOT" push origin "$NEXT_TAG" >/dev/null 2>&1; then
-    TAG_PUSHED=true
+  if [[ "$AHEAD_COUNT" -gt 0 ]]; then
+    if ! git -C "$REPO_ROOT" push origin main >/dev/null 2>&1; then
+      echo "Error: Failed to push local main commits to origin/main." >&2
+      exit 1
+    fi
+    AHEAD_COUNT=0
   fi
+
+  TAG_MSG="$NOTES"
+  [[ -z "$TAG_MSG" ]] && TAG_MSG="Release $NEXT_TAG"
+  if ! git -C "$REPO_ROOT" tag -a "$NEXT_TAG" --cleanup=verbatim -m "$TAG_MSG" >/dev/null 2>&1; then
+    echo "Error: Failed to create annotated release tag '$NEXT_TAG'." >&2
+    exit 1
+  fi
+  if ! git -C "$REPO_ROOT" push origin "$NEXT_TAG" >/dev/null 2>&1; then
+    echo "Error: Failed to push release tag '$NEXT_TAG' to origin." >&2
+    exit 1
+  fi
+  TAG_PUSHED=true
 fi
 
 sv_json_esc() {

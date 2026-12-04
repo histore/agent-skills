@@ -48,6 +48,10 @@ $behindCount = 0
 $aheadCount = 0
 if ($CheckSync -or $ExecuteTagAndPush) {
     git -C $RepoRoot fetch origin main 2>$null
+    if ($LASTEXITCODE -ne 0 -and $ExecuteTagAndPush) {
+        [Console]::Error.WriteLine("Error: Failed to fetch origin/main (check network or sandbox permissions).")
+        exit 1
+    }
     $revCount = (git -C $RepoRoot rev-list --left-right --count main...origin/main 2>$null)
     if ($revCount -match '(\d+)\s+(\d+)') {
         $behindCount = [int]$matches[2]
@@ -145,19 +149,39 @@ if ($others.Count -gt 0) {
 $tagPushed = $false
 if ($ExecuteTagAndPush) {
     if ($currentBranch -ne "main") {
-        throw "Cannot tag release on branch '$currentBranch': releases must be created strictly on 'main'."
+        [Console]::Error.WriteLine("Error: Cannot tag release on branch '$currentBranch': releases must be created strictly on 'main'.")
+        exit 1
     }
     if (-not $isClean) {
-        throw "Working tree has uncommitted host files. Commit or stash changes before releasing."
+        [Console]::Error.WriteLine("Error: Working tree has uncommitted host files. Commit or stash changes before releasing.")
+        exit 1
     }
     if ($behindCount -gt 0) {
-        throw "Local branch is behind origin/main ($behindCount commits). Run 'git pull origin main' first."
+        [Console]::Error.WriteLine("Error: Local branch is behind origin/main ($behindCount commits). Run 'git pull origin main' first.")
+        exit 1
     }
-    
-    $tagMsg = "Release $nextTag"
-    git -C $RepoRoot tag -a $nextTag -m $tagMsg 2>$null
+    if ($aheadCount -gt 0) {
+        git -C $RepoRoot push origin main 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            [Console]::Error.WriteLine("Error: Failed to push local main commits to origin/main.")
+            exit 1
+        }
+        $aheadCount = 0
+    }
+
+    $tagMsg = $notes.ToString().Trim()
+    if ([string]::IsNullOrWhiteSpace($tagMsg)) { $tagMsg = "Release $nextTag" }
+    git -C $RepoRoot tag -a $nextTag --cleanup=verbatim -m $tagMsg 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        [Console]::Error.WriteLine("Error: Failed to create annotated release tag '$nextTag'.")
+        exit 1
+    }
     git -C $RepoRoot push origin $nextTag 2>$null
-    $tagPushed = ($LASTEXITCODE -eq 0)
+    if ($LASTEXITCODE -ne 0) {
+        [Console]::Error.WriteLine("Error: Failed to push release tag '$nextTag' to origin.")
+        exit 1
+    }
+    $tagPushed = $true
 }
 
 $result = [ordered]@{
