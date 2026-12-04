@@ -117,6 +117,9 @@ function Parse-Signatures {
     $lines = [System.IO.File]::ReadAllLines($File.FullName, [System.Text.Encoding]::UTF8)
     $signatures = [System.Collections.Generic.List[PSCustomObject]]::new()
 
+    $multiLineLangs = @('csharp', 'rust', 'typescript', 'javascript', 'python', 'go', 'kotlin', 'java', 'c', 'cpp')
+    $declHintRegex = '(?i)^(pub(\(|$)|public\b|private\b|protected\b|internal\b|export\b|async\b|const\b|static\b|virtual\b|inline\b|explicit\b|constexpr\b|extern\b|override\b|suspend\b|@Composable\b|fn\b|def\b|func\b|function\b|fun\b|[\w:<>~*&]+\s+[\w:~]+\s*\()'
+
     for ($i = 0; $i -lt $lines.Length; $i++) {
         $lineNum = $i + 1
         $rawLine = $lines[$i]
@@ -124,6 +127,29 @@ function Parse-Signatures {
 
         if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
         if ($trimmed.StartsWith("//") -or $trimmed.StartsWith("#") -or $trimmed.StartsWith("/*") -or $trimmed.StartsWith("*")) { continue }
+
+        if ($multiLineLangs -contains $lang -and $trimmed -match $declHintRegex -and $trimmed -notmatch '^(if|while|for|switch|catch|return|match)\b') {
+            $openParens = ([regex]::Matches($trimmed, '\(')).Count
+            $closeParens = ([regex]::Matches($trimmed, '\)')).Count
+            if ($openParens -gt $closeParens) {
+                $parts = [System.Collections.Generic.List[string]]::new()
+                $parts.Add($trimmed)
+                $look = $i + 1
+                while ($look -lt $lines.Length -and ($look - $i) -le 6 -and $openParens -gt $closeParens) {
+                    $nextTrim = $lines[$look].Trim()
+                    if (-not [string]::IsNullOrWhiteSpace($nextTrim) -and -not $nextTrim.StartsWith("//") -and -not $nextTrim.StartsWith("#")) {
+                        $parts.Add($nextTrim)
+                        $openParens += ([regex]::Matches($nextTrim, '\(')).Count
+                        $closeParens += ([regex]::Matches($nextTrim, '\)')).Count
+                    }
+                    $look++
+                }
+                if ($openParens -le $closeParens) {
+                    $trimmed = (($parts -join ' ') -replace '\s+', ' ').Trim()
+                    $i = $look - 1
+                }
+            }
+        }
 
         $kind = $null
         $sig = $null
@@ -157,14 +183,22 @@ function Parse-Signatures {
                 }
             }
             'typescript' {
-                if ($trimmed -match '^(export\s+)?(default\s+)?(interface|type|class|enum)\s+([A-Za-z0-9_<>]+)') {
-                    $kind = $matches[3]
+                if ($trimmed -match '^(export\s+)?(default\s+)?(abstract\s+)?(interface|type|class|enum)\s+([A-Za-z0-9_<>]+)') {
+                    $kind = $matches[4]
                     $sig = $trimmed.TrimEnd('{').Trim()
                     $vis = if ($matches[1]) { "export" } else { "local" }
                 } elseif ($trimmed -match '^(export\s+)?(async\s+)?function\s+([A-Za-z0-9_<>]+)') {
                     $kind = "function"
                     $sig = $trimmed.TrimEnd('{').Trim()
                     $vis = if ($matches[1]) { "export" } else { "local" }
+                } elseif ($trimmed -match '^(export\s+)?const\s+([A-Za-z0-9_]+)\s*(?::[^=]+)?=\s*(async\s+)?(\([^)]*\)|[A-Za-z0-9_]+)\s*(?::[^=]+)?=>') {
+                    $kind = "function"
+                    $sig = ($trimmed -replace '\s*=>\s*\{?\s*$', '').Trim()
+                    $vis = if ($matches[1]) { "export" } else { "local" }
+                } elseif ($trimmed -match '^(public|private|protected)?\s*(static\s+)?(async\s+)?([A-Za-z0-9_<>]+)\s*\([^)]*\)\s*(?::\s*[^=;{}]+)?\s*\{?$' -and $trimmed -notmatch '^(if|while|for|switch|catch|return|new|super)\b' -and ($matches[1] -or $matches[2] -or $matches[3] -or $trimmed -match '^constructor\s*\(|\)\s*(?::\s*[^=;{}]+)?\s*\{$')) {
+                    $kind = "method"
+                    $sig = $trimmed.TrimEnd('{', ';').Trim()
+                    $vis = if ($matches[1]) { $matches[1] } else { "public" }
                 }
             }
             'javascript' {
@@ -175,6 +209,10 @@ function Parse-Signatures {
                 } elseif ($trimmed -match '^(export\s+)?(async\s+)?function\s+([A-Za-z0-9_]+)') {
                     $kind = "function"
                     $sig = $trimmed.TrimEnd('{').Trim()
+                    $vis = if ($matches[1]) { "export" } else { "local" }
+                } elseif ($trimmed -match '^(export\s+)?const\s+([A-Za-z0-9_]+)\s*=\s*(async\s+)?(\([^)]*\)|[A-Za-z0-9_]+)\s*=>') {
+                    $kind = "function"
+                    $sig = ($trimmed -replace '\s*=>\s*\{?\s*$', '').Trim()
                     $vis = if ($matches[1]) { "export" } else { "local" }
                 }
             }

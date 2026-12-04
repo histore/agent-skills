@@ -53,6 +53,9 @@ param(
     [switch]$Direct,
 
     [Parameter(Mandatory = $false)]
+    [switch]$RecordTelemetry,
+
+    [Parameter(Mandatory = $false)]
     [switch]$JsonOutput
 )
 
@@ -588,6 +591,16 @@ if ($JsonOutput) {
     if ($formatStatus -eq "fail") { Write-Host "Format check failed ($formatCommand): $($formatErrors -join ' | ')" -ForegroundColor Red }
     if ($guardrailErrors.Count -gt 0) { Write-Host "Errors: $($guardrailErrors -join ' | ')" -ForegroundColor Red }
     if ($suggestedCommit) { Write-Host "Suggested Commit: $suggestedCommit" -ForegroundColor White }
+}
+
+if ($RecordTelemetry) {
+    $telScript = Join-Path $scriptDir "record-telemetry.ps1"
+    if (Test-Path $telScript) {
+        $telStatus = if ($overallStatus -in @("ready", "clean", "no_changes")) { "success" } else { "failed" }
+        try {
+            & $telScript -Phase "GitLifecycle" -Event "phase_end" -Status $telStatus | Out-Null
+        } catch {}
+    }
 }
 
 if ($overallStatus -eq "fail" -or $overallStatus -eq "needs_decision") {

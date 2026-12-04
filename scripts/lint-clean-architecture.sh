@@ -170,23 +170,81 @@ for fp in files_to_scan:
 
     active_rules = [r for r in layer_boundaries if re.search(r.get('path_pattern', ''), rel, re.IGNORECASE)]
     is_test_file = bool(re.search(r'(test|spec|tests|benches)[\\/._-]', rel, re.IGNORECASE))
+    is_python = rel.lower().endswith('.py')
+    min_space_indent = 999
+    for scan_line in lines:
+        m_sp = re.match(r'^( +)\S', scan_line)
+        if m_sp:
+            sp_len = len(m_sp.group(1))
+            if 2 <= sp_len < min_space_indent:
+                min_space_indent = sp_len
+    indent_unit = 2 if min_space_indent == 2 else 4
+
     current_func_start = 0
+    func_entry_depth = 0
+    func_saw_open_brace = False
+    brace_depth = 0
+    py_func_indent = -1
+    last_non_empty_line = 0
 
     for idx, line in enumerate(lines, 1):
-        if not is_test_file and func_pattern.match(line):
-            if current_func_start > 0 and (idx - 1 - current_func_start) > max_func_lines:
-                violations.append({
-                    'Type': 'FunctionSizeLimit',
-                    'File': rel,
-                    'Line': current_func_start,
-                    'Severity': 'Warning',
-                    'Message': f'Function starting at line {current_func_start} spans {idx - 1 - current_func_start} lines (exceeds recommended limit of {max_func_lines})'
-                })
-            current_func_start = idx
+        trimmed_line = line.strip()
+        if trimmed_line:
+            last_non_empty_line = idx
+
+        if is_python:
+            if not is_test_file and current_func_start > 0 and trimmed_line and not trimmed_line.startswith('#'):
+                cur_indent = len(line) - len(line.lstrip(' \t'))
+                if cur_indent <= py_func_indent:
+                    span = last_non_empty_line - current_func_start
+                    if span > max_func_lines:
+                        violations.append({
+                            'Type': 'FunctionSizeLimit',
+                            'File': rel,
+                            'Line': current_func_start,
+                            'Severity': 'Warning',
+                            'Message': f'Function starting at line {current_func_start} spans {span} lines (exceeds recommended limit of {max_func_lines})'
+                        })
+                    current_func_start = 0
+                    py_func_indent = -1
+            if not is_test_file and current_func_start == 0 and func_pattern.match(line):
+                current_func_start = idx
+                py_func_indent = len(line) - len(line.lstrip(' \t'))
+        else:
+            depth_before = brace_depth
+            code_no_comment = re.sub(r'//.*$', '', line)
+            open_count = code_no_comment.count('{')
+            close_count = code_no_comment.count('}')
+            brace_depth = max(0, brace_depth + open_count - close_count)
+
+            if not is_test_file:
+                if current_func_start == 0 and func_pattern.match(line) and (not re.search(r';\s*$', trimmed_line) or open_count > 0):
+                    current_func_start = idx
+                    func_entry_depth = depth_before
+                    func_saw_open_brace = open_count > 0
+                elif current_func_start > 0:
+                    if open_count > 0:
+                        func_saw_open_brace = True
+                    if not func_saw_open_brace and (re.search(r';\s*$', trimmed_line) or (idx - current_func_start) > 6):
+                        current_func_start = 0
+                if current_func_start > 0 and func_saw_open_brace and brace_depth <= func_entry_depth:
+                    span = idx - current_func_start + 1
+                    if span > max_func_lines:
+                        violations.append({
+                            'Type': 'FunctionSizeLimit',
+                            'File': rel,
+                            'Line': current_func_start,
+                            'Severity': 'Warning',
+                            'Message': f'Function starting at line {current_func_start} spans {span} lines (exceeds recommended limit of {max_func_lines})'
+                        })
+                    current_func_start = 0
+                    func_saw_open_brace = False
 
         if ctrl_pattern.match(line):
-            leading_spaces = len(line) - len(line.lstrip(' \t'))
-            depth = leading_spaces // 4
+            leading_ws = line[:len(line) - len(line.lstrip(' \t'))]
+            tab_count = leading_ws.count('\t')
+            space_count = len(leading_ws) - tab_count
+            depth = tab_count + (space_count // indent_unit)
             if depth > max_nesting:
                 violations.append({
                     'Type': 'DeepNesting',
@@ -211,14 +269,16 @@ for fp in files_to_scan:
                             'Message': f"Layer '{r.get('layer')}' illegally imports '{forbidden}': {r.get('message')}"
                         })
 
-    if not is_test_file and current_func_start > 0 and (len(lines) - current_func_start) > max_func_lines:
-        violations.append({
-            'Type': 'FunctionSizeLimit',
-            'File': rel,
-            'Line': current_func_start,
-            'Severity': 'Warning',
-            'Message': f'Function starting at line {current_func_start} spans {len(lines) - current_func_start} lines (exceeds recommended limit of {max_func_lines})'
-        })
+    if is_python and not is_test_file and current_func_start > 0:
+        span = len(lines) - current_func_start + 1
+        if span > max_func_lines:
+            violations.append({
+                'Type': 'FunctionSizeLimit',
+                'File': rel,
+                'Line': current_func_start,
+                'Severity': 'Warning',
+                'Message': f'Function starting at line {current_func_start} spans {span} lines (exceeds recommended limit of {max_func_lines})'
+            })
 
 errors = [v for v in violations if v['Severity'] == 'Error']
 warnings = [v for v in violations if v['Severity'] == 'Warning']

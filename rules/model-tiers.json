@@ -185,7 +185,7 @@
       },
       "split_phase_profile_b": {
         "enabled": true,
-        "description": "Profile B runs on GPT-6.2 Sol medium or Gemini 4 Neon medium when guarded by local verifiers (<=272k), and routes unverified spec/review steps to Gemini 4 Hydrogen high."
+        "description": "Profile B runs on GPT-6.2 Sol medium or Gemini 4 Neon medium when guarded by local verifiers (<=272k), and routes unverified spec/review steps to Gemini 4 Hydrogen high. Preserve server-side KV-cache by keeping the same model family within one thread (throttling effort) or switching families across a clean FEAT-*.md boundary/subagent."
       },
       "surgical_editing_guardrail": {
         "enabled": true,

@@ -167,33 +167,100 @@ foreach ($filePath in $filesToScan) {
     }
 
     $isTestFile = ($relPath -match '(?i)(test|spec|tests|benches)[\\/._-]')
+    $isPython = ($relPath -match '(?i)\.py$')
+    $indentUnit = 4
+    $minSpaceIndent = 999
+    foreach ($scanLine in $lines) {
+        if ($scanLine -match '^( +)\S') {
+            $spLen = $Matches[1].Length
+            if ($spLen -ge 2 -and $spLen -lt $minSpaceIndent) { $minSpaceIndent = $spLen }
+        }
+    }
+    if ($minSpaceIndent -eq 2) { $indentUnit = 2 }
+
     $currentFuncStart = 0
+    $funcEntryDepth = 0
+    $funcSawOpenBrace = $false
+    $braceDepth = 0
+    $pyFuncIndent = -1
+    $lastNonEmptyLine = 0
+
     for ($i = 0; $i -lt $lines.Length; $i++) {
         $line = $lines[$i]
-
-        # Metric 2: Max function lines (heuristic boundary between top/member function declarations, skipping test files)
-        if (-not $isTestFile -and $line -match $funcRegex) {
-            if ($currentFuncStart -gt 0 -and ($i - $currentFuncStart) -gt $maxFuncLines) {
-                $violations.Add([PSCustomObject]@{
-                    Type = "FunctionSizeLimit"
-                    File = $relPath
-                    Line = $currentFuncStart
-                    Severity = "Warning"
-                    Message = "Function starting at line $currentFuncStart spans $($i - $currentFuncStart) lines (exceeds recommended limit of $maxFuncLines)"
-                })
-            }
-            $currentFuncStart = $i + 1
+        $lineNum = $i + 1
+        $trimmedLine = $line.Trim()
+        if (-not [string]::IsNullOrWhiteSpace($trimmedLine)) {
+            $lastNonEmptyLine = $lineNum
         }
 
-        # Metric 3: Max nesting depth
+        if ($isPython) {
+            if (-not $isTestFile -and $currentFuncStart -gt 0 -and -not [string]::IsNullOrWhiteSpace($trimmedLine) -and -not $trimmedLine.StartsWith('#')) {
+                $curIndent = ($line -replace '^(\s*).*', '$1').Length
+                if ($curIndent -le $pyFuncIndent) {
+                    $span = $lastNonEmptyLine - $currentFuncStart
+                    if ($span -gt $maxFuncLines) {
+                        $violations.Add([PSCustomObject]@{
+                            Type = "FunctionSizeLimit"
+                            File = $relPath
+                            Line = $currentFuncStart
+                            Severity = "Warning"
+                            Message = "Function starting at line $currentFuncStart spans $span lines (exceeds recommended limit of $maxFuncLines)"
+                        })
+                    }
+                    $currentFuncStart = 0
+                    $pyFuncIndent = -1
+                }
+            }
+            if (-not $isTestFile -and $currentFuncStart -eq 0 -and $line -match $funcRegex) {
+                $currentFuncStart = $lineNum
+                $pyFuncIndent = ($line -replace '^(\s*).*', '$1').Length
+            }
+        } else {
+            $depthBefore = $braceDepth
+            $codeNoComment = ($line -replace '//.*$', '')
+            $openCount = ([regex]::Matches($codeNoComment, '\{')).Count
+            $closeCount = ([regex]::Matches($codeNoComment, '\}')).Count
+            $braceDepth = [Math]::Max(0, $braceDepth + $openCount - $closeCount)
+
+            if (-not $isTestFile) {
+                if ($currentFuncStart -eq 0 -and $line -match $funcRegex -and ($trimmedLine -notmatch ';\s*$' -or $openCount -gt 0)) {
+                    $currentFuncStart = $lineNum
+                    $funcEntryDepth = $depthBefore
+                    $funcSawOpenBrace = ($openCount -gt 0)
+                } elseif ($currentFuncStart -gt 0) {
+                    if ($openCount -gt 0) { $funcSawOpenBrace = $true }
+                    if (-not $funcSawOpenBrace -and ($trimmedLine -match ';\s*$' -or ($lineNum - $currentFuncStart) -gt 6)) {
+                        $currentFuncStart = 0
+                    }
+                }
+                if ($currentFuncStart -gt 0 -and $funcSawOpenBrace -and $braceDepth -le $funcEntryDepth) {
+                    $span = $lineNum - $currentFuncStart + 1
+                    if ($span -gt $maxFuncLines) {
+                        $violations.Add([PSCustomObject]@{
+                            Type = "FunctionSizeLimit"
+                            File = $relPath
+                            Line = $currentFuncStart
+                            Severity = "Warning"
+                            Message = "Function starting at line $currentFuncStart spans $span lines (exceeds recommended limit of $maxFuncLines)"
+                        })
+                    }
+                    $currentFuncStart = 0
+                    $funcSawOpenBrace = $false
+                }
+            }
+        }
+
+        # Metric 3: Max nesting depth (tab and 2/4-space aware)
         if ($line -match '^\s*(if|for|while|match|switch)\b') {
-            $leadingSpaces = ($line -replace '^(\s*).*', '$1').Length
-            $depth = [math]::Floor($leadingSpaces / 4)
+            $leadingWs = ($line -replace '^(\s*).*', '$1')
+            $tabCount = ([regex]::Matches($leadingWs, '\t')).Count
+            $spaceCount = $leadingWs.Length - $tabCount
+            $depth = $tabCount + [math]::Floor($spaceCount / $indentUnit)
             if ($depth -gt $maxNesting) {
                 $violations.Add([PSCustomObject]@{
                     Type = "DeepNesting"
                     File = $relPath
-                    Line = $i + 1
+                    Line = $lineNum
                     Severity = "Warning"
                     Message = "Control block nesting depth of $depth exceeds recommended limit of $maxNesting"
                 })
@@ -210,7 +277,7 @@ foreach ($filePath in $filesToScan) {
                         $violations.Add([PSCustomObject]@{
                             Type = "LayerBoundaryViolation"
                             File = $relPath
-                            Line = $i + 1
+                            Line = $lineNum
                             Severity = "Error"
                             Message = "Layer '$($rule.layer)' illegally imports '$forbidden': $($rule.message)"
                         })
@@ -220,14 +287,17 @@ foreach ($filePath in $filesToScan) {
         }
     }
 
-    if (-not $isTestFile -and $currentFuncStart -gt 0 -and ($lines.Length - $currentFuncStart) -gt $maxFuncLines) {
-        $violations.Add([PSCustomObject]@{
-            Type = "FunctionSizeLimit"
-            File = $relPath
-            Line = $currentFuncStart
-            Severity = "Warning"
-            Message = "Function starting at line $currentFuncStart spans $($lines.Length - $currentFuncStart) lines (exceeds recommended limit of $maxFuncLines)"
-        })
+    if ($isPython -and -not $isTestFile -and $currentFuncStart -gt 0) {
+        $span = $lines.Length - $currentFuncStart + 1
+        if ($span -gt $maxFuncLines) {
+            $violations.Add([PSCustomObject]@{
+                Type = "FunctionSizeLimit"
+                File = $relPath
+                Line = $currentFuncStart
+                Severity = "Warning"
+                Message = "Function starting at line $currentFuncStart spans $span lines (exceeds recommended limit of $maxFuncLines)"
+            })
+        }
     }
 }
 

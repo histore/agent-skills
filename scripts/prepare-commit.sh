@@ -14,6 +14,7 @@ FIX_EOL=false
 FORMAT_FIX=false
 FORCE_NORMALIZE=false
 DIRECT_MODE=false
+RECORD_TELEMETRY=false
 JSON_OUTPUT=false
 
 while [[ $# -gt 0 ]]; do
@@ -41,6 +42,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --direct)
       DIRECT_MODE=true
+      shift
+      ;;
+    --record-telemetry)
+      RECORD_TELEMETRY=true
       shift
       ;;
     --json|-j)
@@ -658,6 +663,14 @@ else
   if [[ "$FORMAT_STATUS" == "fail" ]]; then echo "Format check failed ($FORMAT_CMD): $(join_csv "${FORMAT_ERRORS[@]:-}")"; fi
   if [[ ${#GUARDRAIL_ERRORS[@]} -gt 0 ]]; then echo "Errors: $(join_csv "${GUARDRAIL_ERRORS[@]}")"; fi
   if [[ -n "$SUGGESTED_COMMIT" ]]; then echo "Suggested Commit: $SUGGESTED_COMMIT"; fi
+fi
+
+if [[ "$RECORD_TELEMETRY" == "true" && -f "${SCRIPT_DIR}/record-telemetry.sh" ]]; then
+  TEL_STATUS="success"
+  if [[ "$STATUS" == "fail" || "$STATUS" == "needs_decision" ]]; then
+    TEL_STATUS="failed"
+  fi
+  bash "${SCRIPT_DIR}/record-telemetry.sh" --phase "GitLifecycle" --event "phase_end" --status "$TEL_STATUS" >/dev/null 2>&1 || true
 fi
 
 if [[ "$STATUS" == "fail" || "$STATUS" == "needs_decision" ]]; then

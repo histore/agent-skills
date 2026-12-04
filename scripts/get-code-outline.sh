@@ -149,10 +149,36 @@ def parse_signatures(filepath):
     except Exception:
         lines = []
 
-    for idx, raw in enumerate(lines, 1):
-        trimmed = raw.strip()
+    multiline_langs = {"csharp", "rust", "typescript", "javascript", "python", "go", "kotlin", "java", "c", "cpp"}
+    decl_hint_re = re.compile(r'^(pub(?:\(|$)|public\b|private\b|protected\b|internal\b|export\b|async\b|const\b|static\b|virtual\b|inline\b|explicit\b|constexpr\b|extern\b|override\b|suspend\b|@Composable\b|fn\b|def\b|func\b|function\b|fun\b|[\w:<>~*&]+\s+[\w:~]+\s*\()', re.IGNORECASE)
+
+    i = 0
+    while i < len(lines):
+        idx = i + 1
+        trimmed = lines[i].strip()
+        i += 1
         if not trimmed or trimmed.startswith(("//", "#", "/*", "*")):
             continue
+
+        if lang in multiline_langs and decl_hint_re.match(trimmed) and not re.match(r'^(if|while|for|switch|catch|return|match)\b', trimmed):
+            open_parens = trimmed.count("(")
+            close_parens = trimmed.count(")")
+            if open_parens > close_parens:
+                parts = [trimmed]
+                look = i
+                steps = 0
+                while look < len(lines) and steps < 6 and open_parens > close_parens:
+                    nt = lines[look].strip()
+                    if nt and not nt.startswith(("//", "#")):
+                        parts.append(nt)
+                        open_parens += nt.count("(")
+                        close_parens += nt.count(")")
+                    look += 1
+                    steps += 1
+                if open_parens <= close_parens:
+                    trimmed = re.sub(r'\s+', ' ', " ".join(parts)).strip()
+                    i = look
+
         kind = None
         sig = None
         vis = "internal"
@@ -188,7 +214,7 @@ def parse_signatures(filepath):
                         sig = trimmed.rstrip("{").strip()
                         vis = "pub"
         elif lang == "typescript":
-            m = re.match(r'^(export\s+)?(?:default\s+)?(interface|type|class|enum)\s+([A-Za-z0-9_<>]+)', trimmed)
+            m = re.match(r'^(export\s+)?(?:default\s+)?(?:abstract\s+)?(interface|type|class|enum)\s+([A-Za-z0-9_<>]+)', trimmed)
             if m:
                 kind = m.group(2)
                 sig = trimmed.rstrip("{").strip()
@@ -199,6 +225,18 @@ def parse_signatures(filepath):
                     kind = "function"
                     sig = trimmed.rstrip("{").strip()
                     vis = "export" if m2.group(1) else "local"
+                else:
+                    m3 = re.match(r'^(export\s+)?const\s+([A-Za-z0-9_]+)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z0-9_]+)\s*(?::[^=]+)?=>', trimmed)
+                    if m3:
+                        kind = "function"
+                        sig = re.sub(r'\s*=>\s*\{?\s*$', '', trimmed).strip()
+                        vis = "export" if m3.group(1) else "local"
+                    else:
+                        m4 = re.match(r'^(public|private|protected)?\s*(static\s+)?(async\s+)?([A-Za-z0-9_<>]+)\s*\([^)]*\)\s*(?::\s*[^=;{}]+)?\s*\{?$', trimmed)
+                        if m4 and not re.match(r'^(if|while|for|switch|catch|return|new|super)\b', trimmed) and (m4.group(1) or m4.group(2) or m4.group(3) or re.match(r'^constructor\s*\(', trimmed) or re.search(r'\)\s*(?::\s*[^=;{}]+)?\s*\{$', trimmed)):
+                            kind = "method"
+                            sig = trimmed.rstrip("{;").strip()
+                            vis = m4.group(1) or "public"
         elif lang == "javascript":
             m = re.match(r'^(export\s+)?(class)\s+([A-Za-z0-9_]+)', trimmed)
             if m:
@@ -211,6 +249,12 @@ def parse_signatures(filepath):
                     kind = "function"
                     sig = trimmed.rstrip("{").strip()
                     vis = "export" if m2.group(1) else "local"
+                else:
+                    m3 = re.match(r'^(export\s+)?const\s+([A-Za-z0-9_]+)\s*=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z0-9_]+)\s*=>', trimmed)
+                    if m3:
+                        kind = "function"
+                        sig = re.sub(r'\s*=>\s*\{?\s*$', '', trimmed).strip()
+                        vis = "export" if m3.group(1) else "local"
         elif lang == "python":
             m = re.match(r'^(class)\s+([A-Za-z0-9_]+)', trimmed)
             if m:

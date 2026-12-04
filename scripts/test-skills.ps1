@@ -2004,6 +2004,63 @@ try {
     if (Test-Path $tempTelDir61) { Remove-Item -LiteralPath $tempTelDir61 -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# 62. Validating Workflow Optimization Levers & Safe Setup Upgrade Mode
+Write-Host "`n62. Validating Workflow Optimization Levers & Safe Setup Upgrade Mode..." -ForegroundColor Yellow
+$tempOptDir62 = Join-Path ([System.IO.Path]::GetTempPath()) ("opt62-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path (Join-Path $tempOptDir62 "src"), (Join-Path $tempOptDir62 "tests"), (Join-Path $tempOptDir62 "docs\features"), (Join-Path $tempOptDir62 "home"), (Join-Path $tempOptDir62 "proj") -Force | Out-Null
+try {
+    # 62a. ACTraceability ignores unmodified APPROVED backlog specs + emits [NoTestDelta] + forwards CleanArch warnings
+    $prevEap62 = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    git -C $tempOptDir62 init -q 2>$null
+    git -C $tempOptDir62 config user.email "test@example.com" 2>$null
+    git -C $tempOptDir62 config user.name "Test" 2>$null
+    $utf8NoBom62 = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText((Join-Path $tempOptDir62 "docs\features\FEAT-BACKLOG-001.md"), "---`r`nid: FEAT-BACKLOG-001`r`nstatus: APPROVED`r`n---`r`n- [ ] **AC-1**: future work`r`n", $utf8NoBom62)
+    [System.IO.File]::WriteAllText((Join-Path $tempOptDir62 "src\app.ts"), "export const ping = () => true;`r`n", $utf8NoBom62)
+    git -C $tempOptDir62 add . 2>$null
+    git -C $tempOptDir62 commit -m "init" -q 2>$null
+    $ErrorActionPreference = $prevEap62
+
+    $deepTs = @("export class Service {", "  run() {", "    if (true) {", "      if (true) {", "        if (true) {", "          if (true) {", "            if (true) {", "              return 1;", "            }", "          }", "        }", "      }", "    }", "    return 0;", "  }", "}", "export const helper = (a: string,", "  b: number): boolean => true;") -join "`r`n"
+    [System.IO.File]::WriteAllText((Join-Path $tempOptDir62 "src\app.ts"), $deepTs + "`r`n", $utf8NoBom62)
+
+    $fgRes62 = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\run-fast-gate.ps1") -ProjectRoot $tempOptDir62 -SkipLint -JsonOutput | ConvertFrom-Json
+    $fgWarnText62 = ($fgRes62.warnings -join "`n")
+    $fgOk62 = ($fgRes62.status -eq "pass") -and ($fgWarnText62 -match '\[NoTestDelta\]') -and ($fgWarnText62 -match '\[CleanArch:DeepNesting\]')
+    Assert-Condition $fgOk62 "run-fast-gate.ps1 ignores unmodified APPROVED backlog specs, emits [NoTestDelta], and forwards 2-space DeepNesting warnings" "fgRes62=$($fgRes62 | ConvertTo-Json -Compress)"
+
+    # 62b. get-code-outline extracts multiline signatures, TS methods, and export const arrows
+    $outRes62 = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\get-code-outline.ps1") -Path (Join-Path $tempOptDir62 "src\app.ts") -RepoRoot $tempOptDir62 -JsonOutput | ConvertFrom-Json
+    $sigs62 = @($outRes62.files[0].signatures | ForEach-Object { "$($_.kind):$($_.signature)" }) -join " | "
+    $outOk62 = ($sigs62 -match 'class:export class Service') -and ($sigs62 -match 'method:run\(\)') -and ($sigs62 -match 'function:export const helper = \(a: string, b: number\): boolean')
+    Assert-Condition $outOk62 "get-code-outline.ps1 extracts TS class methods, export const arrow functions, and multi-line signatures" "sigs62=$sigs62"
+
+    # 62c. setup-agent-skills.ps1 -DryRun and -Update preserve ARCHITECTURE.md and customized files (.bak on -Force)
+    $fakeHome62 = Join-Path $tempOptDir62 "home"
+    $fakeProj62 = Join-Path $tempOptDir62 "proj"
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\setup-agent-skills.ps1") -TargetProject $fakeProj62 -Client copilot -InitDocs -UserHome $fakeHome62 | Out-Null
+    $archFile62 = Join-Path $fakeProj62 "ARCHITECTURE.md"
+    $customArch62 = "# Custom Architecture`r`nKeep me untouched.`r`n"
+    [System.IO.File]::WriteAllText($archFile62, $customArch62, $utf8NoBom62)
+    $copInstr62 = Join-Path $fakeProj62 ".github\copilot-instructions.md"
+    [System.IO.File]::WriteAllText($copInstr62, "# Custom Copilot Rules`r`n", $utf8NoBom62)
+
+    $dryOut62 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\setup-agent-skills.ps1") -TargetProject $fakeProj62 -Client copilot -InitDocs -Update -DryRun -UserHome $fakeHome62 2>&1) -join "`n"
+    $updOut62 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\setup-agent-skills.ps1") -TargetProject $fakeProj62 -Client copilot -InitDocs -Update -UserHome $fakeHome62 2>&1) -join "`n"
+    $archPreserved62 = ([System.IO.File]::ReadAllText($archFile62, $utf8NoBom62) -eq $customArch62)
+    $customPreserved62 = ([System.IO.File]::ReadAllText($copInstr62, $utf8NoBom62) -eq "# Custom Copilot Rules`r`n")
+
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\setup-agent-skills.ps1") -TargetProject $fakeProj62 -Client copilot -InitDocs -Update -Force -UserHome $fakeHome62 | Out-Null
+    $archStillProtected62 = ([System.IO.File]::ReadAllText($archFile62, $utf8NoBom62) -eq $customArch62)
+    $hasBak62 = Test-Path "$copInstr62.bak"
+    $instrUpdated62 = ([System.IO.File]::ReadAllText($copInstr62, $utf8NoBom62) -match 'GitHub Copilot Instructions')
+    Assert-Condition ($dryOut62 -match 'Dry-Run' -and $updOut62 -match 'CUSTOMIZED' -and $archPreserved62 -and $customPreserved62 -and $archStillProtected62 -and $hasBak62 -and $instrUpdated62) "setup-agent-skills.ps1 -Update/-DryRun protects ARCHITECTURE.md, preserves customized files, and creates .bak on -Update -Force" "archPreserved=$archPreserved62 customPreserved=$customPreserved62 archStillProtected=$archStillProtected62 hasBak=$hasBak62 instrUpdated=$instrUpdated62"
+} finally {
+    Remove-SafeReparsePoint (Join-Path $tempOptDir62 "proj\.agents")
+    if (Test-Path $tempOptDir62) { Remove-Item -LiteralPath $tempOptDir62 -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
 Write-Host "Test Suite Summary" -ForegroundColor Cyan

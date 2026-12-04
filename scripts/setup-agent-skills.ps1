@@ -19,8 +19,12 @@
     Scaffolds initial living documentation (ARCHITECTURE.md, docs/ROADMAP.md, docs/features/, docs/concepts/drafts/) in the target project if not present.
 .PARAMETER WithHooks
     Provisions deterministic zero-token PreToolUse guardrail hooks for Copilot CLI (.github/hooks/agent-skills-guard.json or ~/.copilot/hooks/) and/or Antigravity (.agent/hooks.json or ~/.gemini/config/hooks.json).
+.PARAMETER Update
+    Safely updates toolkit-managed files in an existing global or project installation without overwriting project-owned docs or customized files (use -Force to backup .bak and overwrite).
+.PARAMETER DryRun
+    Inspects an existing installation and prints pending updates, customizations, and client instructions without modifying files.
 .PARAMETER Force
-    Overwrites existing links or files if they already exist.
+    Overwrites existing links or files if they already exist (creates .bak backup when combined with -Update on customized files).
 .EXAMPLE
     # Integrate both AGY (_agents) and Copilot (.agents) into a target project
     pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -TargetProject "C:\projekte\my-app" -InitDocs
@@ -60,6 +64,12 @@ param(
 
     [Parameter(Mandatory = $false)]
     [string]$UserHome,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$Update,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$DryRun,
 
     [Parameter(Mandatory = $false)]
     [switch]$Force
@@ -143,6 +153,146 @@ if ($PSBoundParameters.ContainsKey('FolderType')) {
 $repoRoot = Resolve-CanonicalPath (Join-Path $PSScriptRoot "..")
 $copilotTemplate = Join-Path $repoRoot ".github\copilot-instructions.md"
 
+$script:SummaryUpdated = [System.Collections.Generic.List[string]]::new()
+$script:SummaryUpToDate = [System.Collections.Generic.List[string]]::new()
+$script:SummaryCustomized = [System.Collections.Generic.List[string]]::new()
+$script:SummaryPending = [System.Collections.Generic.List[string]]::new()
+$script:SummaryProtected = [System.Collections.Generic.List[string]]::new()
+
+function Get-StringSha256 {
+    param([string]$Text)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($Text)
+        $hash = $sha.ComputeHash($bytes)
+        return ([System.BitConverter]::ToString($hash)).Replace('-', '').ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function Get-FileSha256 {
+    param([string]$FilePath)
+    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { return "" }
+    $raw = [System.IO.File]::ReadAllText($FilePath, [System.Text.Encoding]::UTF8)
+    return (Get-StringSha256 ($raw -replace "`r`n", "`n"))
+}
+
+function Load-ToolkitManifest {
+    param([string]$ManifestPath)
+    $map = @{}
+    if (Test-Path -LiteralPath $ManifestPath -PathType Leaf) {
+        try {
+            $obj = Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($obj -and $obj.files) {
+                foreach ($prop in $obj.files.PSObject.Properties) {
+                    $map[$prop.Name] = [string]$prop.Value
+                }
+            }
+        } catch {}
+    }
+    return $map
+}
+
+function Save-ToolkitManifest {
+    param([string]$ManifestPath, [hashtable]$Map)
+    if ($DryRun) { return }
+    try {
+        $dir = Split-Path -Parent $ManifestPath
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        }
+        $orderedFiles = [ordered]@{}
+        foreach ($k in ($Map.Keys | Sort-Object)) { $orderedFiles[$k] = $Map[$k] }
+        $payload = [ordered]@{
+            version    = 1
+            updated_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            files      = $orderedFiles
+        }
+        $nl = [System.Environment]::NewLine
+        [System.IO.File]::WriteAllText($ManifestPath, (($payload | ConvertTo-Json -Depth 4) -replace "`r?`n", $nl) + $nl, (New-Object System.Text.UTF8Encoding($false)))
+    } catch {}
+}
+
+function Sync-ManagedFile {
+    param(
+        [string]$DestPath,
+        [string]$Content,
+        [string]$Label,
+        [hashtable]$ManifestMap
+    )
+    $nl = [System.Environment]::NewLine
+    $normalizedContent = ($Content -replace "`r?`n", $nl)
+    $newHash = Get-StringSha256 ($normalizedContent -replace "`r`n", "`n")
+    $exists = Test-Path -LiteralPath $DestPath -PathType Leaf
+
+    if (-not $exists) {
+        if ($DryRun) {
+            $script:SummaryPending.Add($Label)
+            Write-Host "  [DRY-RUN: CREATE] $Label" -ForegroundColor Cyan
+            return
+        }
+        $parent = Split-Path -Parent $DestPath
+        if ($parent -and -not (Test-Path -LiteralPath $parent)) {
+            New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        }
+        [System.IO.File]::WriteAllText($DestPath, $normalizedContent, (New-Object System.Text.UTF8Encoding($false)))
+        $ManifestMap[$Label] = $newHash
+        $script:SummaryUpdated.Add($Label)
+        Write-Host "  [OK] Provisioned $Label" -ForegroundColor Green
+        return
+    }
+
+    $curHash = Get-FileSha256 $DestPath
+    if ($curHash -eq $newHash) {
+        $ManifestMap[$Label] = $newHash
+        $script:SummaryUpToDate.Add($Label)
+        if ($Update -or $DryRun) {
+            Write-Host "  [OK] Up-to-date: $Label" -ForegroundColor DarkGray
+        } else {
+            Write-Host "  [SKIP] $Label already exists (up-to-date)" -ForegroundColor DarkGray
+        }
+        return
+    }
+
+    $trackedHash = if ($ManifestMap.ContainsKey($Label)) { $ManifestMap[$Label] } else { "" }
+    $isUnmodifiedManaged = (-not [string]::IsNullOrEmpty($trackedHash)) -and ($curHash -eq $trackedHash)
+
+    if (-not $Update -and -not $Force) {
+        if ($DryRun) {
+            $script:SummaryCustomized.Add($Label)
+            Write-Host "  [DRY-RUN: DIFF] $Label differs from current toolkit template (use -Update or -Update -Force)" -ForegroundColor Yellow
+        } else {
+            Write-Host "  [SKIP] $Label already exists (use -Update or -Force to overwrite)" -ForegroundColor Yellow
+        }
+        return
+    }
+
+    if ($Update -and -not $isUnmodifiedManaged -and -not $Force) {
+        $script:SummaryCustomized.Add($Label)
+        Write-Host "  [CUSTOMIZED] $Label has local edits or pre-manifest drift; preserved (re-run with -Update -Force to backup .bak & overwrite)" -ForegroundColor Yellow
+        return
+    }
+
+    if ($DryRun) {
+        $script:SummaryPending.Add($Label)
+        $actionTag = if ($isUnmodifiedManaged) { "UPDATE" } else { "BACKUP+OVERWRITE" }
+        Write-Host "  [DRY-RUN: $actionTag] $Label" -ForegroundColor Cyan
+        return
+    }
+
+    if ($Update -and -not $isUnmodifiedManaged -and $Force) {
+        $bakPath = "$DestPath.bak"
+        Copy-Item -LiteralPath $DestPath -Destination $bakPath -Force
+        Write-Host "  [BACKUP] Saved local copy to $bakPath" -ForegroundColor DarkYellow
+    }
+
+    [System.IO.File]::WriteAllText($DestPath, $normalizedContent, (New-Object System.Text.UTF8Encoding($false)))
+    $ManifestMap[$Label] = $newHash
+    $script:SummaryUpdated.Add($Label)
+    Write-Host "  [UPDATED] $Label" -ForegroundColor Green
+}
+
 function Create-DirectoryLink {
     param(
         [string]$LinkPath,
@@ -177,8 +327,18 @@ function Create-DirectoryLink {
                 return
             }
         }
+        if (-not $isReparse -and ($Update -or $DryRun) -and (-not $Overwrite)) {
+            $script:SummaryCustomized.Add($LinkPath)
+            Write-Host "  [WARN] '$LinkPath' is a static copy rather than a link; re-run with -Update -Force to refresh from '$TargetPath'" -ForegroundColor Yellow
+            return
+        }
         if (-not $Overwrite) {
             Write-Host "  [SKIP] Link already exists: $LinkPath (use -Force to overwrite)" -ForegroundColor Yellow
+            return
+        }
+        if ($DryRun) {
+            $script:SummaryPending.Add($LinkPath)
+            Write-Host "  [DRY-RUN: RELINK] Would replace link/directory: $LinkPath -> $TargetPath" -ForegroundColor Cyan
             return
         }
         Write-Host "  [REMOVE] Existing link/directory: $LinkPath" -ForegroundColor DarkGray
@@ -187,6 +347,12 @@ function Create-DirectoryLink {
         } else {
             Remove-Item -LiteralPath $LinkPath -Recurse -Force
         }
+    }
+
+    if ($DryRun) {
+        $script:SummaryPending.Add($LinkPath)
+        Write-Host "  [DRY-RUN: LINK] Would link $LinkPath -> $TargetPath" -ForegroundColor Cyan
+        return
     }
 
     $created = $false
@@ -237,12 +403,51 @@ function Create-DirectoryLink {
     }
 }
 
+function Write-SetupSummaryAndInstructions {
+    param(
+        [string]$ScopeMode,
+        [string]$ScopeTarget,
+        [bool]$HasDoubleInjection,
+        [string]$UserInstrPath
+    )
+    Write-Host "`n---------------------------------------------" -ForegroundColor Cyan
+    Write-Host "Installation & Upgrade Summary ($ScopeMode)" -ForegroundColor Cyan
+    Write-Host "---------------------------------------------" -ForegroundColor Cyan
+    Write-Host "  Up-to-date : $($script:SummaryUpToDate.Count)" -ForegroundColor DarkGray
+    Write-Host "  Updated    : $($script:SummaryUpdated.Count)" -ForegroundColor Green
+    if ($DryRun) { Write-Host "  Pending    : $($script:SummaryPending.Count)" -ForegroundColor Cyan }
+    if ($script:SummaryCustomized.Count -gt 0) {
+        Write-Host "  Customized : $($script:SummaryCustomized.Count) (preserved)" -ForegroundColor Yellow
+        foreach ($c in $script:SummaryCustomized) {
+            Write-Host "    - $c" -ForegroundColor Yellow
+        }
+        $rerunFlag = if ($ScopeMode -eq 'Global') { "-Global" } else { "-TargetProject `"$ScopeTarget`"" }
+        Write-Host "  -> Action: Inspect differences or run with '$rerunFlag -Update -Force' to save .bak backups and overwrite." -ForegroundColor Yellow
+    }
+    if ($script:SummaryProtected.Count -gt 0) {
+        Write-Host "  Protected  : $($script:SummaryProtected.Count) project-owned doc(s) untouched" -ForegroundColor Green
+    }
+    if ($HasDoubleInjection) {
+        Write-Host "  [ACTION] Copilot Double-Injection detected (global + project instructions active)." -ForegroundColor Yellow
+        Write-Host "           In Copilot CLI run '/instructions' to disable duplicate rules or verify via 'copilot instruction list'." -ForegroundColor White
+    }
+    if ($ScopeMode -eq 'Global' -and $setupCopilot -and $UserInstrPath) {
+        Write-Host "  [Copilot VS Code] Ensure settings.json references: $($UserInstrPath.Replace('\', '/'))" -ForegroundColor White
+    }
+    if ($setupAgy) {
+        Write-Host "  [AGY] Rules & skills resolve via _agents (project) / ~/.gemini/config (global)." -ForegroundColor White
+    }
+}
+
 Write-Host "=============================================" -ForegroundColor Cyan
 Write-Host "Agent Skills Setup & Integration Helper" -ForegroundColor Cyan
 Write-Host "=============================================" -ForegroundColor Cyan
 
 if ($Global) {
-    Write-Host "`nConfiguring Global User Mode (Home: $effectiveHome, Client: $Client)" -ForegroundColor Yellow
+    $modeLabel = if ($DryRun) { "Dry-Run" } elseif ($Update) { "Update" } else { "Install" }
+    Write-Host "`nConfiguring Global User Mode [$modeLabel] (Home: $effectiveHome, Client: $Client)" -ForegroundColor Yellow
+    $globalManifestPath = Join-Path $effectiveHome ".agent-skills-manifest.json"
+    $globalManifest = Load-ToolkitManifest $globalManifestPath
 
     if ($setupAgy) {
         # 1. Antigravity (AGY) User Level via ~/_agents + ~/.gemini/config
@@ -250,7 +455,7 @@ if ($Global) {
         Create-DirectoryLink -LinkPath $agyUserDir -TargetPath $repoRoot -Overwrite $Force
 
         $geminiConfigDir = Join-Path $effectiveHome ".gemini\config"
-        if (-not (Test-Path $geminiConfigDir)) {
+        if (-not $DryRun -and -not (Test-Path $geminiConfigDir)) {
             New-Item -ItemType Directory -Path $geminiConfigDir -Force | Out-Null
         }
 
@@ -259,57 +464,54 @@ if ($Global) {
         Create-DirectoryLink -LinkPath $globalSkills -TargetPath (Join-Path $agyUserDir "skills") -Overwrite $Force
         Create-DirectoryLink -LinkPath $globalRules -TargetPath (Join-Path $agyUserDir "rules") -Overwrite $Force
 
-        if ($WithHooks) {
-            $agyHookFile = Join-Path $geminiConfigDir "hooks.json"
-            if ((Test-Path $agyHookFile) -and (-not $Force)) {
-                Write-Host "  [SKIP] AGY global hooks.json already exists: $agyHookFile (use -Force to overwrite)" -ForegroundColor Yellow
+        $agyHookFile = Join-Path $geminiConfigDir "hooks.json"
+        if ($WithHooks -or (($Update -or $DryRun) -and (Test-Path -LiteralPath $agyHookFile))) {
+            $isWindowsHost = ($env:OS -eq 'Windows_NT') -or ([System.Environment]::OSVersion.Platform -eq 'Win32NT')
+            $agyHookCmd = if ($isWindowsHost) {
+                $agyGuardPath = (Join-Path $agyUserDir "scripts\hook-pre-tool-guard.ps1").Replace('\', '/')
+                "powershell -NoProfile -ExecutionPolicy Bypass -File `"$agyGuardPath`" -Format agy"
             } else {
-                $isWindowsHost = ($env:OS -eq 'Windows_NT') -or ([System.Environment]::OSVersion.Platform -eq 'Win32NT')
-                $agyHookCmd = if ($isWindowsHost) {
-                    $agyGuardPath = (Join-Path $agyUserDir "scripts\hook-pre-tool-guard.ps1").Replace('\', '/')
-                    "powershell -NoProfile -ExecutionPolicy Bypass -File `"$agyGuardPath`" -Format agy"
-                } else {
-                    $agyGuardShPath = (Join-Path $agyUserDir "scripts/hook-pre-tool-guard.sh").Replace('\', '/')
-                    "bash `"$agyGuardShPath`" --format agy"
-                }
-                $agyHookObj = [ordered]@{
-                    "agent-skills-guard" = [ordered]@{
-                        "PreToolUse" = @(
-                            [ordered]@{
-                                "matcher" = "run_command|edit_file|write_file"
-                                "hooks"   = @(
-                                    [ordered]@{
-                                        "type"    = "command"
-                                        "command" = $agyHookCmd
-                                        "timeout" = 10
-                                    }
-                                )
-                            }
-                        )
-                    }
-                }
-                $nl = [System.Environment]::NewLine
-                [System.IO.File]::WriteAllText($agyHookFile, (($agyHookObj | ConvertTo-Json -Depth 6) -replace "`r?`n", $nl) + $nl, (New-Object System.Text.UTF8Encoding($false)))
-                Write-Host "  [OK] Provisioned AGY PreToolUse guardrail hook: $agyHookFile" -ForegroundColor Green
+                $agyGuardShPath = (Join-Path $agyUserDir "scripts/hook-pre-tool-guard.sh").Replace('\', '/')
+                "bash `"$agyGuardShPath`" --format agy"
             }
+            $agyHookObj = [ordered]@{
+                "agent-skills-guard" = [ordered]@{
+                    "PreToolUse" = @(
+                        [ordered]@{
+                            "matcher" = "run_command|edit_file|write_file"
+                            "hooks"   = @(
+                                [ordered]@{
+                                    "type"    = "command"
+                                    "command" = $agyHookCmd
+                                    "timeout" = 10
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+            $nl = [System.Environment]::NewLine
+            $agyHookJson = (($agyHookObj | ConvertTo-Json -Depth 6) -replace "`r?`n", $nl) + $nl
+            Sync-ManagedFile -DestPath $agyHookFile -Content $agyHookJson -Label "global/.gemini/config/hooks.json" -ManifestMap $globalManifest
         }
 
         Write-Host "`nAntigravity / Gemini Setup (~/_agents):" -ForegroundColor Cyan
         Write-Host "  - User Root: $agyUserDir" -ForegroundColor White
         Write-Host "  - Auto-Discovery: ~/.gemini/config/skills & ~/.gemini/config/rules -> ~/_agents" -ForegroundColor White
-        if ($WithHooks) {
+        if ($WithHooks -or (Test-Path -LiteralPath $agyHookFile)) {
             Write-Host "  - PreToolUse Hook: ~/.gemini/config/hooks.json" -ForegroundColor White
         }
         Write-Host "  - Optional Global Rules: Add Control orchestrator defaults to ~/.gemini/GEMINI.md (preserved if already present)" -ForegroundColor Gray
     }
 
+    $userInstructionsFile = ""
     if ($setupCopilot) {
         # 2. GitHub Copilot User Level via ~/.agents + inlined ~/.copilot/instructions/
         $copilotAgentsDir = Join-Path $effectiveHome ".agents"
         Create-DirectoryLink -LinkPath $copilotAgentsDir -TargetPath $repoRoot -Overwrite $Force
 
         $copilotInstructionsDir = Join-Path $effectiveHome ".copilot\instructions"
-        if (-not (Test-Path $copilotInstructionsDir)) {
+        if (-not $DryRun -and -not (Test-Path $copilotInstructionsDir)) {
             New-Item -ItemType Directory -Path $copilotInstructionsDir -Force | Out-Null
         }
 
@@ -331,14 +533,12 @@ description: "Universal Clean Code, Clean Architecture, and Zero-Reload Copilot 
 $inlinedBody
 "@
 
-        $nl = [System.Environment]::NewLine
-        [System.IO.File]::WriteAllText($userInstructionsFile, ($instructionContent -replace "`r?`n", $nl), (New-Object System.Text.UTF8Encoding($false)))
-        Write-Host "  [OK] Generated Zero-Reload Copilot user instructions (inlined via .agents): $userInstructionsFile" -ForegroundColor Green
+        Sync-ManagedFile -DestPath $userInstructionsFile -Content $instructionContent -Label "global/.copilot/instructions/agent-skills.instructions.md" -ManifestMap $globalManifest
 
         $srcAgentsDir = Join-Path $repoRoot ".github\agents"
         if (Test-Path -LiteralPath $srcAgentsDir) {
             $copilotAgentsOutDir = Join-Path $effectiveHome ".copilot\agents"
-            if (-not (Test-Path $copilotAgentsOutDir)) {
+            if (-not $DryRun -and -not (Test-Path $copilotAgentsOutDir)) {
                 New-Item -ItemType Directory -Path $copilotAgentsOutDir -Force | Out-Null
             }
             foreach ($agentFile in (Get-ChildItem -LiteralPath $srcAgentsDir -Filter "*.agent.md" -File)) {
@@ -348,36 +548,29 @@ $inlinedBody
                     Replace('`.agents/scripts/', ('`' + $copilotAgentsSlash + '/scripts/')).
                     Replace('`rules/model-tiers.json`', ('`' + $copilotAgentsSlash + '/rules/model-tiers.json`'))
                 $destAgent = Join-Path $copilotAgentsOutDir $agentFile.Name
-                [System.IO.File]::WriteAllText($destAgent, ($agentInlined -replace "`r?`n", $nl), (New-Object System.Text.UTF8Encoding($false)))
+                Sync-ManagedFile -DestPath $destAgent -Content $agentInlined -Label "global/.copilot/agents/$($agentFile.Name)" -ManifestMap $globalManifest
             }
-            Write-Host "  [OK] Provisioned Copilot CLI custom agents: $copilotAgentsOutDir" -ForegroundColor Green
         }
 
-        if ($WithHooks) {
-            $copilotHooksDir = Join-Path $effectiveHome ".copilot\hooks"
-            if (-not (Test-Path $copilotHooksDir)) {
-                New-Item -ItemType Directory -Path $copilotHooksDir -Force | Out-Null
-            }
-            $copilotHookFile = Join-Path $copilotHooksDir "agent-skills-guard.json"
-            if ((Test-Path $copilotHookFile) -and (-not $Force)) {
-                Write-Host "  [SKIP] Copilot global hook already exists: $copilotHookFile (use -Force to overwrite)" -ForegroundColor Yellow
-            } else {
-                $copilotHookObj = [ordered]@{
-                    "version" = 1
-                    "hooks"   = [ordered]@{
-                        "preToolUse" = @(
-                            [ordered]@{
-                                "type"       = "command"
-                                "bash"       = "bash `"$copilotAgentsSlash/scripts/hook-pre-tool-guard.sh`" --format copilot"
-                                "powershell" = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$copilotAgentsSlash/scripts/hook-pre-tool-guard.ps1`" -Format copilot"
-                                "timeoutSec" = 10
-                            }
-                        )
-                    }
+        $copilotHooksDir = Join-Path $effectiveHome ".copilot\hooks"
+        $copilotHookFile = Join-Path $copilotHooksDir "agent-skills-guard.json"
+        if ($WithHooks -or (($Update -or $DryRun) -and (Test-Path -LiteralPath $copilotHookFile))) {
+            $copilotHookObj = [ordered]@{
+                "version" = 1
+                "hooks"   = [ordered]@{
+                    "preToolUse" = @(
+                        [ordered]@{
+                            "type"       = "command"
+                            "bash"       = "bash `"$copilotAgentsSlash/scripts/hook-pre-tool-guard.sh`" --format copilot"
+                            "powershell" = "powershell -NoProfile -ExecutionPolicy Bypass -File `"$copilotAgentsSlash/scripts/hook-pre-tool-guard.ps1`" -Format copilot"
+                            "timeoutSec" = 10
+                        }
+                    )
                 }
-                [System.IO.File]::WriteAllText($copilotHookFile, (($copilotHookObj | ConvertTo-Json -Depth 6) -replace "`r?`n", $nl) + $nl, (New-Object System.Text.UTF8Encoding($false)))
-                Write-Host "  [OK] Provisioned Copilot CLI PreToolUse guardrail hook: $copilotHookFile" -ForegroundColor Green
             }
+            $nl = [System.Environment]::NewLine
+            $copilotHookJson = (($copilotHookObj | ConvertTo-Json -Depth 6) -replace "`r?`n", $nl) + $nl
+            Sync-ManagedFile -DestPath $copilotHookFile -Content $copilotHookJson -Label "global/.copilot/hooks/agent-skills-guard.json" -ManifestMap $globalManifest
         }
 
         Write-Host "`nGitHub Copilot CLI Setup (~/.agents):" -ForegroundColor Cyan
@@ -385,7 +578,7 @@ $inlinedBody
         Write-Host "  - Instructions (Zero-Reload inlined): ~/.copilot/instructions/agent-skills.instructions.md" -ForegroundColor White
         Write-Host "  - Custom Agents: ~/.copilot/agents/*.agent.md (invoke via '/agent')" -ForegroundColor White
         Write-Host "  - Skills: Auto-discovered from ~/.agents/skills" -ForegroundColor White
-        if ($WithHooks) {
+        if ($WithHooks -or (Test-Path -LiteralPath $copilotHookFile)) {
             Write-Host "  - PreToolUse Hook: ~/.copilot/hooks/agent-skills-guard.json" -ForegroundColor White
         }
         Write-Host "  - Double-Injection Note: Copilot CLI combines global + project instructions; use '/instructions' to disable duplicates in repos that also define .github/copilot-instructions.md or AGENTS.md." -ForegroundColor Gray
@@ -402,6 +595,9 @@ $inlinedBody
 "@ -ForegroundColor Gray
     }
 
+    Save-ToolkitManifest -ManifestPath $globalManifestPath -Map $globalManifest
+    Write-SetupSummaryAndInstructions -ScopeMode "Global" -ScopeTarget $effectiveHome -HasDoubleInjection $false -UserInstrPath $userInstructionsFile
+
 } else {
     if (-not $TargetProject) {
         $TargetProject = (Get-Location).Path
@@ -417,7 +613,12 @@ $inlinedBody
         Write-Error "Target project '$targetFullPath' points to (or inside) the agent-skills repository itself ('$repoRoot'). Specify the host project directory with -TargetProject (e.g. '..'), or use -Global to install globally."
         return
     }
-    Write-Host "`nIntegrating into Project: $targetFullPath (Client: $Client, Links: $FolderType)" -ForegroundColor Yellow
+    $projModeLabel = if ($DryRun) { "Dry-Run" } elseif ($Update) { "Update" } else { "Install" }
+    Write-Host "`nIntegrating into Project [$projModeLabel]: $targetFullPath (Client: $Client, Links: $FolderType)" -ForegroundColor Yellow
+
+    $projKeyHash = (Get-StringSha256 ($targetFullPath.ToLowerInvariant())).Substring(0, 16)
+    $projManifestPath = Join-Path $effectiveHome ".agent-skills-manifests\$projKeyHash.json"
+    $projManifest = Load-ToolkitManifest $projManifestPath
 
     # 1. Create _agents (AGY) and/or .agents (Copilot) directory links
     $folderNames = @()
@@ -429,93 +630,55 @@ $inlinedBody
         Create-DirectoryLink -LinkPath $linkPath -TargetPath $repoRoot -Overwrite $Force
     }
 
+    $hasGlobalCopilotInstr = $false
     # 2. Setup .github/copilot-instructions.md, path-specific .github/instructions/, and optional hooks
     if ($setupCopilot) {
         $globalCopilotInstr = Join-Path $effectiveHome ".copilot\instructions\agent-skills.instructions.md"
-        $hasGlobalCopilotInstr = $false
         try { $hasGlobalCopilotInstr = Test-Path -LiteralPath $globalCopilotInstr -ErrorAction SilentlyContinue } catch { $hasGlobalCopilotInstr = $false }
         if ($hasGlobalCopilotInstr) {
             Write-Host "  [WARN] Double-Injection Notice: Global Copilot instructions also exist at '$globalCopilotInstr'. Copilot CLI combines global + project instructions (and AGENTS.md); toggle duplicates with '/instructions' if needed." -ForegroundColor Yellow
         }
 
         $githubDir = Join-Path $targetFullPath ".github"
-        if (-not (Test-Path $githubDir)) {
-            New-Item -ItemType Directory -Path $githubDir -Force | Out-Null
-        }
-
         $destCopilot = Join-Path $githubDir "copilot-instructions.md"
-        if ((Test-Path $destCopilot) -and (-not $Force)) {
-            Write-Host "  [SKIP] .github/copilot-instructions.md already exists (use -Force to overwrite)" -ForegroundColor Yellow
-        } else {
-            Copy-Item -LiteralPath $copilotTemplate -Destination $destCopilot -Force
-            Write-Host "  [OK] Provisioned $destCopilot (configured for .agents/)" -ForegroundColor Green
-        }
+        $copilotBody = Get-Content -LiteralPath $copilotTemplate -Raw -Encoding UTF8
+        Sync-ManagedFile -DestPath $destCopilot -Content $copilotBody -Label ".github/copilot-instructions.md" -ManifestMap $projManifest
 
         $srcInstrDir = Join-Path $repoRoot ".github\instructions"
         if (Test-Path -LiteralPath $srcInstrDir) {
             $destInstrDir = Join-Path $githubDir "instructions"
-            if (-not (Test-Path $destInstrDir)) {
-                New-Item -ItemType Directory -Path $destInstrDir -Force | Out-Null
-            }
             foreach ($instrFile in (Get-ChildItem -LiteralPath $srcInstrDir -Filter "*.instructions.md" -File)) {
                 $destFile = Join-Path $destInstrDir $instrFile.Name
-                if ((Test-Path $destFile) -and (-not $Force)) {
-                    Write-Host "  [SKIP] .github/instructions/$($instrFile.Name) already exists" -ForegroundColor Yellow
-                } else {
-                    Copy-Item -LiteralPath $instrFile.FullName -Destination $destFile -Force
-                    Write-Host "  [OK] Provisioned path-specific instruction: .github/instructions/$($instrFile.Name)" -ForegroundColor Green
-                }
+                $instrBody = Get-Content -LiteralPath $instrFile.FullName -Raw -Encoding UTF8
+                Sync-ManagedFile -DestPath $destFile -Content $instrBody -Label ".github/instructions/$($instrFile.Name)" -ManifestMap $projManifest
             }
         }
 
         $srcAgentsDir = Join-Path $repoRoot ".github\agents"
         if (Test-Path -LiteralPath $srcAgentsDir) {
             $destAgentsDir = Join-Path $githubDir "agents"
-            if (-not (Test-Path $destAgentsDir)) {
-                New-Item -ItemType Directory -Path $destAgentsDir -Force | Out-Null
-            }
             foreach ($agentFile in (Get-ChildItem -LiteralPath $srcAgentsDir -Filter "*.agent.md" -File)) {
                 $destAgent = Join-Path $destAgentsDir $agentFile.Name
-                if ((Test-Path $destAgent) -and (-not $Force)) {
-                    Write-Host "  [SKIP] .github/agents/$($agentFile.Name) already exists" -ForegroundColor Yellow
-                } else {
-                    Copy-Item -LiteralPath $agentFile.FullName -Destination $destAgent -Force
-                    Write-Host "  [OK] Provisioned Copilot custom agent: .github/agents/$($agentFile.Name)" -ForegroundColor Green
-                }
+                $agentBody = Get-Content -LiteralPath $agentFile.FullName -Raw -Encoding UTF8
+                Sync-ManagedFile -DestPath $destAgent -Content $agentBody -Label ".github/agents/$($agentFile.Name)" -ManifestMap $projManifest
             }
         }
 
-        if ($WithHooks) {
-            $srcCopilotHook = Join-Path $repoRoot "hooks\copilot-guard.json"
-            if (Test-Path -LiteralPath $srcCopilotHook) {
-                $destHooksDir = Join-Path $githubDir "hooks"
-                if (-not (Test-Path $destHooksDir)) {
-                    New-Item -ItemType Directory -Path $destHooksDir -Force | Out-Null
-                }
-                $destHook = Join-Path $destHooksDir "agent-skills-guard.json"
-                if ((Test-Path $destHook) -and (-not $Force)) {
-                    Write-Host "  [SKIP] .github/hooks/agent-skills-guard.json already exists (use -Force to overwrite)" -ForegroundColor Yellow
-                } else {
-                    Copy-Item -LiteralPath $srcCopilotHook -Destination $destHook -Force
-                    Write-Host "  [OK] Provisioned Copilot CLI PreToolUse guardrail hook: $destHook" -ForegroundColor Green
-                }
-            }
+        $destHooksDir = Join-Path $githubDir "hooks"
+        $destHook = Join-Path $destHooksDir "agent-skills-guard.json"
+        $srcCopilotHook = Join-Path $repoRoot "hooks\copilot-guard.json"
+        if (($WithHooks -or (($Update -or $DryRun) -and (Test-Path -LiteralPath $destHook))) -and (Test-Path -LiteralPath $srcCopilotHook)) {
+            $hookBody = Get-Content -LiteralPath $srcCopilotHook -Raw -Encoding UTF8
+            Sync-ManagedFile -DestPath $destHook -Content $hookBody -Label ".github/hooks/agent-skills-guard.json" -ManifestMap $projManifest
         }
     }
 
-    if ($setupAgy -and $WithHooks) {
+    $destAgyHook = Join-Path $targetFullPath ".agent\hooks.json"
+    if ($setupAgy -and ($WithHooks -or (($Update -or $DryRun) -and (Test-Path -LiteralPath $destAgyHook)))) {
         $isWindowsHost = ($env:OS -eq 'Windows_NT') -or ([System.Environment]::OSVersion.Platform -eq 'Win32NT')
         $srcAgyHook = Join-Path $repoRoot "hooks\agy-guard.json"
-        $destAgyHookDir = Join-Path $targetFullPath ".agent"
-        if (-not (Test-Path $destAgyHookDir)) {
-            New-Item -ItemType Directory -Path $destAgyHookDir -Force | Out-Null
-        }
-        $destAgyHook = Join-Path $destAgyHookDir "hooks.json"
-        if ((Test-Path $destAgyHook) -and (-not $Force)) {
-            Write-Host "  [SKIP] .agent/hooks.json already exists (use -Force to overwrite)" -ForegroundColor Yellow
-        } elseif ($isWindowsHost -and (Test-Path -LiteralPath $srcAgyHook)) {
-            Copy-Item -LiteralPath $srcAgyHook -Destination $destAgyHook -Force
-            Write-Host "  [OK] Provisioned AGY PreToolUse guardrail hook: $destAgyHook" -ForegroundColor Green
+        $agyHookContent = if ($isWindowsHost -and (Test-Path -LiteralPath $srcAgyHook)) {
+            Get-Content -LiteralPath $srcAgyHook -Raw -Encoding UTF8
         } else {
             $agyProjHookObj = [ordered]@{
                 "agent-skills-guard" = [ordered]@{
@@ -534,12 +697,12 @@ $inlinedBody
                 }
             }
             $nl = [System.Environment]::NewLine
-            [System.IO.File]::WriteAllText($destAgyHook, (($agyProjHookObj | ConvertTo-Json -Depth 6) -replace "`r?`n", $nl) + $nl, (New-Object System.Text.UTF8Encoding($false)))
-            Write-Host "  [OK] Provisioned AGY PreToolUse guardrail hook: $destAgyHook" -ForegroundColor Green
+            (($agyProjHookObj | ConvertTo-Json -Depth 6) -replace "`r?`n", $nl) + $nl
         }
+        Sync-ManagedFile -DestPath $destAgyHook -Content $agyHookContent -Label ".agent/hooks.json" -ManifestMap $projManifest
     }
 
-    # 3. Optional: Bootstrap Living Modular Documentation (-InitDocs)
+    # 3. Optional: Bootstrap Living Modular Documentation (-InitDocs, never overwritten in -Update mode)
     if ($InitDocs) {
         Write-Host "`nBootstrapping Living Modular Documentation in Target Project..." -ForegroundColor Yellow
         $projectName = Split-Path -Leaf $targetFullPath
@@ -557,16 +720,17 @@ $inlinedBody
 
         foreach ($subDir in @("docs\features", "docs\concepts\drafts", "docs\concepts\archive", "docs\architecture\modules")) {
             $fullSubDir = Join-Path $targetFullPath $subDir
-            if (-not (Test-Path $fullSubDir)) {
+            if (-not $DryRun -and -not (Test-Path $fullSubDir)) {
                 New-Item -ItemType Directory -Path $fullSubDir -Force | Out-Null
                 Write-Host "  [OK] Created directory: $subDir" -ForegroundColor Green
             }
         }
 
         $archFile = Join-Path $targetFullPath "ARCHITECTURE.md"
-        if ((Test-Path $archFile) -and (-not $Force)) {
-            Write-Host "  [SKIP] ARCHITECTURE.md already exists" -ForegroundColor Yellow
-        } else {
+        if ((Test-Path $archFile) -and ($Update -or -not $Force)) {
+            if ($Update) { $script:SummaryProtected.Add("ARCHITECTURE.md") }
+            Write-Host "  [PROTECTED] ARCHITECTURE.md already exists (project-owned doc preserved)" -ForegroundColor Yellow
+        } elseif (-not $DryRun) {
             $archContent = @"
 # System Architecture Baseline: $projectName
 
@@ -589,12 +753,15 @@ Dependencies point strictly inward:
             $nl = [System.Environment]::NewLine
             [System.IO.File]::WriteAllText($archFile, ($archContent -replace "`r?`n", $nl), (New-Object System.Text.UTF8Encoding($false)))
             Write-Host "  [OK] Scaffolded ARCHITECTURE.md (Stack: $detectedStacks)" -ForegroundColor Green
+        } else {
+            Write-Host "  [DRY-RUN: CREATE] ARCHITECTURE.md" -ForegroundColor Cyan
         }
 
         $roadmapFile = Join-Path $targetFullPath "docs\ROADMAP.md"
-        if ((Test-Path $roadmapFile) -and (-not $Force)) {
-            Write-Host "  [SKIP] docs/ROADMAP.md already exists" -ForegroundColor Yellow
-        } else {
+        if ((Test-Path $roadmapFile) -and ($Update -or -not $Force)) {
+            if ($Update) { $script:SummaryProtected.Add("docs/ROADMAP.md") }
+            Write-Host "  [PROTECTED] docs/ROADMAP.md already exists (project-owned doc preserved)" -ForegroundColor Yellow
+        } elseif (-not $DryRun) {
             $roadmapContent = @"
 # Project Roadmap & Living Feature Index (``docs/ROADMAP.md``)
 
@@ -611,8 +778,12 @@ Dependencies point strictly inward:
             $nl = [System.Environment]::NewLine
             [System.IO.File]::WriteAllText($roadmapFile, ($roadmapContent -replace "`r?`n", $nl), (New-Object System.Text.UTF8Encoding($false)))
             Write-Host "  [OK] Scaffolded docs/ROADMAP.md" -ForegroundColor Green
+        } else {
+            Write-Host "  [DRY-RUN: CREATE] docs/ROADMAP.md" -ForegroundColor Cyan
         }
     }
+
+    Save-ToolkitManifest -ManifestPath $projManifestPath -Map $projManifest
 
     Write-Host "`nProject Integration Complete!" -ForegroundColor Green
     if ($FolderType -eq '_agents' -or $FolderType -eq 'both') {
@@ -621,4 +792,5 @@ Dependencies point strictly inward:
     if ($FolderType -eq '.agents' -or $FolderType -eq 'both') {
         Write-Host "  - GitHub Copilot: Discovers skills via .agents/skills and instructions via .github/copilot-instructions.md" -ForegroundColor White
     }
+    Write-SetupSummaryAndInstructions -ScopeMode "Project" -ScopeTarget $targetFullPath -HasDoubleInjection ($hasGlobalCopilotInstr -or (Test-Path -LiteralPath (Join-Path $targetFullPath "AGENTS.md"))) -UserInstrPath ""
 }

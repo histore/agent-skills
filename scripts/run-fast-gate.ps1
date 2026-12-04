@@ -39,6 +39,12 @@ param(
     [int]$MaxDiffLines = 400,
 
     [Parameter(Mandatory = $false)]
+    [string]$SpecId,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$RecordTelemetry,
+
+    [Parameter(Mandatory = $false)]
     [switch]$JsonOutput
 )
 
@@ -144,40 +150,51 @@ $buildSuccess = $true
 $testSuccess = $true
 $lintSuccess = $true
 $bypassedNoCode = $false
+$wtFiles = @()
+$isGitRepo = $false
+
+try {
+    if ((git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null) -eq "true") {
+        $isGitRepo = $true
+        $gitStatus = git -C $ProjectRoot status --porcelain 2>$null
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($gitStatus)) {
+            $wtSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($line in ($gitStatus -split "`r?`n")) {
+                if ([string]::IsNullOrWhiteSpace($line) -or $line.Length -lt 3) { continue }
+                $rawPath = $line.Substring(2).Trim()
+                if ($rawPath -match '->') {
+                    $rawPath = ($rawPath -split '->')[-1].Trim()
+                }
+                $rawPath = $rawPath.Trim('"').Replace('\', '/')
+                if (-not [string]::IsNullOrWhiteSpace($rawPath) -and $rawPath -notmatch '^(\.agents|_agents)/') {
+                    [void]$wtSet.Add($rawPath)
+                }
+            }
+            $wtFiles = @($wtSet)
+        }
+    }
+} catch {}
 
 if ($stackInfo.stack -ne "unknown") {
     # Change-Detection-Guard: bypass build & test if no executable code was modified in working tree
-    if (-not $Force -and -not $env:CI -and -not $env:GITHUB_ACTIONS) {
-        try {
-            $gitStatus = git -C $ProjectRoot status --porcelain 2>$null
-            if ($LASTEXITCODE -eq 0) {
-                if ([string]::IsNullOrWhiteSpace($gitStatus)) {
-                    $bypassedNoCode = $true
-                } else {
-                    $statusLines = $gitStatus -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-                    $hasExecutableCode = $false
-                    $codeExtRegex = '\.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|swift|rb|php|scala|dart|zig|sql|ps1|psm1|psd1|sh|bash|bat|cmd)$'
-                    $manifestRegex = '^(Cargo\.(toml|lock)|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|.*\.csproj|.*\.fsproj|.*\.sln|Directory\.Build\.(props|targets)|pyproject\.toml|requirements\.txt|Pipfile|go\.(mod|sum)|pom\.xml|(build|settings)\.gradle(\.kts)?|libs\.versions\.toml|AndroidManifest\.xml|CMakeLists\.txt|CMakePresets\.json|meson\.build|.*\.vcxproj|Makefile|GNUmakefile|qmldir|.*\.qmlproject)$'
+    if (-not $Force -and -not $env:CI -and -not $env:GITHUB_ACTIONS -and $isGitRepo) {
+        if ($wtFiles.Count -eq 0) {
+            $bypassedNoCode = $true
+        } else {
+            $hasExecutableCode = $false
+            $codeExtRegex = '\.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|swift|rb|php|scala|dart|zig|sql|ps1|psm1|psd1|sh|bash|bat|cmd)$'
+            $manifestRegex = '^(Cargo\.(toml|lock)|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|.*\.csproj|.*\.fsproj|.*\.sln|Directory\.Build\.(props|targets)|pyproject\.toml|requirements\.txt|Pipfile|go\.(mod|sum)|pom\.xml|(build|settings)\.gradle(\.kts)?|libs\.versions\.toml|AndroidManifest\.xml|CMakeLists\.txt|CMakePresets\.json|meson\.build|.*\.vcxproj|Makefile|GNUmakefile|qmldir|.*\.qmlproject)$'
 
-                    foreach ($line in $statusLines) {
-                        $rawPath = $line.Substring(2).Trim()
-                        if ($rawPath -match '->') {
-                            $rawPath = ($rawPath -split '->')[-1].Trim()
-                        }
-                        $rawPath = $rawPath.Trim('"')
-                        $fileName = [System.IO.Path]::GetFileName($rawPath)
-                        if ($fileName -match $codeExtRegex -or $fileName -match $manifestRegex) {
-                            $hasExecutableCode = $true
-                            break
-                        }
-                    }
-                    if (-not $hasExecutableCode) {
-                        $bypassedNoCode = $true
-                    }
+            foreach ($rawPath in $wtFiles) {
+                $fileName = [System.IO.Path]::GetFileName($rawPath)
+                if ($fileName -match $codeExtRegex -or $fileName -match $manifestRegex) {
+                    $hasExecutableCode = $true
+                    break
                 }
             }
-        } catch {
-            $bypassedNoCode = $false
+            if (-not $hasExecutableCode) {
+                $bypassedNoCode = $true
+            }
         }
     }
 
@@ -211,6 +228,12 @@ if ($buildSuccess -and $testSuccess -and $lintSuccess -and -not $SkipGuardrails)
     if (Test-Path $archScript) {
         try {
             $archRes = & $archScript -TargetPath $ProjectRoot -WorkingTree -JsonOutput | ConvertFrom-Json
+            $archWarnCount = 0
+            foreach ($vw in ($archRes.violations | Where-Object { $_.Severity -eq "Warning" })) {
+                $warnings.Add("[CleanArch:$($vw.Type)] $($vw.File):$($vw.Line) - $($vw.Message)")
+                $archWarnCount++
+                if ($archWarnCount -ge 5) { break }
+            }
             if ($archRes.status -eq "fail") {
                 $guardrailsSuccess = $false
                 $failedStep = "CleanArchitecture"
@@ -254,16 +277,6 @@ if ($buildSuccess -and $testSuccess -and $lintSuccess -and -not $SkipGuardrails)
 
     $cppQtScript = Join-Path $scriptDir "lint-cpp-qt-contracts.ps1"
     if ($guardrailsSuccess -and (Test-Path $cppQtScript)) {
-        $wtFiles = @()
-        try {
-            if ((git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null) -eq "true") {
-                $wtFiles += (git -C $ProjectRoot diff --name-only --cached 2>$null) -split "`r?`n"
-                $wtFiles += (git -C $ProjectRoot diff --name-only 2>$null) -split "`r?`n"
-                $wtFiles += (git -C $ProjectRoot ls-files --others --exclude-standard 2>$null) -split "`r?`n"
-                $wtFiles = @($wtFiles | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
-            }
-        } catch {}
-
         $hasQmlScope = ($stackInfo.language -eq "qml") -or (@($wtFiles | Where-Object { $_ -match '(?i)\.qml$' }).Count -gt 0)
         if ($hasQmlScope) {
             try {
@@ -321,7 +334,16 @@ if ($buildSuccess -and $testSuccess -and $lintSuccess -and -not $SkipGuardrails)
         }
     }
 
-    # 3b. Diff-Size-Guardrail (FEAT-GOV-002 AC-3: Warning only when executable code diff exceeds MaxDiffLines)
+    # 3b. Diff-Size & No-Test-Delta Guardrails (FEAT-GOV-002 AC-3 + Zero-Token TDD delta check)
+    $testPathPattern = '(?i)((^|[\\/])(tests?|androidTest|commonTest|jvmTest|desktopTest|androidUnitTest|androidInstrumentedTest|iosTest|jsTest|wasmJsTest|nativeTest|specs?|__tests__|evals)[\\/]|(test|spec)\.[a-z0-9]+$|Test\.(kt|java|cpp|cc|cxx|cs)$|tst_.*\.(cpp|qml)$|_test\.[a-z0-9]+$|eval-cases\.json$|test-skills\.(ps1|sh)$)'
+    if (-not $bypassedNoCode -and $wtFiles.Count -gt 0) {
+        $codeExtSimple = '\.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|c|cpp|cc|cxx|h|hpp|hxx|qml|swift|rb|php|scala|dart|zig|ps1|psm1|sh)$'
+        $changedProdCode = @($wtFiles | Where-Object { $_ -match $codeExtSimple -and $_ -notmatch $testPathPattern })
+        $changedTests = @($wtFiles | Where-Object { $_ -match $testPathPattern })
+        if ($changedProdCode.Count -gt 0 -and $changedTests.Count -eq 0) {
+            $warnings.Add("[NoTestDelta] Production code modified without corresponding test file changes in working tree ($($changedProdCode.Count) file(s)).")
+        }
+    }
     if (-not $bypassedNoCode -and $MaxDiffLines -gt 0) {
         try {
             $numstatLines = git -C $ProjectRoot diff --numstat HEAD 2>$null
@@ -345,18 +367,29 @@ if ($buildSuccess -and $testSuccess -and $lintSuccess -and -not $SkipGuardrails)
         } catch {}
     }
 
-    # 3c. AC-* Traceability Check (FEAT-GOV-002 AC-1/AC-2: Stage-1 Fail when active APPROVED/IN_PROGRESS FEAT-*.md has uncovered AC-* IDs)
+    # 3c. AC-* Traceability Check (Scoped to IN_PROGRESS specs, working-tree-modified APPROVED specs, or explicit -SpecId)
     if ($guardrailsSuccess -and -not $bypassedNoCode) {
         $featuresDir = Join-Path $ProjectRoot "docs\features"
         if (Test-Path $featuresDir) {
+            $wtRelSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($wf in $wtFiles) { [void]$wtRelSet.Add($wf.Replace('\', '/')) }
             $activeSpecs = Get-ChildItem -Path $featuresDir -Filter "FEAT-*.md" -File -ErrorAction SilentlyContinue | Where-Object {
                 $rawSpec = Get-Content -Path $_.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
-                $rawSpec -match '(?m)^status:\s*(APPROVED|IN_PROGRESS)\b'
+                $relSpecPath = $_.FullName.Substring($ProjectRoot.Length).TrimStart('\', '/').Replace('\', '/')
+                if ($SpecId) {
+                    ($rawSpec -match "(?m)^id:\s*$([regex]::Escape($SpecId))\b") -or ($_.Name -like "${SpecId}*")
+                } elseif ($rawSpec -match '(?m)^status:\s*IN_PROGRESS\b') {
+                    $true
+                } elseif (($rawSpec -match '(?m)^status:\s*APPROVED\b') -and ($wtRelSet.Contains($relSpecPath) -or -not $isGitRepo)) {
+                    $true
+                } else {
+                    $false
+                }
             }
             if ($activeSpecs) {
                 $testFiles = Get-ChildItem -Path $ProjectRoot -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
                     $_.FullName -notmatch '[\\/](node_modules|target|bin|obj|\.git|_agents|\.agents|dist|build)[\\/]' -and
-                    ($_.FullName -match '(?i)([\\/](tests?|androidTest|commonTest|jvmTest|desktopTest|androidUnitTest|androidInstrumentedTest|iosTest|jsTest|wasmJsTest|nativeTest|specs?|__tests__|evals)[\\/]|(test|spec)\.[a-z0-9]+$|Test\.(kt|java|cpp|cc|cxx)$|tst_.*\.(cpp|qml)$|_test\.[a-z0-9]+$|eval-cases\.json$|test-skills\.(ps1|sh)$)')
+                    ($_.FullName -match $testPathPattern)
                 }
                 $testCorpus = ""
                 if ($testFiles) {
@@ -387,6 +420,16 @@ if ($buildSuccess -and $testSuccess -and $lintSuccess -and -not $SkipGuardrails)
 
 $sw.Stop()
 $overallPass = ($buildSuccess -and $testSuccess -and $lintSuccess -and $guardrailsSuccess)
+
+if ($RecordTelemetry) {
+    $telScript = Join-Path $scriptDir "record-telemetry.ps1"
+    if (Test-Path $telScript) {
+        $telStatus = if ($bypassedNoCode) { "bypassed" } elseif ($overallPass) { "success" } else { "failed" }
+        try {
+            & $telScript -Phase "FastGate" -Event "phase_end" -Status $telStatus -DurationMs ([int]$sw.ElapsedMilliseconds) | Out-Null
+        } catch {}
+    }
+}
 
 $result = [ordered]@{
     status = if ($overallPass) { "pass" } else { "fail" }

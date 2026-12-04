@@ -2022,6 +2022,82 @@ else
     assert_condition 1 "FEAT-EFF-002 Phase 3: record-telemetry.sh and show-telemetry.sh track and summarize context_hygiene_summary" "Unexpected telemetry summary: $TEL_OUT_61"
 fi
 
+# 62. Validating Workflow Optimization Levers & Safe Setup Upgrade Mode
+echo -e "\n\033[33m62. Validating Workflow Optimization Levers & Safe Setup Upgrade Mode...\033[0m"
+TEMP_OPT62=$(mktemp -d 2>/dev/null || mktemp -d -t 'opt62')
+mkdir -p "$TEMP_OPT62/src" "$TEMP_OPT62/tests" "$TEMP_OPT62/docs/features" "$TEMP_OPT62/home" "$TEMP_OPT62/proj"
+git -C "$TEMP_OPT62" init -q 2>/dev/null || true
+git -C "$TEMP_OPT62" config user.email "test@example.com" 2>/dev/null || true
+git -C "$TEMP_OPT62" config user.name "Test" 2>/dev/null || true
+cat << 'EOF' > "$TEMP_OPT62/docs/features/FEAT-BACKLOG-001.md"
+---
+id: FEAT-BACKLOG-001
+status: APPROVED
+---
+- [ ] **AC-1**: future work
+EOF
+echo 'export const ping = () => true;' > "$TEMP_OPT62/src/app.ts"
+git -C "$TEMP_OPT62" add . 2>/dev/null || true
+git -C "$TEMP_OPT62" commit -m "init" -q 2>/dev/null || true
+
+cat << 'EOF' > "$TEMP_OPT62/src/app.ts"
+export class Service {
+  run() {
+    if (true) {
+      if (true) {
+        if (true) {
+          if (true) {
+            if (true) {
+              return 1;
+            }
+          }
+        }
+      }
+    }
+    return 0;
+  }
+}
+export const helper = (a: string,
+  b: number): boolean => true;
+EOF
+
+FG_RES62=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" --project-root "$TEMP_OPT62" --skip-lint --json 2>/dev/null || true)
+if echo "$FG_RES62" | grep -q '"status":"pass"' && echo "$FG_RES62" | grep -q '\[NoTestDelta\]' && echo "$FG_RES62" | grep -q '\[CleanArch:DeepNesting\]'; then
+    assert_condition 0 "run-fast-gate.sh ignores unmodified APPROVED backlog specs, emits [NoTestDelta], and forwards 2-space DeepNesting warnings" "FG_RES62=$FG_RES62"
+else
+    assert_condition 1 "run-fast-gate.sh ignores unmodified APPROVED backlog specs, emits [NoTestDelta], and forwards 2-space DeepNesting warnings" "FG_RES62=$FG_RES62"
+fi
+
+OUT_RES62=$(bash "$REPO_ROOT/scripts/get-code-outline.sh" "$TEMP_OPT62/src/app.ts" --repo-root "$TEMP_OPT62" --json 2>/dev/null || true)
+if echo "$OUT_RES62" | grep -q 'export class Service' && echo "$OUT_RES62" | grep -q 'run()' && echo "$OUT_RES62" | grep -q 'export const helper = (a: string, b: number): boolean'; then
+    assert_condition 0 "get-code-outline.sh extracts TS class methods, export const arrow functions, and multi-line signatures" "OUT_RES62=$OUT_RES62"
+else
+    assert_condition 1 "get-code-outline.sh extracts TS class methods, export const arrow functions, and multi-line signatures" "OUT_RES62=$OUT_RES62"
+fi
+
+bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --project "$TEMP_OPT62/proj" --client copilot --init-docs --user-home "$TEMP_OPT62/home" >/dev/null 2>&1 || true
+printf '# Custom Architecture\nKeep me untouched.\n' > "$TEMP_OPT62/proj/ARCHITECTURE.md"
+printf '# Custom Copilot Rules\n' > "$TEMP_OPT62/proj/.github/copilot-instructions.md"
+DRY_OUT62=$(bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --project "$TEMP_OPT62/proj" --client copilot --init-docs --update --dry-run --user-home "$TEMP_OPT62/home" 2>&1 || true)
+UPD_OUT62=$(bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --project "$TEMP_OPT62/proj" --client copilot --init-docs --update --user-home "$TEMP_OPT62/home" 2>&1 || true)
+ARCH_OK1=false
+CUSTOM_OK1=false
+grep -q 'Keep me untouched' "$TEMP_OPT62/proj/ARCHITECTURE.md" && ARCH_OK1=true
+grep -q 'Custom Copilot Rules' "$TEMP_OPT62/proj/.github/copilot-instructions.md" && CUSTOM_OK1=true
+bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --project "$TEMP_OPT62/proj" --client copilot --init-docs --update --force --user-home "$TEMP_OPT62/home" >/dev/null 2>&1 || true
+ARCH_OK2=false
+BAK_OK=false
+UPD_OK=false
+grep -q 'Keep me untouched' "$TEMP_OPT62/proj/ARCHITECTURE.md" && ARCH_OK2=true
+[ -f "$TEMP_OPT62/proj/.github/copilot-instructions.md.bak" ] && BAK_OK=true
+grep -q 'GitHub Copilot Instructions' "$TEMP_OPT62/proj/.github/copilot-instructions.md" && UPD_OK=true
+rm -rf "$TEMP_OPT62"
+if echo "$DRY_OUT62" | grep -q 'Dry-Run' && echo "$UPD_OUT62" | grep -q 'CUSTOMIZED' && [ "$ARCH_OK1" = true ] && [ "$CUSTOM_OK1" = true ] && [ "$ARCH_OK2" = true ] && [ "$BAK_OK" = true ] && [ "$UPD_OK" = true ]; then
+    assert_condition 0 "setup-agent-skills.sh --update/--dry-run protects ARCHITECTURE.md, preserves customized files, and creates .bak on --update --force" "Setup update test failed"
+else
+    assert_condition 1 "setup-agent-skills.sh --update/--dry-run protects ARCHITECTURE.md, preserves customized files, and creates .bak on --update --force" "arch1=$ARCH_OK1 custom1=$CUSTOM_OK1 arch2=$ARCH_OK2 bak=$BAK_OK upd=$UPD_OK"
+fi
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

@@ -11,6 +11,8 @@ SKIP_LINT=false
 SKIP_GUARDRAILS=false
 FORCE=false
 MAX_DIFF_LINES=400
+SPEC_ID=""
+RECORD_TELEMETRY=false
 JSON_OUTPUT=false
 
 while [[ $# -gt 0 ]]; do
@@ -29,6 +31,18 @@ while [[ $# -gt 0 ]]; do
       ;;
     --force|-f)
       FORCE=true
+      shift
+      ;;
+    --record-telemetry)
+      RECORD_TELEMETRY=true
+      shift
+      ;;
+    --spec-id)
+      SPEC_ID="${2:-}"
+      shift 2
+      ;;
+    --spec-id=*)
+      SPEC_ID="${1#*=}"
       shift
       ;;
     --max-diff-lines)
@@ -174,29 +188,40 @@ run_step() {
 }
 
 BYPASSED_NO_CODE=false
-if [[ "$FORCE" != "true" && -z "${CI:-}" && -z "${GITHUB_ACTIONS:-}" && "$STACK" != "unknown" ]]; then
-  if command -v git &>/dev/null; then
-    GIT_STATUS=$(git -C "$PROJECT_ROOT" status --porcelain 2>/dev/null || true)
-    if [[ -z "$GIT_STATUS" ]]; then
-      BYPASSED_NO_CODE=true
-    else
-      HAS_CODE=false
-      while IFS= read -r line; do
-        [[ -z "$line" ]] && continue
-        FILE_PATH="${line:3}"
-        [[ "$FILE_PATH" =~ "->" ]] && FILE_PATH="${FILE_PATH##*-> }"
-        FILE_PATH="${FILE_PATH%\"}"
-        FILE_PATH="${FILE_PATH#\"}"
-        FILE_NAME="$(basename "$FILE_PATH")"
-        if [[ "$FILE_NAME" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|swift|rb|php|scala|dart|zig|sql|ps1|psm1|psd1|sh|bash|bat|cmd)$ ]] || \
-           [[ "$FILE_NAME" =~ ^(Cargo\.(toml|lock)|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|.*\.csproj|.*\.fsproj|.*\.sln|Directory\.Build\.(props|targets)|pyproject\.toml|requirements\.txt|Pipfile|go\.(mod|sum)|pom\.xml|(build|settings)\.gradle(\.kts)?|libs\.versions\.toml|AndroidManifest\.xml|CMakeLists\.txt|CMakePresets\.json|meson\.build|.*\.vcxproj|Makefile|GNUmakefile|qmldir|.*\.qmlproject)$ ]]; then
-          HAS_CODE=true
-          break
-        fi
-      done <<< "$GIT_STATUS"
-      if [[ "$HAS_CODE" != "true" ]]; then
-        BYPASSED_NO_CODE=true
+IS_GIT_REPO=false
+WT_FILES=""
+if command -v git &>/dev/null && [[ "$(git -C "$PROJECT_ROOT" rev-parse --is-inside-work-tree 2>/dev/null || true)" == "true" ]]; then
+  IS_GIT_REPO=true
+  GIT_STATUS=$(git -C "$PROJECT_ROOT" status --porcelain 2>/dev/null || true)
+  if [[ -n "$GIT_STATUS" ]]; then
+    WT_FILES=$(while IFS= read -r line; do
+      [[ -z "$line" ]] && continue
+      fp="${line:3}"
+      [[ "$fp" =~ "->" ]] && fp="${fp##*-> }"
+      fp="${fp%\"}"
+      fp="${fp#\"}"
+      fp="${fp//\\//}"
+      [[ -n "$fp" && ! "$fp" =~ ^(\.agents|_agents)/ ]] && printf '%s\n' "$fp"
+    done <<< "$GIT_STATUS" | awk '!seen[$0]++')
+  fi
+fi
+
+if [[ "$FORCE" != "true" && -z "${CI:-}" && -z "${GITHUB_ACTIONS:-}" && "$STACK" != "unknown" && "$IS_GIT_REPO" == "true" ]]; then
+  if [[ -z "$WT_FILES" ]]; then
+    BYPASSED_NO_CODE=true
+  else
+    HAS_CODE=false
+    while IFS= read -r FILE_PATH; do
+      [[ -z "$FILE_PATH" ]] && continue
+      FILE_NAME="$(basename "$FILE_PATH")"
+      if [[ "$FILE_NAME" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|swift|rb|php|scala|dart|zig|sql|ps1|psm1|psd1|sh|bash|bat|cmd)$ ]] || \
+         [[ "$FILE_NAME" =~ ^(Cargo\.(toml|lock)|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|.*\.csproj|.*\.fsproj|.*\.sln|Directory\.Build\.(props|targets)|pyproject\.toml|requirements\.txt|Pipfile|go\.(mod|sum)|pom\.xml|(build|settings)\.gradle(\.kts)?|libs\.versions\.toml|AndroidManifest\.xml|CMakeLists\.txt|CMakePresets\.json|meson\.build|.*\.vcxproj|Makefile|GNUmakefile|qmldir|.*\.qmlproject)$ ]]; then
+        HAS_CODE=true
+        break
       fi
+    done <<< "$WT_FILES"
+    if [[ "$HAS_CODE" != "true" ]]; then
+      BYPASSED_NO_CODE=true
     fi
   fi
 fi
@@ -235,7 +260,23 @@ if [[ "$OVERALL_PASS" == "true" && "$SKIP_GUARDRAILS" == "false" ]]; then
   fi
   if [[ -f "${SCRIPT_DIR}/lint-clean-architecture.sh" ]]; then
     ARCH_OUT=""
-    if ! ARCH_OUT=$(bash "${SCRIPT_DIR}/lint-clean-architecture.sh" "$PROJECT_ROOT" --working-tree --json 2>&1); then
+    ARCH_RC=0
+    ARCH_OUT=$(bash "${SCRIPT_DIR}/lint-clean-architecture.sh" "$PROJECT_ROOT" --working-tree --json 2>&1) || ARCH_RC=$?
+    if [[ -n "$PY_BIN" && -n "$ARCH_OUT" ]]; then
+      ARCH_WARNS=$("$PY_BIN" - "$ARCH_OUT" << 'EOF' 2>/dev/null || true
+import json, sys
+try:
+    d = json.loads(sys.argv[1])
+    warns = [f"[CleanArch:{v.get('Type', v.get('type', 'Warning'))}] {v.get('File', v.get('file', ''))}:{v.get('Line', v.get('line', 0))} - {v.get('Message', v.get('message', ''))}" for v in d.get('violations', []) if v.get('Severity', v.get('severity')) == 'Warning']
+    for w in warns[:5]:
+        print(w)
+except Exception:
+    pass
+EOF
+      )
+      [[ -n "$ARCH_WARNS" ]] && WARNINGS_LOG+="${ARCH_WARNS}"$'\n'
+    fi
+    if [[ $ARCH_RC -ne 0 ]]; then
       OVERALL_PASS=false
       FAILED_STEP="CleanArchitecture"
       if [[ -n "$PY_BIN" ]]; then
@@ -357,15 +398,6 @@ EOF
   }
 
   if [[ "$OVERALL_PASS" == "true" && -f "${SCRIPT_DIR}/lint-cpp-qt-contracts.sh" ]]; then
-    WT_FILES=""
-    if command -v git &>/dev/null && [[ "$(git -C "$PROJECT_ROOT" rev-parse --is-inside-work-tree 2>/dev/null || true)" == "true" ]]; then
-      WT_FILES=$({
-        git -C "$PROJECT_ROOT" diff --name-only --cached 2>/dev/null || true
-        git -C "$PROJECT_ROOT" diff --name-only 2>/dev/null || true
-        git -C "$PROJECT_ROOT" ls-files --others --exclude-standard 2>/dev/null || true
-      } | awk 'NF' | sort -u)
-    fi
-
     HAS_QML_SCOPE=false
     if [[ "$LANG" == "qml" ]] || echo "$WT_FILES" | grep -qiE '\.qml$'; then
       HAS_QML_SCOPE=true
@@ -399,7 +431,23 @@ EOF
       fi
     fi
   fi
-  # 3b. Diff-Size-Guardrail (FEAT-GOV-002 AC-3: Warning only when executable code diff exceeds MAX_DIFF_LINES)
+  # 3b. Diff-Size & No-Test-Delta Guardrails (FEAT-GOV-002 AC-3 + Zero-Token TDD delta check)
+  if [[ "$BYPASSED_NO_CODE" != "true" && -n "$WT_FILES" ]]; then
+    PROD_COUNT=0
+    TEST_COUNT=0
+    while IFS= read -r wf; do
+      [[ -z "$wf" ]] && continue
+      if [[ "$wf" =~ (^|/)(tests?|androidTest|commonTest|jvmTest|desktopTest|androidUnitTest|androidInstrumentedTest|iosTest|jsTest|wasmJsTest|nativeTest|specs?|__tests__|evals)/ ]] || \
+         [[ "$wf" =~ ((test|spec)\.[a-zA-Z0-9]+$|Test\.(kt|java|cpp|cc|cxx|cs)$|tst_.*\.(cpp|qml)$|_test\.[a-zA-Z0-9]+$|eval-cases\.json$|test-skills\.(ps1|sh)$) ]]; then
+        TEST_COUNT=$(( TEST_COUNT + 1 ))
+      elif [[ "$wf" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|c|cpp|cc|cxx|h|hpp|hxx|qml|swift|rb|php|scala|dart|zig|ps1|psm1|sh)$ ]]; then
+        PROD_COUNT=$(( PROD_COUNT + 1 ))
+      fi
+    done <<< "$WT_FILES"
+    if [[ $PROD_COUNT -gt 0 && $TEST_COUNT -eq 0 ]]; then
+      WARNINGS_LOG+="[NoTestDelta] Production code modified without corresponding test file changes in working tree (${PROD_COUNT} file(s))."$'\n'
+    fi
+  fi
   if [[ "$BYPASSED_NO_CODE" != "true" && "$MAX_DIFF_LINES" -gt 0 ]] && command -v git &>/dev/null; then
     NUMSTAT_OUT=$(git -C "$PROJECT_ROOT" diff --numstat HEAD 2>/dev/null || true)
     if [[ -n "$NUMSTAT_OUT" ]]; then
@@ -416,12 +464,21 @@ EOF
     fi
   fi
 
-  # 3c. AC-* Traceability Check (FEAT-GOV-002 AC-1/AC-2: Stage-1 Fail when active APPROVED/IN_PROGRESS FEAT-*.md has uncovered AC-* IDs)
+  # 3c. AC-* Traceability Check (Scoped to IN_PROGRESS specs, working-tree-modified APPROVED specs, or explicit --spec-id)
   if [[ "$OVERALL_PASS" == "true" && "$BYPASSED_NO_CODE" != "true" && -d "${PROJECT_ROOT}/docs/features" ]]; then
     ACTIVE_SPECS=()
     while IFS= read -r -d '' sf; do
-      if grep -qE '^status:[[:space:]]*(APPROVED|IN_PROGRESS)\b' "$sf" 2>/dev/null; then
+      REL_SPEC_CHK="${sf#${PROJECT_ROOT%/}/}"
+      if [[ -n "$SPEC_ID" ]]; then
+        if grep -qE "^id:[[:space:]]*${SPEC_ID}\b" "$sf" 2>/dev/null || [[ "$(basename "$sf")" == "${SPEC_ID}"* ]]; then
+          ACTIVE_SPECS+=("$sf")
+        fi
+      elif grep -qE '^status:[[:space:]]*IN_PROGRESS\b' "$sf" 2>/dev/null; then
         ACTIVE_SPECS+=("$sf")
+      elif grep -qE '^status:[[:space:]]*APPROVED\b' "$sf" 2>/dev/null; then
+        if [[ "$IS_GIT_REPO" != "true" ]] || printf '%s\n' "$WT_FILES" | grep -qxF "$REL_SPEC_CHK"; then
+          ACTIVE_SPECS+=("$sf")
+        fi
       fi
     done < <(find "${PROJECT_ROOT}/docs/features" -maxdepth 1 -type f -name 'FEAT-*.md' -print0 2>/dev/null)
 
@@ -457,6 +514,16 @@ END_TIME=$(get_time_ns)
 DURATION_MS=0
 if [[ "$END_TIME" =~ ^[0-9]+$ && "$START_TIME" =~ ^[0-9]+$ && ${#END_TIME} -gt 10 ]]; then
   DURATION_MS=$(( (END_TIME - START_TIME) / 1000000 ))
+fi
+
+if [[ "$RECORD_TELEMETRY" == "true" && -f "${SCRIPT_DIR}/record-telemetry.sh" ]]; then
+  TEL_STATUS="success"
+  if [[ "$BYPASSED_NO_CODE" == "true" ]]; then
+    TEL_STATUS="bypassed"
+  elif [[ "$OVERALL_PASS" != "true" ]]; then
+    TEL_STATUS="failed"
+  fi
+  bash "${SCRIPT_DIR}/record-telemetry.sh" --phase "FastGate" --event "phase_end" --status "$TEL_STATUS" --duration-ms "$DURATION_MS" >/dev/null 2>&1 || true
 fi
 
 if [[ "$JSON_OUTPUT" == "true" ]]; then

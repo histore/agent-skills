@@ -41,6 +41,8 @@ SKIP_COPILOT=false
 INIT_DOCS=false
 WITH_HOOKS=false
 USER_HOME="${HOME}"
+UPDATE_MODE=false
+DRY_RUN=false
 FORCE=false
 
 print_usage() {
@@ -55,7 +57,9 @@ print_usage() {
   echo "  --init-docs              Scaffold initial ARCHITECTURE.md and docs/ROADMAP.md in target project"
   echo "  --with-hooks             Provision deterministic PreToolUse guardrail hooks for Copilot CLI & AGY"
   echo "  --user-home <dir>        Override user HOME directory (for isolated testing)"
-  echo "  -f, --force              Overwrite existing links or files"
+  echo "  -u, --update             Safely update toolkit-managed files without overwriting customized files or project docs"
+  echo "  -n, --dry-run            Inspect installation state and report pending updates/conflicts without writing"
+  echo "  -f, --force              Overwrite existing links or files (creates .bak backup when combined with --update)"
   echo "  -h, --help               Show this help message"
 }
 
@@ -98,6 +102,14 @@ while [[ $# -gt 0 ]]; do
       if [[ $# -lt 2 ]]; then echo "Error: --user-home requires a value" >&2; exit 1; fi
       USER_HOME="$2"
       shift 2
+      ;;
+    -u|--update)
+      UPDATE_MODE=true
+      shift
+      ;;
+    -n|--dry-run)
+      DRY_RUN=true
+      shift
       ;;
     -f|--force)
       FORCE=true
@@ -159,6 +171,212 @@ else
   fi
 fi
 
+SUMMARY_UPDATED=()
+SUMMARY_UP_TO_DATE=()
+SUMMARY_CUSTOMIZED=()
+SUMMARY_PENDING=()
+SUMMARY_PROTECTED=()
+MANIFEST_TMP_DIR=$(mktemp -d)
+trap 'rm -rf "$MANIFEST_TMP_DIR"' EXIT
+MANIFEST_MAP_FILE="${MANIFEST_TMP_DIR}/manifest.tsv"
+: > "$MANIFEST_MAP_FILE"
+
+hash_text_sha256() {
+  local txt="$1"
+  local norm
+  norm=$(printf '%s' "$txt" | tr -d '\r')
+  if command -v sha256sum >/dev/null 2>&1; then
+    printf '%s' "$norm" | sha256sum | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    printf '%s' "$norm" | shasum -a 256 | awk '{print $1}'
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' <<< "$norm"
+  else
+    printf '%s' "$norm" | cksum | awk '{print $1}'
+  fi
+}
+
+hash_file_sha256() {
+  local fpath="$1"
+  [[ -f "$fpath" ]] || { echo ""; return; }
+  local raw
+  raw=$(tr -d '\r' < "$fpath")
+  hash_text_sha256 "$raw"
+}
+
+load_manifest() {
+  local mpath="$1"
+  : > "$MANIFEST_MAP_FILE"
+  if [[ -f "$mpath" ]] && command -v python3 >/dev/null 2>&1; then
+    python3 - "$mpath" "$MANIFEST_MAP_FILE" << 'PYEOF' 2>/dev/null || true
+import json, sys
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as f:
+        d = json.load(f)
+    with open(sys.argv[2], "w", encoding="utf-8") as out:
+        for k, v in sorted((d.get("files") or {}).items()):
+            out.write(f"{k}\t{v}\n")
+except Exception:
+    pass
+PYEOF
+  fi
+}
+
+get_manifest_hash() {
+  local key="$1"
+  awk -F '\t' -v k="$key" '$1 == k { print $2; exit }' "$MANIFEST_MAP_FILE" 2>/dev/null || true
+}
+
+set_manifest_hash() {
+  local key="$1"
+  local val="$2"
+  local tmpf="${MANIFEST_MAP_FILE}.tmp"
+  awk -F '\t' -v k="$key" '$1 != k { print $0 }' "$MANIFEST_MAP_FILE" > "$tmpf" 2>/dev/null || true
+  printf '%s\t%s\n' "$key" "$val" >> "$tmpf"
+  mv "$tmpf" "$MANIFEST_MAP_FILE"
+}
+
+save_manifest() {
+  local mpath="$1"
+  [[ "$DRY_RUN" == true ]] && return 0
+  if command -v python3 >/dev/null 2>&1; then
+    mkdir -p "$(dirname "$mpath")"
+    python3 - "$MANIFEST_MAP_FILE" "$mpath" << 'PYEOF' 2>/dev/null || true
+import json, sys, datetime
+files = {}
+try:
+    with open(sys.argv[1], "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.rstrip("\n")
+            if "\t" in line:
+                k, v = line.split("\t", 1)
+                files[k] = v
+except Exception:
+    pass
+payload = {
+    "version": 1,
+    "updated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "files": dict(sorted(files.items())),
+}
+with open(sys.argv[2], "w", encoding="utf-8") as out:
+    json.dump(payload, out, indent=2)
+    out.write("\n")
+PYEOF
+  fi
+}
+
+sync_managed_file() {
+  local dest_path="$1"
+  local content="$2"
+  local label="$3"
+  local new_hash
+  new_hash=$(hash_text_sha256 "$content")
+
+  if [[ ! -f "$dest_path" ]]; then
+    if [[ "$DRY_RUN" == true ]]; then
+      SUMMARY_PENDING+=("$label")
+      echo "  [DRY-RUN: CREATE] ${label}"
+      return 0
+    fi
+    mkdir -p "$(dirname "$dest_path")"
+    printf '%s' "$content" > "$dest_path"
+    set_manifest_hash "$label" "$new_hash"
+    SUMMARY_UPDATED+=("$label")
+    echo "  [OK] Provisioned ${label}"
+    return 0
+  fi
+
+  local cur_hash
+  cur_hash=$(hash_file_sha256 "$dest_path")
+  if [[ "$cur_hash" == "$new_hash" ]]; then
+    set_manifest_hash "$label" "$new_hash"
+    SUMMARY_UP_TO_DATE+=("$label")
+    if [[ "$UPDATE_MODE" == true || "$DRY_RUN" == true ]]; then
+      echo "  [OK] Up-to-date: ${label}"
+    else
+      echo "  [SKIP] ${label} already exists (up-to-date)"
+    fi
+    return 0
+  fi
+
+  local tracked_hash
+  tracked_hash=$(get_manifest_hash "$label")
+  local is_unmodified_managed=false
+  if [[ -n "$tracked_hash" && "$cur_hash" == "$tracked_hash" ]]; then
+    is_unmodified_managed=true
+  fi
+
+  if [[ "$UPDATE_MODE" != true && "$FORCE" != true ]]; then
+    if [[ "$DRY_RUN" == true ]]; then
+      SUMMARY_CUSTOMIZED+=("$label")
+      echo "  [DRY-RUN: DIFF] ${label} differs from current toolkit template (use --update or --update --force)"
+    else
+      echo "  [SKIP] ${label} already exists (use --update or --force to overwrite)"
+    fi
+    return 0
+  fi
+
+  if [[ "$UPDATE_MODE" == true && "$is_unmodified_managed" != true && "$FORCE" != true ]]; then
+    SUMMARY_CUSTOMIZED+=("$label")
+    echo "  [CUSTOMIZED] ${label} has local edits or pre-manifest drift; preserved (re-run with --update --force to backup .bak & overwrite)"
+    return 0
+  fi
+
+  if [[ "$DRY_RUN" == true ]]; then
+    SUMMARY_PENDING+=("$label")
+    local tag="UPDATE"
+    [[ "$is_unmodified_managed" != true ]] && tag="BACKUP+OVERWRITE"
+    echo "  [DRY-RUN: ${tag}] ${label}"
+    return 0
+  fi
+
+  if [[ "$UPDATE_MODE" == true && "$is_unmodified_managed" != true && "$FORCE" == true ]]; then
+    cp -f "$dest_path" "${dest_path}.bak"
+    echo "  [BACKUP] Saved local copy to ${dest_path}.bak"
+  fi
+
+  printf '%s' "$content" > "$dest_path"
+  set_manifest_hash "$label" "$new_hash"
+  SUMMARY_UPDATED+=("$label")
+  echo "  [UPDATED] ${label}"
+}
+
+print_setup_summary() {
+  local scope_mode="$1"
+  local scope_target="$2"
+  local has_double_inj="$3"
+  local user_instr_path="$4"
+  echo ""
+  echo "---------------------------------------------"
+  echo "Installation & Upgrade Summary (${scope_mode})"
+  echo "---------------------------------------------"
+  echo "  Up-to-date : ${#SUMMARY_UP_TO_DATE[@]}"
+  echo "  Updated    : ${#SUMMARY_UPDATED[@]}"
+  [[ "$DRY_RUN" == true ]] && echo "  Pending    : ${#SUMMARY_PENDING[@]}"
+  if [[ ${#SUMMARY_CUSTOMIZED[@]} -gt 0 ]]; then
+    echo "  Customized : ${#SUMMARY_CUSTOMIZED[@]} (preserved)"
+    for item in "${SUMMARY_CUSTOMIZED[@]}"; do
+      echo "    - ${item}"
+    done
+    local rerun_flag="--global"
+    [[ "$scope_mode" != "Global" ]] && rerun_flag="--project \"${scope_target}\""
+    echo "  -> Action: Inspect differences or run with '${rerun_flag} --update --force' to save .bak backups and overwrite."
+  fi
+  if [[ ${#SUMMARY_PROTECTED[@]} -gt 0 ]]; then
+    echo "  Protected  : ${#SUMMARY_PROTECTED[@]} project-owned doc(s) untouched"
+  fi
+  if [[ "$has_double_inj" == "true" ]]; then
+    echo "  [ACTION] Copilot Double-Injection detected (global + project instructions active)."
+    echo "           In Copilot CLI run '/instructions' to disable duplicate rules or verify via 'copilot instruction list'."
+  fi
+  if [[ "$scope_mode" == "Global" && "$SETUP_COPILOT" == true && -n "$user_instr_path" ]]; then
+    echo "  [Copilot VS Code] Ensure settings.json references: ${user_instr_path}"
+  fi
+  if [[ "$SETUP_AGY" == true ]]; then
+    echo "  [AGY] Rules & skills resolve via _agents (project) / ~/.gemini/config (global)."
+  fi
+}
+
 create_symlink() {
   local link_path
   local target_path
@@ -188,13 +406,30 @@ create_symlink() {
     fi
   fi
 
+  if [[ -d "$link_path" && ! -L "$link_path" && ( "$UPDATE_MODE" == true || "$DRY_RUN" == true ) && "$FORCE" != true ]]; then
+    SUMMARY_CUSTOMIZED+=("$link_path")
+    echo "  [WARN] '${link_path}' is a static directory rather than a symlink; re-run with --update --force to refresh from '${target_path}'"
+    return 0
+  fi
+
   if [[ -L "$link_path" || -e "$link_path" ]]; then
     if [[ "$FORCE" != true ]]; then
       echo "  [SKIP] Link already exists: ${link_path} (use --force to overwrite)"
       return 0
     fi
+    if [[ "$DRY_RUN" == true ]]; then
+      SUMMARY_PENDING+=("$link_path")
+      echo "  [DRY-RUN: RELINK] Would replace link/directory: ${link_path} -> ${target_path}"
+      return 0
+    fi
     echo "  [REMOVE] Existing link/directory: ${link_path}"
     rm -rf "$link_path"
+  fi
+
+  if [[ "$DRY_RUN" == true ]]; then
+    SUMMARY_PENDING+=("$link_path")
+    echo "  [DRY-RUN: LINK] Would link ${link_path} -> ${target_path}"
+    return 0
   fi
 
   ln -sfn "$target_path" "$link_path"
@@ -205,9 +440,21 @@ echo "============================================="
 echo "Agent Skills Setup & Integration Helper"
 echo "============================================="
 
+read_raw_file() {
+  local fpath="$1"
+  local content=""
+  IFS= read -r -d '' content < "$fpath" || true
+  printf '%s' "$content"
+}
+
 if [[ "$GLOBAL_MODE" == true ]]; then
+  MODE_LABEL="Install"
+  [[ "$UPDATE_MODE" == true ]] && MODE_LABEL="Update"
+  [[ "$DRY_RUN" == true ]] && MODE_LABEL="Dry-Run"
   echo ""
-  echo "Configuring Global User Mode (Home: ${USER_HOME}, Client: ${CLIENT})"
+  echo "Configuring Global User Mode [${MODE_LABEL}] (Home: ${USER_HOME}, Client: ${CLIENT})"
+  GLOBAL_MANIFEST_PATH="${USER_HOME}/.agent-skills-manifest.json"
+  load_manifest "$GLOBAL_MANIFEST_PATH"
 
   if [[ "$SETUP_AGY" == true ]]; then
     # 1. Antigravity (AGY) User Level via ~/_agents + ~/.gemini/config
@@ -215,25 +462,22 @@ if [[ "$GLOBAL_MODE" == true ]]; then
     create_symlink "$AGY_USER_DIR" "$REPO_ROOT"
 
     GEMINI_CONFIG_DIR="${USER_HOME}/.gemini/config"
-    mkdir -p "${GEMINI_CONFIG_DIR}"
+    [[ "$DRY_RUN" != true ]] && mkdir -p "${GEMINI_CONFIG_DIR}"
     create_symlink "${GEMINI_CONFIG_DIR}/skills" "${AGY_USER_DIR}/skills"
     create_symlink "${GEMINI_CONFIG_DIR}/rules" "${AGY_USER_DIR}/rules"
 
-    if [[ "$WITH_HOOKS" == true ]]; then
-      AGY_HOOK_FILE="${GEMINI_CONFIG_DIR}/hooks.json"
-      if [[ -f "$AGY_HOOK_FILE" && "$FORCE" != true ]]; then
-        echo "  [SKIP] AGY global hooks.json already exists: ${AGY_HOOK_FILE} (use --force to overwrite)"
-      else
-        OS_UNAME="$(uname -s 2>/dev/null || echo "")"
-        case "$OS_UNAME" in
-          MINGW*|MSYS*|CYGWIN*)
-            AGY_GLOBAL_CMD="powershell -NoProfile -ExecutionPolicy Bypass -File \\\"${AGY_USER_DIR}/scripts/hook-pre-tool-guard.ps1\\\" -Format agy"
-            ;;
-          *)
-            AGY_GLOBAL_CMD="bash \\\"${AGY_USER_DIR}/scripts/hook-pre-tool-guard.sh\\\" --format agy"
-            ;;
-        esac
-        cat <<EOF > "$AGY_HOOK_FILE"
+    AGY_HOOK_FILE="${GEMINI_CONFIG_DIR}/hooks.json"
+    if [[ "$WITH_HOOKS" == true || ( ( "$UPDATE_MODE" == true || "$DRY_RUN" == true ) && -f "$AGY_HOOK_FILE" ) ]]; then
+      OS_UNAME="$(uname -s 2>/dev/null || echo "")"
+      case "$OS_UNAME" in
+        MINGW*|MSYS*|CYGWIN*)
+          AGY_GLOBAL_CMD="powershell -NoProfile -ExecutionPolicy Bypass -File \\\"${AGY_USER_DIR}/scripts/hook-pre-tool-guard.ps1\\\" -Format agy"
+          ;;
+        *)
+          AGY_GLOBAL_CMD="bash \\\"${AGY_USER_DIR}/scripts/hook-pre-tool-guard.sh\\\" --format agy"
+          ;;
+      esac
+      AGY_HOOK_CONTENT=$(cat <<EOF
 {
   "agent-skills-guard": {
     "PreToolUse": [
@@ -251,27 +495,28 @@ if [[ "$GLOBAL_MODE" == true ]]; then
   }
 }
 EOF
-        echo "  [OK] Provisioned AGY PreToolUse guardrail hook: ${AGY_HOOK_FILE}"
-      fi
+)
+      sync_managed_file "$AGY_HOOK_FILE" "${AGY_HOOK_CONTENT}"$'\n' "global/.gemini/config/hooks.json"
     fi
 
     echo ""
     echo "Antigravity / Gemini Setup (~/_agents):"
     echo "  - User Root: ${AGY_USER_DIR}"
     echo "  - Auto-Discovery: ~/.gemini/config/skills & ~/.gemini/config/rules -> ~/_agents"
-    if [[ "$WITH_HOOKS" == true ]]; then
+    if [[ "$WITH_HOOKS" == true || -f "$AGY_HOOK_FILE" ]]; then
       echo "  - PreToolUse Hook: ~/.gemini/config/hooks.json"
     fi
     echo "  - Optional Global Rules: Add Control orchestrator defaults to ~/.gemini/GEMINI.md (preserved if already present)"
   fi
 
+  USER_INSTRUCTIONS_FILE=""
   if [[ "$SETUP_COPILOT" == true ]]; then
     # 2. GitHub Copilot User Level via ~/.agents + inlined ~/.copilot/instructions/
     COPILOT_AGENTS_DIR="${USER_HOME}/.agents"
     create_symlink "$COPILOT_AGENTS_DIR" "$REPO_ROOT"
 
     COPILOT_INSTRUCTIONS_DIR="${USER_HOME}/.copilot/instructions"
-    mkdir -p "${COPILOT_INSTRUCTIONS_DIR}"
+    [[ "$DRY_RUN" != true ]] && mkdir -p "${COPILOT_INSTRUCTIONS_DIR}"
 
     USER_INSTRUCTIONS_FILE="${COPILOT_INSTRUCTIONS_DIR}/agent-skills.instructions.md"
     INLINED_BODY=$(sed \
@@ -280,7 +525,7 @@ EOF
       -e "s|\`\.agents/docs/|\`${COPILOT_AGENTS_DIR}/docs/|g" \
       "$COPILOT_TEMPLATE")
 
-    cat <<EOF > "$USER_INSTRUCTIONS_FILE"
+    INSTR_CONTENT=$(cat <<EOF
 ---
 applyTo: "**/*"
 description: "Universal Clean Code, Clean Architecture, and Zero-Reload Copilot instructions (.agents)"
@@ -288,32 +533,29 @@ description: "Universal Clean Code, Clean Architecture, and Zero-Reload Copilot 
 
 ${INLINED_BODY}
 EOF
-    echo "  [OK] Generated Zero-Reload Copilot user instructions (inlined via .agents): ${USER_INSTRUCTIONS_FILE}"
+)
+    sync_managed_file "$USER_INSTRUCTIONS_FILE" "${INSTR_CONTENT}"$'\n' "global/.copilot/instructions/agent-skills.instructions.md"
 
     SRC_AGENTS_DIR="${REPO_ROOT}/.github/agents"
     if [[ -d "$SRC_AGENTS_DIR" ]]; then
       COPILOT_AGENTS_OUT_DIR="${USER_HOME}/.copilot/agents"
-      mkdir -p "${COPILOT_AGENTS_OUT_DIR}"
+      [[ "$DRY_RUN" != true ]] && mkdir -p "${COPILOT_AGENTS_OUT_DIR}"
       for agent_file in "${SRC_AGENTS_DIR}"/*.agent.md; do
         [[ -f "$agent_file" ]] || continue
         agent_name="$(basename "$agent_file")"
-        sed \
+        agent_inlined=$(sed \
           -e "s|\`\.agents/skills/|\`${COPILOT_AGENTS_DIR}/skills/|g" \
           -e "s|\`\.agents/scripts/|\`${COPILOT_AGENTS_DIR}/scripts/|g" \
           -e "s|\`rules/model-tiers\.json\`|\`${COPILOT_AGENTS_DIR}/rules/model-tiers.json\`|g" \
-          "$agent_file" > "${COPILOT_AGENTS_OUT_DIR}/${agent_name}"
+          "$agent_file")
+        sync_managed_file "${COPILOT_AGENTS_OUT_DIR}/${agent_name}" "${agent_inlined}"$'\n' "global/.copilot/agents/${agent_name}"
       done
-      echo "  [OK] Provisioned Copilot CLI custom agents: ${COPILOT_AGENTS_OUT_DIR}"
     fi
 
-    if [[ "$WITH_HOOKS" == true ]]; then
-      COPILOT_HOOKS_DIR="${USER_HOME}/.copilot/hooks"
-      mkdir -p "${COPILOT_HOOKS_DIR}"
-      COPILOT_HOOK_FILE="${COPILOT_HOOKS_DIR}/agent-skills-guard.json"
-      if [[ -f "$COPILOT_HOOK_FILE" && "$FORCE" != true ]]; then
-        echo "  [SKIP] Copilot global hook already exists: ${COPILOT_HOOK_FILE} (use --force to overwrite)"
-      else
-        cat <<EOF > "$COPILOT_HOOK_FILE"
+    COPILOT_HOOKS_DIR="${USER_HOME}/.copilot/hooks"
+    COPILOT_HOOK_FILE="${COPILOT_HOOKS_DIR}/agent-skills-guard.json"
+    if [[ "$WITH_HOOKS" == true || ( ( "$UPDATE_MODE" == true || "$DRY_RUN" == true ) && -f "$COPILOT_HOOK_FILE" ) ]]; then
+      COPILOT_HOOK_CONTENT=$(cat <<EOF
 {
   "version": 1,
   "hooks": {
@@ -328,8 +570,8 @@ EOF
   }
 }
 EOF
-        echo "  [OK] Provisioned Copilot CLI PreToolUse guardrail hook: ${COPILOT_HOOK_FILE}"
-      fi
+)
+      sync_managed_file "$COPILOT_HOOK_FILE" "${COPILOT_HOOK_CONTENT}"$'\n' "global/.copilot/hooks/agent-skills-guard.json"
     fi
 
     echo ""
@@ -338,7 +580,7 @@ EOF
     echo "  - Instructions (Zero-Reload inlined): ~/.copilot/instructions/agent-skills.instructions.md"
     echo "  - Custom Agents: ~/.copilot/agents/*.agent.md (invoke via '/agent')"
     echo "  - Skills: Auto-discovered from ~/.agents/skills"
-    if [[ "$WITH_HOOKS" == true ]]; then
+    if [[ "$WITH_HOOKS" == true || -f "$COPILOT_HOOK_FILE" ]]; then
       echo "  - PreToolUse Hook: ~/.copilot/hooks/agent-skills-guard.json"
     fi
     echo "  - Double-Injection Note: Copilot CLI combines global + project instructions; use '/instructions' to disable duplicates in repos that also define .github/copilot-instructions.md or AGENTS.md."
@@ -352,6 +594,9 @@ EOF
     echo "    }"
     echo "  ]"
   fi
+
+  save_manifest "$GLOBAL_MANIFEST_PATH"
+  print_setup_summary "Global" "$USER_HOME" "false" "$USER_INSTRUCTIONS_FILE"
 
 else
   if [[ -z "$TARGET_PROJECT" ]]; then
@@ -371,8 +616,15 @@ else
     exit 1
   fi
 
+  PROJ_MODE_LABEL="Install"
+  [[ "$UPDATE_MODE" == true ]] && PROJ_MODE_LABEL="Update"
+  [[ "$DRY_RUN" == true ]] && PROJ_MODE_LABEL="Dry-Run"
   echo ""
-  echo "Integrating into Project: ${TARGET_DIR} (Client: ${CLIENT}, Links: ${FOLDER_TYPE})"
+  echo "Integrating into Project [${PROJ_MODE_LABEL}]: ${TARGET_DIR} (Client: ${CLIENT}, Links: ${FOLDER_TYPE})"
+
+  PROJ_KEY_HASH=$(hash_text_sha256 "$TARGET_DIR")
+  PROJ_MANIFEST_PATH="${USER_HOME}/.agent-skills-manifests/${PROJ_KEY_HASH:0:16}.json"
+  load_manifest "$PROJ_MANIFEST_PATH"
 
   # 1. Create directory link(s): _agents for AGY, .agents for Copilot
   if [[ "$FOLDER_TYPE" == "_agents" || "$FOLDER_TYPE" == "both" ]]; then
@@ -382,80 +634,50 @@ else
     create_symlink "${TARGET_DIR}/.agents" "$REPO_ROOT"
   fi
 
+  HAS_GLOBAL_COPILOT_INSTR=false
   # 2. Setup .github/copilot-instructions.md, path-specific .github/instructions/, and optional hooks
   if [[ "$SETUP_COPILOT" == true ]]; then
     GLOBAL_COPILOT_INSTR="${USER_HOME}/.copilot/instructions/agent-skills.instructions.md"
     if [[ -f "$GLOBAL_COPILOT_INSTR" ]]; then
+      HAS_GLOBAL_COPILOT_INSTR=true
       echo "  [WARN] Double-Injection Notice: Global Copilot instructions also exist at '${GLOBAL_COPILOT_INSTR}'. Copilot CLI combines global + project instructions (and AGENTS.md); toggle duplicates with '/instructions' if needed."
     fi
 
-    mkdir -p "${TARGET_DIR}/.github"
     DEST_COPILOT="${TARGET_DIR}/.github/copilot-instructions.md"
-    if [[ -f "$DEST_COPILOT" && "$FORCE" != true ]]; then
-      echo "  [SKIP] .github/copilot-instructions.md already exists (use --force to overwrite)"
-    else
-      cp -f "$COPILOT_TEMPLATE" "$DEST_COPILOT"
-      echo "  [OK] Provisioned ${DEST_COPILOT} (configured for .agents/)"
-    fi
+    sync_managed_file "$DEST_COPILOT" "$(read_raw_file "$COPILOT_TEMPLATE")" ".github/copilot-instructions.md"
 
     SRC_INSTR_DIR="${REPO_ROOT}/.github/instructions"
     if [[ -d "$SRC_INSTR_DIR" ]]; then
-      mkdir -p "${TARGET_DIR}/.github/instructions"
       for instr_file in "${SRC_INSTR_DIR}"/*.instructions.md; do
         [[ -f "$instr_file" ]] || continue
         instr_name="$(basename "$instr_file")"
-        dest_instr="${TARGET_DIR}/.github/instructions/${instr_name}"
-        if [[ -f "$dest_instr" && "$FORCE" != true ]]; then
-          echo "  [SKIP] .github/instructions/${instr_name} already exists"
-        else
-          cp -f "$instr_file" "$dest_instr"
-          echo "  [OK] Provisioned path-specific instruction: .github/instructions/${instr_name}"
-        fi
+        sync_managed_file "${TARGET_DIR}/.github/instructions/${instr_name}" "$(read_raw_file "$instr_file")" ".github/instructions/${instr_name}"
       done
     fi
 
     SRC_AGENTS_DIR="${REPO_ROOT}/.github/agents"
     if [[ -d "$SRC_AGENTS_DIR" ]]; then
-      mkdir -p "${TARGET_DIR}/.github/agents"
       for agent_file in "${SRC_AGENTS_DIR}"/*.agent.md; do
         [[ -f "$agent_file" ]] || continue
         agent_name="$(basename "$agent_file")"
-        dest_agent="${TARGET_DIR}/.github/agents/${agent_name}"
-        if [[ -f "$dest_agent" && "$FORCE" != true ]]; then
-          echo "  [SKIP] .github/agents/${agent_name} already exists"
-        else
-          cp -f "$agent_file" "$dest_agent"
-          echo "  [OK] Provisioned Copilot custom agent: .github/agents/${agent_name}"
-        fi
+        sync_managed_file "${TARGET_DIR}/.github/agents/${agent_name}" "$(read_raw_file "$agent_file")" ".github/agents/${agent_name}"
       done
     fi
 
-    if [[ "$WITH_HOOKS" == true ]]; then
-      SRC_COPILOT_HOOK="${REPO_ROOT}/hooks/copilot-guard.json"
-      if [[ -f "$SRC_COPILOT_HOOK" ]]; then
-        mkdir -p "${TARGET_DIR}/.github/hooks"
-        DEST_HOOK="${TARGET_DIR}/.github/hooks/agent-skills-guard.json"
-        if [[ -f "$DEST_HOOK" && "$FORCE" != true ]]; then
-          echo "  [SKIP] .github/hooks/agent-skills-guard.json already exists (use --force to overwrite)"
-        else
-          cp -f "$SRC_COPILOT_HOOK" "$DEST_HOOK"
-          echo "  [OK] Provisioned Copilot CLI PreToolUse guardrail hook: ${DEST_HOOK}"
-        fi
-      fi
+    DEST_HOOK="${TARGET_DIR}/.github/hooks/agent-skills-guard.json"
+    SRC_COPILOT_HOOK="${REPO_ROOT}/hooks/copilot-guard.json"
+    if [[ ( "$WITH_HOOKS" == true || ( ( "$UPDATE_MODE" == true || "$DRY_RUN" == true ) && -f "$DEST_HOOK" ) ) && -f "$SRC_COPILOT_HOOK" ]]; then
+      sync_managed_file "$DEST_HOOK" "$(read_raw_file "$SRC_COPILOT_HOOK")" ".github/hooks/agent-skills-guard.json"
     fi
   fi
 
-  if [[ "$SETUP_AGY" == true && "$WITH_HOOKS" == true ]]; then
-    mkdir -p "${TARGET_DIR}/.agent"
-    DEST_AGY_HOOK="${TARGET_DIR}/.agent/hooks.json"
+  DEST_AGY_HOOK="${TARGET_DIR}/.agent/hooks.json"
+  if [[ "$SETUP_AGY" == true && ( "$WITH_HOOKS" == true || ( ( "$UPDATE_MODE" == true || "$DRY_RUN" == true ) && -f "$DEST_AGY_HOOK" ) ) ]]; then
     OS_UNAME="$(uname -s 2>/dev/null || echo "")"
-    if [[ -f "$DEST_AGY_HOOK" && "$FORCE" != true ]]; then
-      echo "  [SKIP] .agent/hooks.json already exists (use --force to overwrite)"
-    elif [[ "$OS_UNAME" =~ ^(MINGW|MSYS|CYGWIN) && -f "${REPO_ROOT}/hooks/agy-guard.json" ]]; then
-      cp -f "${REPO_ROOT}/hooks/agy-guard.json" "$DEST_AGY_HOOK"
-      echo "  [OK] Provisioned AGY PreToolUse guardrail hook: ${DEST_AGY_HOOK}"
+    if [[ "$OS_UNAME" =~ ^(MINGW|MSYS|CYGWIN) && -f "${REPO_ROOT}/hooks/agy-guard.json" ]]; then
+      AGY_PROJ_CONTENT="$(read_raw_file "${REPO_ROOT}/hooks/agy-guard.json")"
     else
-      cat <<EOF > "$DEST_AGY_HOOK"
+      AGY_PROJ_CONTENT=$(cat <<EOF
 {
   "agent-skills-guard": {
     "PreToolUse": [
@@ -473,11 +695,13 @@ else
   }
 }
 EOF
-      echo "  [OK] Provisioned AGY PreToolUse guardrail hook: ${DEST_AGY_HOOK}"
+)
+      AGY_PROJ_CONTENT="${AGY_PROJ_CONTENT}"$'\n'
     fi
+    sync_managed_file "$DEST_AGY_HOOK" "$AGY_PROJ_CONTENT" ".agent/hooks.json"
   fi
 
-  # 3. Optional: Bootstrap Living Modular Documentation (--init-docs)
+  # 3. Optional: Bootstrap Living Modular Documentation (--init-docs, never overwritten in --update mode)
   if [[ "$INIT_DOCS" == true ]]; then
     echo ""
     echo "Bootstrapping Living Modular Documentation in Target Project..."
@@ -499,12 +723,13 @@ PYEOF
         )
       fi
     fi
-    mkdir -p "${TARGET_DIR}/docs/features" "${TARGET_DIR}/docs/concepts/drafts" "${TARGET_DIR}/docs/concepts/archive" "${TARGET_DIR}/docs/architecture/modules"
+    [[ "$DRY_RUN" != true ]] && mkdir -p "${TARGET_DIR}/docs/features" "${TARGET_DIR}/docs/concepts/drafts" "${TARGET_DIR}/docs/concepts/archive" "${TARGET_DIR}/docs/architecture/modules"
 
     ARCH_FILE="${TARGET_DIR}/ARCHITECTURE.md"
-    if [[ -f "$ARCH_FILE" && "$FORCE" != true ]]; then
-      echo "  [SKIP] ARCHITECTURE.md already exists"
-    else
+    if [[ -f "$ARCH_FILE" && ( "$UPDATE_MODE" == true || "$FORCE" != true ) ]]; then
+      [[ "$UPDATE_MODE" == true ]] && SUMMARY_PROTECTED+=("ARCHITECTURE.md")
+      echo "  [PROTECTED] ARCHITECTURE.md already exists (project-owned doc preserved)"
+    elif [[ "$DRY_RUN" != true ]]; then
       cat <<EOF > "$ARCH_FILE"
 # System Architecture Baseline: ${PROJECT_NAME}
 
@@ -525,12 +750,15 @@ Dependencies point strictly inward:
 - Module Architecture Specs: \`docs/architecture/modules/\`
 EOF
       echo "  [OK] Scaffolded ARCHITECTURE.md (Stack: ${DETECTED_STACKS})"
+    else
+      echo "  [DRY-RUN: CREATE] ARCHITECTURE.md"
     fi
 
     ROADMAP_FILE="${TARGET_DIR}/docs/ROADMAP.md"
-    if [[ -f "$ROADMAP_FILE" && "$FORCE" != true ]]; then
-      echo "  [SKIP] docs/ROADMAP.md already exists"
-    else
+    if [[ -f "$ROADMAP_FILE" && ( "$UPDATE_MODE" == true || "$FORCE" != true ) ]]; then
+      [[ "$UPDATE_MODE" == true ]] && SUMMARY_PROTECTED+=("docs/ROADMAP.md")
+      echo "  [PROTECTED] docs/ROADMAP.md already exists (project-owned doc preserved)"
+    elif [[ "$DRY_RUN" != true ]]; then
       cat <<EOF > "$ROADMAP_FILE"
 # Project Roadmap & Living Feature Index (\`docs/ROADMAP.md\`)
 
@@ -545,8 +773,12 @@ EOF
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 EOF
       echo "  [OK] Scaffolded docs/ROADMAP.md"
+    else
+      echo "  [DRY-RUN: CREATE] docs/ROADMAP.md"
     fi
   fi
+
+  save_manifest "$PROJ_MANIFEST_PATH"
 
   echo ""
   echo "Project Integration Complete!"
@@ -556,4 +788,9 @@ EOF
   if [[ "$FOLDER_TYPE" == ".agents" || "$FOLDER_TYPE" == "both" ]]; then
     echo "  - GitHub Copilot: Discovers skills via .agents/skills and instructions via .github/copilot-instructions.md"
   fi
+  HAS_PROJ_AGENTS_MD=false
+  [[ -f "${TARGET_DIR}/AGENTS.md" ]] && HAS_PROJ_AGENTS_MD=true
+  DOUBLE_INJ="false"
+  [[ "$HAS_GLOBAL_COPILOT_INSTR" == true || "$HAS_PROJ_AGENTS_MD" == true ]] && DOUBLE_INJ="true"
+  print_setup_summary "Project" "$TARGET_DIR" "$DOUBLE_INJ" ""
 fi

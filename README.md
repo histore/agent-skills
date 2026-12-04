@@ -241,7 +241,9 @@ Creates `_agents` (for Antigravity) and `.agents` + `.github/copilot-instruction
 - `-InitDocs` / `--init-docs`: Auto-detects target project stack and scaffolds `ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/features/`, and `docs/concepts/drafts/`.
 - `-WithHooks` / `--with-hooks`: Provisions deterministic `PreToolUse` guardrail hooks for Copilot CLI (`.github/hooks/` or `~/.copilot/hooks/`) and Antigravity (`.agent/hooks.json` or `~/.gemini/config/hooks.json`).
 - `-SkipCopilot` / `--skip-copilot`: Skips Copilot setup (`.agents` and `.github/copilot-instructions.md`).
-- `-Force` / `-f, --force`: Overwrites existing symlinks/junctions or files.
+- `-Update` / `-u, --update`: Safely updates toolkit-managed files in an existing global or project installation without overwriting project-owned docs (`ARCHITECTURE.md`, `docs/ROADMAP.md`) or locally customized files.
+- `-DryRun` / `-n, --dry-run`: Inspects an existing installation and prints pending updates, customizations, double-injection notices, and client instructions without modifying files.
+- `-Force` / `-f, --force`: Overwrites existing symlinks/junctions or files (creates `.bak` backups on customized files when combined with `-Update`).
 
 ---
 
