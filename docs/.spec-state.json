@@ -1,51 +1,39 @@
 {
-    "docs/features/FEAT-TOOL-005-decoupled-c-c-and-qml-support.md":  {
-                                                                         "phase":  "Phase 1",
-                                                                         "status":  "IMPLEMENTED",
-                                                                         "id":  "FEAT-TOOL-005",
-                                                                         "hash":  "6a3517dda8b150f5b7f807df9ec4f3be961b6255bc8aff91d1590c27140b2e47"
-                                                                     },
+    "docs/features/FEAT-TOOL-004-toolchain-gap-detection.md":  {
+                                                                   "phase":  "1",
+                                                                   "status":  "IMPLEMENTED",
+                                                                   "id":  "FEAT-TOOL-004",
+                                                                   "hash":  "72433ba602dc17e1e2945182275ae2ffe75f64063ef562f64cf8977b99c5adc4"
+                                                               },
     "docs/features/FEAT-EFF-001-next-gen-llm-efficiency.md":  {
                                                                   "phase":  "0",
                                                                   "status":  "VERIFIED",
                                                                   "id":  "FEAT-EFF-001",
                                                                   "hash":  "4124b07ccc607ba4f11b06fc98ca74965deadc9db2cca43f692a9e37b000d154"
                                                               },
-    "docs/features/FEAT-CLI-002-agy-1522-and-copilot-custom-agents.md":  {
-                                                                             "phase":  "1",
-                                                                             "status":  "IMPLEMENTED",
-                                                                             "id":  "FEAT-CLI-002",
-                                                                             "hash":  "567c69732c4f3f85c06b451f190d86d10cc69c2351db276cbb6681d23a5c19b3"
-                                                                         },
-    "docs/features/FEAT-ROLE-001-subagent-role-system.md":  {
-                                                                "phase":  "0",
-                                                                "status":  "VERIFIED",
-                                                                "id":  "FEAT-ROLE-001",
-                                                                "hash":  "07b3a5b3725326c895cb5cc5fb953c368efcf199ff193aeebf549bf96cd69ee0"
-                                                            },
-    "docs/features/FEAT-TOOL-002-android-kotlin-guardrails.md":  {
-                                                                     "phase":  "1",
-                                                                     "status":  "IMPLEMENTED",
-                                                                     "id":  "FEAT-TOOL-002",
-                                                                     "hash":  "f009ce627f870226b61d1ec19aaba1982fb52d0149b64c2848fa58cf0b360293"
-                                                                 },
-    "docs/features/FEAT-TOOL-001-zero-token-scripts.md":  {
-                                                              "phase":  "0",
-                                                              "status":  "VERIFIED",
-                                                              "id":  "FEAT-TOOL-001",
-                                                              "hash":  "1cf76ccf8ceeed17e8c24ca27f005b9eac56a325aabed95d84df98552fff9189"
-                                                          },
-    "docs/features/FEAT-TOOL-003-cpp-qt-qml-guardrails.md":  {
-                                                                 "phase":  "1",
-                                                                 "status":  "IMPLEMENTED",
-                                                                 "id":  "FEAT-TOOL-003",
-                                                                 "hash":  "8c231c5f4af0989f82ed8dc5c30b5a84c40cac99a7b8f12b44059d93a62ffcaa"
-                                                             },
-    "docs/features/FEAT-GOV-002-pareto-autonomy-verification.md":  {
+    "docs/features/FEAT-CLI-001-dual-cli-evolution-and-hooks.md":  {
                                                                        "phase":  "1",
                                                                        "status":  "IMPLEMENTED",
-                                                                       "id":  "FEAT-GOV-002",
-                                                                       "hash":  "29316a4e89b03fb123a64dfd190f0d65f7ca0ad6b8c0e415d3bbb7e95e14abd9"
+                                                                       "id":  "FEAT-CLI-001",
+                                                                       "hash":  "1ae1c7dc3fd7d5c4496900a7f0130b5b43f7ce7f671fefa5aca6cb3d9de17fba"
+                                                                   },
+    "docs/features/FEAT-EFF-002-cache-aware-context-hygiene.md":  {
+                                                                      "phase":  "1",
+                                                                      "status":  "IMPLEMENTED",
+                                                                      "id":  "FEAT-EFF-002",
+                                                                      "hash":  "8bff84f724cbb78babc529fe39f07b8e029fda40c154f1d79923ed66965a0480"
+                                                                  },
+    "docs/features/FEAT-TOOL-005-decoupled-c-c-and-qml-support.md":  {
+                                                                         "phase":  "Phase 1",
+                                                                         "status":  "IMPLEMENTED",
+                                                                         "id":  "FEAT-TOOL-005",
+                                                                         "hash":  "6a3517dda8b150f5b7f807df9ec4f3be961b6255bc8aff91d1590c27140b2e47"
+                                                                     },
+    "docs/features/FEAT-GOV-001-governance-and-orchestration.md":  {
+                                                                       "phase":  "0",
+                                                                       "status":  "VERIFIED",
+                                                                       "id":  "FEAT-GOV-001",
+                                                                       "hash":  "61ee082c20fedbe804fd32c3f9f757791552fa800df23bc164c1fb0af615cf3d"
                                                                    },
     "docs/features/FEAT-SPEC-001-living-modular-docs.md":  {
                                                                "phase":  "0",
@@ -53,22 +41,40 @@
                                                                "id":  "FEAT-SPEC-001",
                                                                "hash":  "7f6998594f0f7692c435d8011988a291aaceac21de27b30585212ec7a898c38c"
                                                            },
-    "docs/features/FEAT-TOOL-004-toolchain-gap-detection.md":  {
-                                                                   "phase":  "1",
-                                                                   "status":  "IMPLEMENTED",
-                                                                   "id":  "FEAT-TOOL-004",
-                                                                   "hash":  "72433ba602dc17e1e2945182275ae2ffe75f64063ef562f64cf8977b99c5adc4"
-                                                               },
-    "docs/features/FEAT-GOV-001-governance-and-orchestration.md":  {
-                                                                       "phase":  "0",
-                                                                       "status":  "VERIFIED",
-                                                                       "id":  "FEAT-GOV-001",
-                                                                       "hash":  "61ee082c20fedbe804fd32c3f9f757791552fa800df23bc164c1fb0af615cf3d"
-                                                                   },
-    "docs/features/FEAT-CLI-001-dual-cli-evolution-and-hooks.md":  {
+    "docs/features/FEAT-TOOL-002-android-kotlin-guardrails.md":  {
+                                                                     "phase":  "1",
+                                                                     "status":  "IMPLEMENTED",
+                                                                     "id":  "FEAT-TOOL-002",
+                                                                     "hash":  "f009ce627f870226b61d1ec19aaba1982fb52d0149b64c2848fa58cf0b360293"
+                                                                 },
+    "docs/features/FEAT-GOV-002-pareto-autonomy-verification.md":  {
                                                                        "phase":  "1",
                                                                        "status":  "IMPLEMENTED",
-                                                                       "id":  "FEAT-CLI-001",
-                                                                       "hash":  "1ae1c7dc3fd7d5c4496900a7f0130b5b43f7ce7f671fefa5aca6cb3d9de17fba"
-                                                                   }
+                                                                       "id":  "FEAT-GOV-002",
+                                                                       "hash":  "29316a4e89b03fb123a64dfd190f0d65f7ca0ad6b8c0e415d3bbb7e95e14abd9"
+                                                                   },
+    "docs/features/FEAT-CLI-002-agy-1522-and-copilot-custom-agents.md":  {
+                                                                             "phase":  "1",
+                                                                             "status":  "IMPLEMENTED",
+                                                                             "id":  "FEAT-CLI-002",
+                                                                             "hash":  "567c69732c4f3f85c06b451f190d86d10cc69c2351db276cbb6681d23a5c19b3"
+                                                                         },
+    "docs/features/FEAT-TOOL-003-cpp-qt-qml-guardrails.md":  {
+                                                                 "phase":  "1",
+                                                                 "status":  "IMPLEMENTED",
+                                                                 "id":  "FEAT-TOOL-003",
+                                                                 "hash":  "8c231c5f4af0989f82ed8dc5c30b5a84c40cac99a7b8f12b44059d93a62ffcaa"
+                                                             },
+    "docs/features/FEAT-ROLE-001-subagent-role-system.md":  {
+                                                                "phase":  "0",
+                                                                "status":  "VERIFIED",
+                                                                "id":  "FEAT-ROLE-001",
+                                                                "hash":  "07b3a5b3725326c895cb5cc5fb953c368efcf199ff193aeebf549bf96cd69ee0"
+                                                            },
+    "docs/features/FEAT-TOOL-001-zero-token-scripts.md":  {
+                                                              "phase":  "0",
+                                                              "status":  "VERIFIED",
+                                                              "id":  "FEAT-TOOL-001",
+                                                              "hash":  "1cf76ccf8ceeed17e8c24ca27f005b9eac56a325aabed95d84df98552fff9189"
+                                                          }
 }

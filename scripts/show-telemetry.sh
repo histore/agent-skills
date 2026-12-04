@@ -87,8 +87,36 @@ with open(telemetry_path, 'r', encoding='utf-8') as f:
 
 recent = records[-limit:] if limit > 0 else []
 
+hygiene_records = [
+    r for r in records
+    if r.get('context_action') or r.get('estimated_input_tokens') is not None or r.get('idle_seconds') is not None
+]
+hygiene_summary = None
+if hygiene_records:
+    token_values = [
+        int(r['estimated_input_tokens'])
+        for r in records
+        if isinstance(r.get('estimated_input_tokens'), (int, float))
+    ]
+    hygiene_summary = {
+        'actions': {
+            'keep': sum(1 for r in records if r.get('context_action') == 'keep'),
+            'compact': sum(1 for r in records if r.get('context_action') == 'compact'),
+            'clear': sum(1 for r in records if r.get('context_action') == 'clear'),
+        },
+        'max_estimated_input_tokens': max(token_values) if token_values else None,
+        'above_272k_gate': sum(1 for t in token_values if t >= 272000),
+        'cold_cache_transitions': sum(
+            1 for r in records
+            if isinstance(r.get('idle_seconds'), (int, float)) and int(r['idle_seconds']) >= 300
+        ),
+    }
+
 if json_output:
-    print(json.dumps({'total_records': len(records), 'displayed_records': len(recent), 'records': recent}, indent=2))
+    out = {'total_records': len(records), 'displayed_records': len(recent), 'records': recent}
+    if hygiene_summary is not None:
+        out['context_hygiene_summary'] = hygiene_summary
+    print(json.dumps(out, indent=2))
 else:
     print('=============================================')
     print('ask-skills Lifecycle Telemetry Dashboard')
@@ -118,6 +146,13 @@ else:
             avg = round(sum(durs) / len(durs))
             tot = sum(durs)
             print(f'{p:<24} | {len(durs):>10} | {avg:>13} | {tot:>15}')
+
+    if hygiene_summary is not None:
+        acts = hygiene_summary['actions']
+        max_tok = hygiene_summary['max_estimated_input_tokens']
+        max_tok_str = str(max_tok) if max_tok is not None else '-'
+        print('\n--- Context Hygiene Metrics ---')
+        print(f"Actions: keep={acts['keep']}, compact={acts['compact']}, clear={acts['clear']} | MaxEstInputTokens={max_tok_str} | Above272k={hygiene_summary['above_272k_gate']} | ColdCache(>=300s)={hygiene_summary['cold_cache_transitions']}")
 EOF
 else
   echo "python3 required for telemetry display" >&2

@@ -45,6 +45,7 @@ Classify every incoming request before acting and modulate your thinking budget 
 10. **Output Brevity, Native `/compact` & Prompt Caching**:
     - Keep phase transitions (`### [Phase: ...]`) concise (max 3–5 bullet points for state checkpoints). Never echo full modified source files back in chat after applying file edits.
     - Maintain Two-Zone Prompt Architecture (Zone 1 Static Frozen Prefix, Zone 2 Dynamic Tail) to preserve 75–90% KV-cache discounts. In long Copilot CLI sessions, use native `/compact` first; manage duplicate global vs. project rules via `/instructions`.
+    - **Cache-Aware Context Hygiene (`Context Hint:`)**: Default silently to `keep` during in-flight flows and directly before final `git commit`/`push` (never `/compact` right before committing). Emit a 1-line `Context Hint:` only when continuing the same task with heavy bloat/near 272k (`/compact`) or after task completion before an unrelated topic / on context poisoning (`/clear` or new thread).
     - **Situative `.agent-state.json` & Escalation `HANDOVER` (Scratch/Temp Only)**: Never write `.agent-state.json` between phases in a regular single-thread run; write `.agent-state.json` (`decisions`, `touched_files`, `open_ac_ids`, `constraints`) exclusively in the scratch/temp directory on explicit Copilot thread switch, and emit a clean `HANDOVER` payload (`spec`, `relevant_code_excerpt`, `diff`, `exact_error_message`) on model upgrades after 2 failed logic/test cycles.
 
 ## 3. On-Demand Specialist Workflows (V2 Capability Packs via `.agents` & `/agent`)

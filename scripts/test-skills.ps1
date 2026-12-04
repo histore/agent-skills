@@ -1984,6 +1984,26 @@ try {
     if (Test-Path $tempTool5Dir) { Remove-Item -LiteralPath $tempTool5Dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# 61. Validating FEAT-EFF-002 Cache-Aware Context Hygiene & Telemetry Parity
+Write-Host "`n61. Validating FEAT-EFF-002 Cache-Aware Context Hygiene & Telemetry Parity..." -ForegroundColor Yellow
+$mtPolicy61 = $modelTiersData.execution_modes.compound_execution.context_hygiene_policy
+$copilotRaw61 = Get-Content -Path (Join-Path $repoRoot ".github\copilot-instructions.md") -Raw -Encoding UTF8
+$hygieneSsotOk = ($null -ne $mtPolicy61 -and $mtPolicy61.enabled -eq $true -and $mtPolicy61.default_action -eq 'keep' -and ($mtPolicy61.anti_patterns -contains 'no_compact_before_final_git_step') -and $agentsContent.Contains('Context Hint:') -and $subagentsContent.Contains('Context Hint:') -and $controlContent.Contains('Context Hint:') -and $copilotRaw61.Contains('Context Hint:') -and $agentsBytes -le 18500)
+Assert-Condition $hygieneSsotOk "FEAT-EFF-002 AC-1..5: context_hygiene_policy is synchronized across SSOT, AGENTS.md, subagents.md, ask-control, and copilot-instructions.md within budget" "FEAT-EFF-002 SSOT or budget check failed"
+
+$tempTelDir61 = Join-Path ([System.IO.Path]::GetTempPath()) ("tel61-" + [System.Guid]::NewGuid().ToString())
+New-Item -ItemType Directory -Path $tempTelDir61 -Force | Out-Null
+try {
+    $telFile61 = Join-Path $tempTelDir61 "telemetry.jsonl"
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File $recordTelPs1 -Phase "Verification" -Event "phase_end" -Status "success" -DurationMs 100 -Profile "Profile B" -ContextAction "compact" -EstimatedInputTokens 280000 -IdleSeconds 420 -TelemetryPath $telFile61
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File $recordTelPs1 -Phase "GitLifecycle" -Event "phase_end" -Status "success" -DurationMs 40 -Profile "Profile B" -ContextAction "keep" -EstimatedInputTokens 90000 -IdleSeconds 15 -TelemetryPath $telFile61
+    $telSummary61 = & $psExe -NoProfile -ExecutionPolicy Bypass -File $showTelPs1 -TelemetryPath $telFile61 -JsonOutput | ConvertFrom-Json
+    $telOk61 = ($null -ne $telSummary61.context_hygiene_summary -and $telSummary61.context_hygiene_summary.actions.keep -eq 1 -and $telSummary61.context_hygiene_summary.actions.compact -eq 1 -and $telSummary61.context_hygiene_summary.above_272k_gate -eq 1 -and $telSummary61.context_hygiene_summary.cold_cache_transitions -eq 1)
+    Assert-Condition $telOk61 "FEAT-EFF-002 Phase 3: record-telemetry.ps1 and show-telemetry.ps1 track and summarize context_hygiene_summary" "Unexpected telemetry summary: $($telSummary61 | ConvertTo-Json -Compress)"
+} finally {
+    if (Test-Path $tempTelDir61) { Remove-Item -LiteralPath $tempTelDir61 -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
 Write-Host "Test Suite Summary" -ForegroundColor Cyan

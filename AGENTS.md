@@ -79,7 +79,7 @@ SSOT: [`rules/model-tiers.json`](rules/model-tiers.json):
 - **On-Demand Specialist Capability Packs**: `Troubleshooter` (`ask-troubleshooter`), `GitTroubleshooter` (`ask-git-troubleshooter`), `ContractSpecialist` (`ask-contract-specialist`), `ReleaseManager` (`ask-release-manager`), `SkillAuditor` (`ask-skill-auditor`).
 
 ## Context Isolation & Compaction Protocol
-- Pass downstream agents strictly scoped context. Synthesize concise State Checkpoints (max 3–5 bullets), never echo full modified files, and prefer `/compact` (`agy conversations compact` offline).
+- Pass downstream agents strictly scoped context. Synthesize concise State Checkpoints (max 3–5 bullets), never echo full modified files, and apply **Cache-Aware Context Hygiene** (`rules/model-tiers.json`): stay silent (`keep`) during in-flight flows and directly before final small Git steps (`commit`/`push`); emit a 1-line `Context Hint:` recommending `/compact` (`agy conversations compact` offline) only when continuing the same task after heavy noise/near 272k, or a fresh session (`/clear` in Copilot CLI / new conversation in AGY) after task completion before an unrelated topic or on context poisoning.
 - **Situative `.agent-state.json` & Escalation `HANDOVER` (Scratch/Temp Only)**: Never write `.agent-state.json` in regular single-thread runs; write it exclusively in the scratch/temp directory on explicit Copilot thread switch, and use the 4-field `HANDOVER` reset on model upgrades after 2 failed logic/test cycles.
 
 ## Client Directory Compatibility (`_agents` for AGY vs. `.agents` for Copilot)

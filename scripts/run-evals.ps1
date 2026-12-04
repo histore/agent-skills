@@ -561,6 +561,31 @@ foreach ($tc in $cases) {
                     $failures.Add("Invariant 'separated_cpp_qml_instructions' missing separated cpp, qml, or android-kotlin instructions")
                 }
             }
+            "context_hygiene_silent_keep" {
+                $mtRaw = if ($modelTiersPath -and (Test-Path $modelTiersPath)) { Get-Content -Path $modelTiersPath -Raw -Encoding UTF8 } else { "" }
+                $subContent = Get-Content -Path (Join-Path $repoRoot "rules\subagents.md") -Raw -Encoding UTF8
+                if ($mtRaw -notmatch '"context_hygiene_policy"' -or $mtRaw -notmatch '"default_action":\s*"keep"' -or $agentsContent -notmatch 'keep' -or $subContent -notmatch 'keep' -or $controlContent -notmatch 'Default silently to `keep`' -or $copilotContent -notmatch 'Default silently to `keep`') {
+                    $failures.Add("Invariant 'context_hygiene_silent_keep' missing silent keep policy across SSOT or governance files")
+                }
+            }
+            "context_hygiene_no_compact_before_git" {
+                $mtRaw = if ($modelTiersPath -and (Test-Path $modelTiersPath)) { Get-Content -Path $modelTiersPath -Raw -Encoding UTF8 } else { "" }
+                if ($mtRaw -notmatch 'no_compact_before_final_git_step' -or $controlContent -notmatch 'never recommend `/compact` right before committing' -or $copilotContent -notmatch 'never `/compact` right before committing') {
+                    $failures.Add("Invariant 'context_hygiene_no_compact_before_git' missing anti-pattern guardrail")
+                }
+            }
+            "context_hygiene_compact_on_bloat" {
+                $mtRaw = if ($modelTiersPath -and (Test-Path $modelTiersPath)) { Get-Content -Path $modelTiersPath -Raw -Encoding UTF8 } else { "" }
+                if ($mtRaw -notmatch 'agy conversations compact' -or $agentsContent -notmatch 'Context Hint:' -or $controlContent -notmatch '272k' -or $copilotContent -notmatch '272k') {
+                    $failures.Add("Invariant 'context_hygiene_compact_on_bloat' missing same-task bloat /compact guidance")
+                }
+            }
+            "context_hygiene_clear_on_topic_shift" {
+                $mtRaw = if ($modelTiersPath -and (Test-Path $modelTiersPath)) { Get-Content -Path $modelTiersPath -Raw -Encoding UTF8 } else { "" }
+                if ($mtRaw -notmatch 'context poisoning' -or $agentsContent -notmatch '/clear' -or $controlContent -notmatch 'new conversation in AGY' -or $copilotContent -notmatch '/clear') {
+                    $failures.Add("Invariant 'context_hygiene_clear_on_topic_shift' missing session reset guidance on topic shift or context poisoning")
+                }
+            }
             default {
                 $failures.Add("Unhandled required_invariant '$inv' in eval case '$caseId' (must be explicitly asserted in run-evals.ps1)")
             }

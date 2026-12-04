@@ -195,7 +195,21 @@
         "enabled": true,
         "description": "Two-Zone prompt structure: Zone 1 (Static Frozen Prefix: base governance, tool declarations, schemata) remains 100% byte-identical across turns to maximize KV-cache hits (75-90% discount). Zone 2 (Dynamic Tail: diffs, logs, user input) is strictly append-only at prompt tail."
       },
-      "output_brevity_guardrail": "Leverage platform-native reasoning effort controls where available; enforce strict output brevity between persona phases (max 3-5 bullet points per state checkpoint; never echo full modified source files in chat)."
+      "output_brevity_guardrail": "Leverage platform-native reasoning effort controls where available; enforce strict output brevity between persona phases (max 3-5 bullet points per state checkpoint; never echo full modified source files in chat).",
+      "context_hygiene_policy": {
+        "enabled": true,
+        "default_action": "keep",
+        "description": "Silent-by-default context and KV-cache preservation. Emit a single-line 'Context Hint:' only at clear boundaries or high bloat.",
+        "actions": {
+          "keep": "Default during in-flight workflows (TDD -> Verification -> Commit), Profile 0/A clean turns, and directly before final small Git actions (never compact right before git commit/push).",
+          "compact": "Recommend /compact (AGY offline: agy conversations compact) only when continuing the same task after heavy log/search noise, failed debug loops, or near the 272k input gate.",
+          "clear": "Recommend starting a fresh session (AGY: new conversation; Copilot CLI: /clear or new thread) when the task is complete and the next operation shifts topics, or after severe context poisoning."
+        },
+        "anti_patterns": [
+          "no_compact_before_final_git_step",
+          "no_unsolicited_hint_on_clean_in_flight_turns"
+        ]
+      }
     },
     "multi_agent": {
       "description": "Isolated parallel subagents via platform API (Antigravity invoke_subagent / run_workflow / user-invoked /swarm; GitHub Copilot CLI subagents / /fleet). Used selectively for divergent exploration, broad codebase research, or independent Profile C modules while keeping compound_execution as default.",

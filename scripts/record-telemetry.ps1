@@ -21,6 +21,12 @@
     Optional hashtable or JSON string with additional metrics.
 .PARAMETER TelemetryPath
     Optional custom path to the telemetry.jsonl file.
+.PARAMETER ContextAction
+    Optional cache-aware context hygiene action: keep, compact, or clear.
+.PARAMETER EstimatedInputTokens
+    Optional estimated input token count at the time of recording (>= 0).
+.PARAMETER IdleSeconds
+    Optional idle duration in seconds since the previous turn (>= 0).
 .EXAMPLE
     pwsh -NoProfile -File ./scripts/record-telemetry.ps1 -Phase "DeveloperInnerLoop" -Event "phase_end" -Status "success" -DurationMs 3400 -Profile "Profile A"
 #>
@@ -50,7 +56,19 @@ param(
     [string]$Details,
 
     [Parameter(Mandatory = $false)]
-    [string]$TelemetryPath
+    [string]$TelemetryPath,
+
+    [Parameter(Mandatory = $false)]
+    [ValidateSet('', 'keep', 'compact', 'clear')]
+    [string]$ContextAction,
+
+    [Parameter(Mandatory = $false)]
+    [ValidateRange(-1, [int]::MaxValue)]
+    [int]$EstimatedInputTokens = -1,
+
+    [Parameter(Mandatory = $false)]
+    [ValidateRange(-1, [int]::MaxValue)]
+    [int]$IdleSeconds = -1
 )
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -101,6 +119,18 @@ $record = [ordered]@{
 
 if ($Profile) {
     $record["profile"] = $Profile
+}
+
+if ($ContextAction) {
+    $record["context_action"] = $ContextAction
+}
+
+if ($EstimatedInputTokens -ge 0) {
+    $record["estimated_input_tokens"] = $EstimatedInputTokens
+}
+
+if ($IdleSeconds -ge 0) {
+    $record["idle_seconds"] = $IdleSeconds
 }
 
 if ($Details) {

@@ -2002,6 +2002,26 @@ else
 fi
 rm -rf "$TEMP_TOOL5_DIR"
 
+# 61. Validating FEAT-EFF-002 Cache-Aware Context Hygiene & Telemetry Parity
+echo -e "\n\033[33m61. Validating FEAT-EFF-002 Cache-Aware Context Hygiene & Telemetry Parity...\033[0m"
+if grep -q '"context_hygiene_policy"' "$REPO_ROOT/rules/model-tiers.json" && grep -q 'no_compact_before_final_git_step' "$REPO_ROOT/rules/model-tiers.json" && grep -q 'Context Hint:' "$REPO_ROOT/AGENTS.md" && grep -q 'Context Hint:' "$REPO_ROOT/rules/subagents.md" && grep -q 'Context Hint:' "$REPO_ROOT/skills/ask-control/SKILL.md" && grep -q 'Context Hint:' "$REPO_ROOT/.github/copilot-instructions.md"; then
+    assert_condition 0 "FEAT-EFF-002 AC-1..5: context_hygiene_policy is synchronized across SSOT and governance files" "FEAT-EFF-002 SSOT check failed"
+else
+    assert_condition 1 "FEAT-EFF-002 AC-1..5: context_hygiene_policy is synchronized across SSOT and governance files" "FEAT-EFF-002 SSOT check failed"
+fi
+
+TEMP_TEL_DIR_61=$(mktemp -d 2>/dev/null || mktemp -d -t 'tel61')
+TEL_FILE_61="$TEMP_TEL_DIR_61/telemetry.jsonl"
+bash "$REPO_ROOT/scripts/record-telemetry.sh" --phase "Verification" --event "phase_end" --status "success" --duration-ms 100 --profile "Profile B" --context-action "compact" --estimated-input-tokens 280000 --idle-seconds 420 --telemetry-path "$TEL_FILE_61" 2>/dev/null || true
+bash "$REPO_ROOT/scripts/record-telemetry.sh" --phase "GitLifecycle" --event "phase_end" --status "success" --duration-ms 40 --profile "Profile B" --context-action "keep" --estimated-input-tokens 90000 --idle-seconds 15 --telemetry-path "$TEL_FILE_61" 2>/dev/null || true
+TEL_OUT_61=$(bash "$REPO_ROOT/scripts/show-telemetry.sh" --telemetry-path "$TEL_FILE_61" --json 2>/dev/null || true)
+rm -rf "$TEMP_TEL_DIR_61"
+if echo "$TEL_OUT_61" | grep -q '"context_hygiene_summary"' && echo "$TEL_OUT_61" | grep -q '"above_272k_gate": 1' && echo "$TEL_OUT_61" | grep -q '"cold_cache_transitions": 1'; then
+    assert_condition 0 "FEAT-EFF-002 Phase 3: record-telemetry.sh and show-telemetry.sh track and summarize context_hygiene_summary" "Unexpected telemetry summary: $TEL_OUT_61"
+else
+    assert_condition 1 "FEAT-EFF-002 Phase 3: record-telemetry.sh and show-telemetry.sh track and summarize context_hygiene_summary" "Unexpected telemetry summary: $TEL_OUT_61"
+fi
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

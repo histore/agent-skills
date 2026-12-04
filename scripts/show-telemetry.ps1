@@ -68,12 +68,44 @@ foreach ($line in $lines) {
 
 $recentRecords = @($records | Select-Object -Last $Limit)
 
+$hygieneRecords = @($records | Where-Object {
+    ($null -ne $_.context_action -and -not [string]::IsNullOrWhiteSpace($_.context_action)) -or
+    ($null -ne $_.estimated_input_tokens) -or
+    ($null -ne $_.idle_seconds)
+})
+
+$hygieneSummary = $null
+if ($hygieneRecords.Count -gt 0) {
+    $keepCount = @($records | Where-Object { $_.context_action -eq 'keep' }).Count
+    $compactCount = @($records | Where-Object { $_.context_action -eq 'compact' }).Count
+    $clearCount = @($records | Where-Object { $_.context_action -eq 'clear' }).Count
+    $tokenValues = @($records | Where-Object { $null -ne $_.estimated_input_tokens } | ForEach-Object { [int]$_.estimated_input_tokens })
+    $maxTokens = if ($tokenValues.Count -gt 0) { ($tokenValues | Measure-Object -Maximum).Maximum } else { $null }
+    $above272k = @($tokenValues | Where-Object { $_ -ge 272000 }).Count
+    $coldTransitions = @($records | Where-Object { $null -ne $_.idle_seconds -and [int]$_.idle_seconds -ge 300 }).Count
+
+    $hygieneSummary = [ordered]@{
+        actions = [ordered]@{
+            keep    = $keepCount
+            compact = $compactCount
+            clear   = $clearCount
+        }
+        max_estimated_input_tokens = $maxTokens
+        above_272k_gate            = $above272k
+        cold_cache_transitions     = $coldTransitions
+    }
+}
+
 if ($JsonOutput) {
-    [PSCustomObject]@{
-        total_records = $records.Count
+    $payload = [ordered]@{
+        total_records     = $records.Count
         displayed_records = $recentRecords.Count
-        records = $recentRecords
-    } | ConvertTo-Json -Depth 5
+        records           = $recentRecords
+    }
+    if ($null -ne $hygieneSummary) {
+        $payload["context_hygiene_summary"] = $hygieneSummary
+    }
+    $payload | ConvertTo-Json -Depth 5
     exit 0
 }
 
@@ -112,5 +144,18 @@ if ($recentRecords.Count -gt 0) {
             }
         }
         $metrics | Format-Table -AutoSize
+    }
+
+    if ($null -ne $hygieneSummary) {
+        Write-Host "--- Context Hygiene Metrics ---" -ForegroundColor Yellow
+        $maxTokStr = if ($null -ne $hygieneSummary.max_estimated_input_tokens) { "$($hygieneSummary.max_estimated_input_tokens)" } else { "-" }
+        [PSCustomObject]@{
+            Keep                 = $hygieneSummary.actions.keep
+            Compact              = $hygieneSummary.actions.compact
+            Clear                = $hygieneSummary.actions.clear
+            MaxEstInputTokens    = $maxTokStr
+            Above272kGate        = $hygieneSummary.above_272k_gate
+            ColdCacheTransitions = $hygieneSummary.cold_cache_transitions
+        } | Format-Table -AutoSize
     }
 }
