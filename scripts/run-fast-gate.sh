@@ -189,7 +189,7 @@ if [[ "$FORCE" != "true" && -z "${CI:-}" && -z "${GITHUB_ACTIONS:-}" && "$STACK"
         FILE_PATH="${FILE_PATH#\"}"
         FILE_NAME="$(basename "$FILE_PATH")"
         if [[ "$FILE_NAME" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|swift|rb|php|scala|dart|zig|sql|ps1|psm1|psd1|sh|bash|bat|cmd)$ ]] || \
-           [[ "$FILE_NAME" =~ ^(Cargo\.(toml|lock)|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|.*\.csproj|.*\.fsproj|.*\.sln|Directory\.Build\.(props|targets)|pyproject\.toml|requirements\.txt|Pipfile|go\.(mod|sum)|pom\.xml|(build|settings)\.gradle(\.kts)?|libs\.versions\.toml|AndroidManifest\.xml|CMakeLists\.txt|CMakePresets\.json|.*\.vcxproj|Makefile)$ ]]; then
+           [[ "$FILE_NAME" =~ ^(Cargo\.(toml|lock)|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|.*\.csproj|.*\.fsproj|.*\.sln|Directory\.Build\.(props|targets)|pyproject\.toml|requirements\.txt|Pipfile|go\.(mod|sum)|pom\.xml|(build|settings)\.gradle(\.kts)?|libs\.versions\.toml|AndroidManifest\.xml|CMakeLists\.txt|CMakePresets\.json|meson\.build|.*\.vcxproj|Makefile|GNUmakefile|qmldir|.*\.qmlproject)$ ]]; then
           HAS_CODE=true
           break
         fi
@@ -316,39 +316,86 @@ EOF
       fi
     fi
   fi
-  if [[ "$OVERALL_PASS" == "true" && ( "$LANG" == "cpp" || "$STACK" =~ cmake|msbuild ) && -f "${SCRIPT_DIR}/lint-cpp-qt-contracts.sh" ]]; then
-    CPPQT_OUT=""
-    CPPQT_RC=0
-    CPPQT_OUT=$(bash "${SCRIPT_DIR}/lint-cpp-qt-contracts.sh" --project-root "$PROJECT_ROOT" --working-tree --json 2>&1) || CPPQT_RC=$?
+  run_cpp_qt_lint() {
+    local lint_scope="$1"
+    local step_name="$2"
+    local out=""
+    local rc=0
+    out=$(bash "${SCRIPT_DIR}/lint-cpp-qt-contracts.sh" --project-root "$PROJECT_ROOT" --scope "$lint_scope" --working-tree --json 2>&1) || rc=$?
     if [[ -n "$PY_BIN" ]]; then
-      CPPQT_WARNS=$("$PY_BIN" - "$CPPQT_OUT" << 'EOF' 2>/dev/null || true
+      local warns=""
+      warns=$("$PY_BIN" - "$out" "$step_name" << 'EOF' 2>/dev/null || true
 import json, sys
 try:
     d = json.loads(sys.argv[1])
     for w in d.get('warnings', []):
-        print(f"[{w.get('Rule', 'CppQtContracts')}] {w.get('File', '')}:{w.get('Line', 0)} - {w.get('Message', '')}")
+        print(f"[{w.get('Rule', sys.argv[2])}] {w.get('File', '')}:{w.get('Line', 0)} - {w.get('Message', '')}")
 except Exception:
     pass
 EOF
       )
-      [[ -n "$CPPQT_WARNS" ]] && WARNINGS_LOG+="${CPPQT_WARNS}"$'\n'
+      [[ -n "$warns" ]] && WARNINGS_LOG+="${warns}"$'\n'
     fi
-    if [[ $CPPQT_RC -ne 0 ]]; then
+    if [[ $rc -ne 0 ]]; then
       OVERALL_PASS=false
-      FAILED_STEP="CppQtContracts"
+      FAILED_STEP="$step_name"
       if [[ -n "$PY_BIN" ]]; then
-        ERROR_LOG=$("$PY_BIN" - "$CPPQT_OUT" << 'EOF' 2>/dev/null || printf '%s\n' "$CPPQT_OUT"
+        ERROR_LOG=$("$PY_BIN" - "$out" "$step_name" << 'EOF' 2>/dev/null || printf '%s\n' "$out"
 import json, sys
 try:
     d = json.loads(sys.argv[1])
-    lines = [f"[{v.get('Rule', 'CppQtContracts')}] {v.get('File', '')}:{v.get('Line', 0)} - {v.get('Message', '')}" for v in d.get('errors', [])]
+    lines = [f"[{v.get('Rule', sys.argv[2])}] {v.get('File', '')}:{v.get('Line', 0)} - {v.get('Message', '')}" for v in d.get('errors', [])]
     print('\n'.join(lines) if lines else sys.argv[1])
 except Exception:
     print(sys.argv[1])
 EOF
         )
       else
-        ERROR_LOG="$CPPQT_OUT"
+        ERROR_LOG="$out"
+      fi
+    fi
+  }
+
+  if [[ "$OVERALL_PASS" == "true" && -f "${SCRIPT_DIR}/lint-cpp-qt-contracts.sh" ]]; then
+    WT_FILES=""
+    if command -v git &>/dev/null && [[ "$(git -C "$PROJECT_ROOT" rev-parse --is-inside-work-tree 2>/dev/null || true)" == "true" ]]; then
+      WT_FILES=$({
+        git -C "$PROJECT_ROOT" diff --name-only --cached 2>/dev/null || true
+        git -C "$PROJECT_ROOT" diff --name-only 2>/dev/null || true
+        git -C "$PROJECT_ROOT" ls-files --others --exclude-standard 2>/dev/null || true
+      } | awk 'NF' | sort -u)
+    fi
+
+    HAS_QML_SCOPE=false
+    if [[ "$LANG" == "qml" ]] || echo "$WT_FILES" | grep -qiE '\.qml$'; then
+      HAS_QML_SCOPE=true
+      run_cpp_qt_lint "qml" "QmlContracts"
+    fi
+
+    if [[ "$OVERALL_PASS" == "true" && "$LANG" != "c" ]] && [[ "$LANG" == "cpp" || "$STACK" =~ cmake|msbuild|meson|make|cpp-standalone ]]; then
+      HAS_QT_CPP=false
+      [[ "$HAS_QML_SCOPE" == "true" ]] && HAS_QT_CPP=true
+      if [[ "$HAS_QT_CPP" != "true" ]]; then
+        for mf in CMakeLists.txt CMakePresets.json meson.build; do
+          if [[ -f "${PROJECT_ROOT}/${mf}" ]] && grep -qiE 'find_package[[:space:]]*\([[:space:]]*Qt|\bQt[56]?::|\bqt_add_|\bqt6_add_|Q_OBJECT' "${PROJECT_ROOT}/${mf}" 2>/dev/null; then
+            HAS_QT_CPP=true
+            break
+          fi
+        done
+      fi
+      if [[ "$HAS_QT_CPP" != "true" && -n "$WT_FILES" ]]; then
+        while IFS= read -r wf; do
+          [[ -z "$wf" ]] && continue
+          if [[ "$wf" =~ \.(cpp|cc|cxx|h|hpp|hxx|CPP|CC|CXX|H|HPP|HXX)$ ]] && [[ -f "${PROJECT_ROOT}/${wf}" ]]; then
+            if grep -qE '\b(QObject|QWidget|QQuickItem|Q_OBJECT|Q_PROPERTY|QPointer)\b|#include[[:space:]]*[<"]Q' "${PROJECT_ROOT}/${wf}" 2>/dev/null; then
+              HAS_QT_CPP=true
+              break
+            fi
+          fi
+        done <<< "$WT_FILES"
+      fi
+      if [[ "$HAS_QT_CPP" == "true" ]]; then
+        run_cpp_qt_lint "cpp-qt" "CppQtContracts"
       fi
     fi
   fi

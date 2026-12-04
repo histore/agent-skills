@@ -530,6 +530,37 @@ foreach ($tc in $cases) {
                     $failures.Add("Invariant 'concept_complexity_overflow_warning' missing in ask-contract-specialist/SKILL.md, AGENTS.md, or .github/copilot-instructions.md")
                 }
             }
+            "c_cpp_without_qt_detection" {
+                $dtPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\detect-tech-stack.ps1") -Raw -Encoding UTF8
+                $dtSh = Get-Content -Path (Join-Path $repoRoot "scripts\detect-tech-stack.sh") -Raw -Encoding UTF8
+                if ($dtPs1 -notmatch 'meson\.build' -or $dtPs1 -notmatch '"c"' -or $dtSh -notmatch 'meson\.build' -or $dtSh -notmatch 'LANG="c"') {
+                    $failures.Add("Invariant 'c_cpp_without_qt_detection' missing C/Meson/Make decoupling in detect-tech-stack")
+                }
+            }
+            "qml_host_agnostic_detection" {
+                $dtPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\detect-tech-stack.ps1") -Raw -Encoding UTF8
+                $fgPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\run-fast-gate.ps1") -Raw -Encoding UTF8
+                $fgSh = Get-Content -Path (Join-Path $repoRoot "scripts\run-fast-gate.sh") -Raw -Encoding UTF8
+                if ($dtPs1 -notmatch 'qml-standalone' -or $fgPs1 -notmatch '-Scope\s+qml' -or $fgSh -notmatch 'run_cpp_qt_lint\s+"?qml') {
+                    $failures.Add("Invariant 'qml_host_agnostic_detection' missing standalone/polyglot QML detection or gate trigger")
+                }
+            }
+            "cpp_qt_contract_scope_isolation" {
+                $cqPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\lint-cpp-qt-contracts.ps1") -Raw -Encoding UTF8
+                $cqSh = Get-Content -Path (Join-Path $repoRoot "scripts\lint-cpp-qt-contracts.sh") -Raw -Encoding UTF8
+                if ($cqPs1 -notmatch '\$Scope' -or $cqPs1 -notmatch 'smart pointers' -or $cqSh -notmatch '--scope' -or $cqSh -notmatch 'smart pointers') {
+                    $failures.Add("Invariant 'cpp_qt_contract_scope_isolation' missing -Scope isolation in lint-cpp-qt-contracts")
+                }
+            }
+            "separated_cpp_qml_instructions" {
+                $instrDir = Join-Path $repoRoot ".github\instructions"
+                $hasCppInstr = Test-Path (Join-Path $instrDir "cpp.instructions.md")
+                $hasQmlInstr = Test-Path (Join-Path $instrDir "qml.instructions.md")
+                $hasAndroidInstr = Test-Path (Join-Path $instrDir "android-kotlin.instructions.md")
+                if (-not ($hasCppInstr -and $hasQmlInstr -and $hasAndroidInstr)) {
+                    $failures.Add("Invariant 'separated_cpp_qml_instructions' missing separated cpp, qml, or android-kotlin instructions")
+                }
+            }
             default {
                 $failures.Add("Unhandled required_invariant '$inv' in eval case '$caseId' (must be explicitly asserted in run-evals.ps1)")
             }

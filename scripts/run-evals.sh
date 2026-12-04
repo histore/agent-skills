@@ -395,6 +395,28 @@ for c in cases:
                 'halt with an explicit warning' not in agents_content or
                 'halt with a warning' not in copilot_content):
                 failures.append("Invariant 'concept_complexity_overflow_warning' missing in ask-contract-specialist/SKILL.md, AGENTS.md, or .github/copilot-instructions.md")
+        elif inv == 'c_cpp_without_qt_detection':
+            dt_ps1 = open(os.path.join(repo_root, 'scripts', 'detect-tech-stack.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            dt_sh = open(os.path.join(repo_root, 'scripts', 'detect-tech-stack.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            if 'meson.build' not in dt_ps1 or '"c"' not in dt_ps1 or 'meson.build' not in dt_sh or 'LANG="c"' not in dt_sh:
+                failures.append("Invariant 'c_cpp_without_qt_detection' missing C/Meson/Make decoupling in detect-tech-stack")
+        elif inv == 'qml_host_agnostic_detection':
+            dt_ps1 = open(os.path.join(repo_root, 'scripts', 'detect-tech-stack.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            fg_ps1 = open(os.path.join(repo_root, 'scripts', 'run-fast-gate.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            fg_sh = open(os.path.join(repo_root, 'scripts', 'run-fast-gate.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            if 'qml-standalone' not in dt_ps1 or not re.search(r'-Scope\s+qml', fg_ps1) or not re.search(r'run_cpp_qt_lint\s+"?qml', fg_sh):
+                failures.append("Invariant 'qml_host_agnostic_detection' missing standalone/polyglot QML detection or gate trigger")
+        elif inv == 'cpp_qt_contract_scope_isolation':
+            cq_ps1 = open(os.path.join(repo_root, 'scripts', 'lint-cpp-qt-contracts.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            cq_sh = open(os.path.join(repo_root, 'scripts', 'lint-cpp-qt-contracts.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            if '$Scope' not in cq_ps1 or 'smart pointers' not in cq_ps1 or '--scope' not in cq_sh or 'smart pointers' not in cq_sh:
+                failures.append("Invariant 'cpp_qt_contract_scope_isolation' missing -Scope isolation in lint-cpp-qt-contracts")
+        elif inv == 'separated_cpp_qml_instructions':
+            instr_dir = os.path.join(repo_root, '.github', 'instructions')
+            if not (os.path.isfile(os.path.join(instr_dir, 'cpp.instructions.md')) and
+                    os.path.isfile(os.path.join(instr_dir, 'qml.instructions.md')) and
+                    os.path.isfile(os.path.join(instr_dir, 'android-kotlin.instructions.md'))):
+                failures.append("Invariant 'separated_cpp_qml_instructions' missing separated cpp, qml, or android-kotlin instructions")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 

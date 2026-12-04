@@ -257,12 +257,25 @@ elif [[ -f "${PROJECT_ROOT}/pom.xml" ]]; then
     FORMAT_FIX_CMD="${MVN_CMD} spotless:apply -q"
   fi
   MANIFEST="pom.xml"
-elif [[ -f "${PROJECT_ROOT}/CMakeLists.txt" ]] || [[ -f "${PROJECT_ROOT}/CMakePresets.json" ]] || [[ -n "$(find "$PROJECT_ROOT" -maxdepth 3 -name "*.vcxproj" -type f 2>/dev/null | head -n 1)" ]]; then
-  LANG="cpp"
+elif [[ -f "${PROJECT_ROOT}/CMakeLists.txt" ]] || [[ -f "${PROJECT_ROOT}/CMakePresets.json" ]] || [[ -f "${PROJECT_ROOT}/meson.build" ]] || [[ -n "$(find "$PROJECT_ROOT" -maxdepth 3 -name "*.vcxproj" -type f 2>/dev/null | head -n 1)" ]] || ( ( [[ -f "${PROJECT_ROOT}/Makefile" ]] || [[ -f "${PROJECT_ROOT}/GNUmakefile" ]] ) && [[ -n "$(find "$PROJECT_ROOT" -maxdepth 4 -type f ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/build/*" ! -path "*/target/*" \( -iname "*.c" -o -iname "*.cpp" -o -iname "*.cc" -o -iname "*.cxx" -o -iname "*.h" -o -iname "*.hpp" -o -iname "*.hxx" \) 2>/dev/null | head -n 1)" ]] ); then
+  C_SAMPLE=$(find "$PROJECT_ROOT" -maxdepth 4 -type f \
+    ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/build/*" ! -path "*/target/*" \
+    -iname "*.c" 2>/dev/null | head -n 1 || true)
+  CPP_SAMPLE=$(find "$PROJECT_ROOT" -maxdepth 4 -type f \
+    ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/build/*" ! -path "*/target/*" \
+    \( -iname "*.cpp" -o -iname "*.cc" -o -iname "*.cxx" -o -iname "*.hpp" -o -iname "*.hxx" \) 2>/dev/null | head -n 1 || true)
+  if [[ -n "$C_SAMPLE" && -z "$CPP_SAMPLE" ]]; then
+    LANG="c"
+  else
+    LANG="cpp"
+  fi
   if [[ -f "${PROJECT_ROOT}/CMakeLists.txt" ]] || [[ -f "${PROJECT_ROOT}/CMakePresets.json" ]]; then
     CMAKE_RAW=""
     [[ -f "${PROJECT_ROOT}/CMakeLists.txt" ]] && CMAKE_RAW+=$(cat "${PROJECT_ROOT}/CMakeLists.txt" 2>/dev/null || true)
     [[ -f "${PROJECT_ROOT}/CMakePresets.json" ]] && CMAKE_RAW+=$(cat "${PROJECT_ROOT}/CMakePresets.json" 2>/dev/null || true)
+    if [[ -z "$C_SAMPLE" && -z "$CPP_SAMPLE" ]] && echo "$CMAKE_RAW" | grep -qiE "project\(.*LANGUAGES[[:space:]]+C([^X]|$)" && ! echo "$CMAKE_RAW" | grep -qiE "CXX"; then
+      LANG="c"
+    fi
     if echo "$CMAKE_RAW" | grep -qiE "mingw|g\+\+|gcc" || (command -v g++ &>/dev/null && ! command -v cl &>/dev/null); then
       STACK="cmake-mingw"
     else
@@ -272,12 +285,29 @@ elif [[ -f "${PROJECT_ROOT}/CMakeLists.txt" ]] || [[ -f "${PROJECT_ROOT}/CMakePr
     TEST_CMD="ctest --test-dir build --output-on-failure"
     FILTER_SYNTAX="ctest --test-dir build --output-on-failure -R {filter}"
     [[ -f "${PROJECT_ROOT}/CMakePresets.json" ]] && MANIFEST="CMakePresets.json" || MANIFEST="CMakeLists.txt"
-  else
+  elif [[ -f "${PROJECT_ROOT}/meson.build" ]]; then
+    STACK="meson"
+    BUILD_CMD="meson compile -C build"
+    TEST_CMD="meson test -C build"
+    FILTER_SYNTAX="meson test -C build {filter}"
+    MANIFEST="meson.build"
+  elif [[ -n "$(find "$PROJECT_ROOT" -maxdepth 3 -name "*.vcxproj" -type f 2>/dev/null | head -n 1)" ]]; then
     STACK="msbuild"
     BUILD_CMD="msbuild -v:quiet"
-    TEST_CMD="ctest --output-on-failure"
-    FILTER_SYNTAX="ctest --output-on-failure -R {filter}"
+    if [[ -f "${PROJECT_ROOT}/CTestTestfile.cmake" ]]; then
+      TEST_CMD="ctest --output-on-failure"
+      FILTER_SYNTAX="ctest --output-on-failure -R {filter}"
+    fi
     MANIFEST="*.vcxproj"
+  else
+    STACK="make"
+    BUILD_CMD="make"
+    [[ -f "${PROJECT_ROOT}/GNUmakefile" ]] && MANIFEST="GNUmakefile" || MANIFEST="Makefile"
+    if grep -qE "^test:" "${PROJECT_ROOT}/${MANIFEST}" 2>/dev/null; then
+      TEST_CMD="make test"
+    elif grep -qE "^check:" "${PROJECT_ROOT}/${MANIFEST}" 2>/dev/null; then
+      TEST_CMD="make check"
+    fi
   fi
   if command -v clang-tidy &>/dev/null; then LINT_CMD="clang-tidy"
   elif command -v cppcheck &>/dev/null; then LINT_CMD="cppcheck --quiet ."
@@ -286,6 +316,16 @@ elif [[ -f "${PROJECT_ROOT}/CMakeLists.txt" ]] || [[ -f "${PROJECT_ROOT}/CMakePr
     FORMAT_CHECK_CMD="clang-format --dry-run --Werror"
     FORMAT_FIX_CMD="clang-format -i"
   fi
+elif [[ -f "${PROJECT_ROOT}/qmldir" ]] || [[ -n "$(find "$PROJECT_ROOT" -maxdepth 3 -name "*.qmlproject" -type f 2>/dev/null | head -n 1)" ]]; then
+  STACK="qml-standalone"
+  LANG="qml"
+  QMLPROJ_SAMPLE=$(find "$PROJECT_ROOT" -maxdepth 3 -name "*.qmlproject" -type f 2>/dev/null | head -n 1 || true)
+  if [[ -f "${PROJECT_ROOT}/qmldir" ]]; then
+    MANIFEST="qmldir"
+  else
+    MANIFEST="$(basename "$QMLPROJ_SAMPLE")"
+  fi
+  if command -v qmllint &>/dev/null; then LINT_CMD="qmllint"; fi
 else
   PS_SAMPLE=$(find "$PROJECT_ROOT" -maxdepth 4 -type f \
     ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/build/*" ! -path "*/target/*" ! -path "*/bin/*" ! -path "*/obj/*" \
@@ -366,12 +406,44 @@ else
       LINT_CMD="flake8 -q"
     fi
     MANIFEST="*.py"
+  else
+    CPP_STANDALONE=$(find "$PROJECT_ROOT" -maxdepth 4 -type f \
+      ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/build/*" ! -path "*/target/*" ! -path "*/bin/*" ! -path "*/obj/*" \
+      \( -iname "*.cpp" -o -iname "*.cc" -o -iname "*.cxx" -o -iname "*.hpp" -o -iname "*.hxx" \) 2>/dev/null | head -n 1 || true)
+    C_STANDALONE=$(find "$PROJECT_ROOT" -maxdepth 4 -type f \
+      ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/build/*" ! -path "*/target/*" ! -path "*/bin/*" ! -path "*/obj/*" \
+      -iname "*.c" 2>/dev/null | head -n 1 || true)
+    QML_STANDALONE=$(find "$PROJECT_ROOT" -maxdepth 4 -type f \
+      ! -path "*/.git/*" ! -path "*/_agents/*" ! -path "*/.agents/*" ! -path "*/node_modules/*" ! -path "*/build/*" ! -path "*/target/*" ! -path "*/bin/*" ! -path "*/obj/*" \
+      -iname "*.qml" 2>/dev/null | head -n 1 || true)
+    if [[ -n "$CPP_STANDALONE" || -n "$C_STANDALONE" ]]; then
+      if [[ -n "$CPP_STANDALONE" ]]; then
+        LANG="cpp"
+        STACK="cpp-standalone"
+        MANIFEST="*.cpp"
+      else
+        LANG="c"
+        STACK="c-standalone"
+        MANIFEST="*.c"
+      fi
+      if command -v clang-tidy &>/dev/null; then LINT_CMD="clang-tidy"
+      elif command -v cppcheck &>/dev/null; then LINT_CMD="cppcheck --quiet ."; fi
+      if command -v clang-format &>/dev/null; then
+        FORMAT_CHECK_CMD="clang-format --dry-run --Werror"
+        FORMAT_FIX_CMD="clang-format -i"
+      fi
+    elif [[ -n "$QML_STANDALONE" ]]; then
+      STACK="qml-standalone"
+      LANG="qml"
+      MANIFEST="*.qml"
+      if command -v qmllint &>/dev/null; then LINT_CMD="qmllint"; fi
+    fi
   fi
 fi
 
 SUPPORT_LEVEL="full"
 SUPPORT_GAPS_JSON="[]"
-ARCH_LANGS="rust csharp typescript javascript python go kotlin java cpp powershell bash batch"
+ARCH_LANGS="rust csharp typescript javascript python go kotlin java c cpp qml powershell bash batch"
 GAPS=()
 
 if [[ "$STACK" == "unknown" ]]; then
@@ -382,7 +454,7 @@ if [[ "$STACK" == "unknown" ]]; then
     EXT_LOWER=$(printf '%s' "${SAMPLE_CODE##*.}" | tr '[:upper:]' '[:lower:]')
     case "$EXT_LOWER" in
       dart) LANG="dart" ;; swift) LANG="swift" ;; php) LANG="php" ;; rb) LANG="ruby" ;;
-      zig) LANG="zig" ;; scala) LANG="scala" ;; ex|exs) LANG="elixir" ;;
+      zig) LANG="zig" ;; scala) LANG="scala" ;; ex|exs) LANG="elixir" ;; c) LANG="c" ;; cpp) LANG="cpp" ;; qml) LANG="qml" ;;
     esac
     GAPS+=("no_build_or_test_runner")
     if [[ ! " $ARCH_LANGS " =~ " $LANG " ]]; then

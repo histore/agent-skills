@@ -239,34 +239,77 @@ elseif (Test-Path (Join-Path $ProjectRoot "pom.xml")) {
     }
     $detected.manifest_file = "pom.xml"
 }
-# 8. C++ / CMake / MinGW / MSVC / Qt (CMakeLists.txt, CMakePresets.json, *.vcxproj)
-elseif ((Test-Path (Join-Path $ProjectRoot "CMakeLists.txt")) -or (Test-Path (Join-Path $ProjectRoot "CMakePresets.json")) -or @(Get-ChildItem -Path $ProjectRoot -Filter "*.vcxproj" -File -Depth 2).Count -gt 0) {
+# 8. C / C++ Build Systems (CMake, Meson, Makefile, MSBuild) and Standalone QML Manifests
+elseif (
+    (Test-Path (Join-Path $ProjectRoot "CMakeLists.txt")) -or
+    (Test-Path (Join-Path $ProjectRoot "CMakePresets.json")) -or
+    (Test-Path (Join-Path $ProjectRoot "meson.build")) -or
+    @(Get-ChildItem -Path $ProjectRoot -Filter "*.vcxproj" -File -Depth 2 -ErrorAction SilentlyContinue).Count -gt 0 -or
+    (((Test-Path (Join-Path $ProjectRoot "Makefile")) -or (Test-Path (Join-Path $ProjectRoot "GNUmakefile"))) -and @(Get-ChildItem -Path $ProjectRoot -Recurse -Depth 3 -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](\.git|_agents|\.agents|node_modules|build|target)[\\/]' -and $_.Extension -match '(?i)^\.(c|cpp|cc|cxx|h|hpp|hxx)$' } | Select-Object -First 1).Count -gt 0)
+) {
     $hasCMake = (Test-Path (Join-Path $ProjectRoot "CMakeLists.txt")) -or (Test-Path (Join-Path $ProjectRoot "CMakePresets.json"))
+    $hasMeson = Test-Path (Join-Path $ProjectRoot "meson.build")
+    $hasVcxproj = @(Get-ChildItem -Path $ProjectRoot -Filter "*.vcxproj" -File -Depth 2 -ErrorAction SilentlyContinue).Count -gt 0
     $hasClangTidy = ($null -ne (Get-Command clang-tidy -ErrorAction SilentlyContinue))
     $hasCppcheck = ($null -ne (Get-Command cppcheck -ErrorAction SilentlyContinue))
     $hasClangFormat = ($null -ne (Get-Command clang-format -ErrorAction SilentlyContinue))
-    $detected.language = "cpp"
+
+    $cSources = @(Get-ChildItem -Path $ProjectRoot -Recurse -Depth 3 -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](\.git|_agents|\.agents|node_modules|build|target)[\\/]' -and $_.Extension -match '(?i)^\.c$' } | Select-Object -First 1)
+    $cppSources = @(Get-ChildItem -Path $ProjectRoot -Recurse -Depth 3 -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](\.git|_agents|\.agents|node_modules|build|target)[\\/]' -and $_.Extension -match '(?i)^\.(cpp|cc|cxx|hpp|hxx)$' } | Select-Object -First 1)
+    $detected.language = if ($cSources.Count -gt 0 -and $cppSources.Count -eq 0) { "c" } else { "cpp" }
+
     if ($hasCMake) {
         $cmakeRaw = ""
         if (Test-Path (Join-Path $ProjectRoot "CMakeLists.txt")) { $cmakeRaw += (Get-Content -Path (Join-Path $ProjectRoot "CMakeLists.txt") -Raw -Encoding UTF8) }
         if (Test-Path (Join-Path $ProjectRoot "CMakePresets.json")) { $cmakeRaw += "`n" + (Get-Content -Path (Join-Path $ProjectRoot "CMakePresets.json") -Raw -Encoding UTF8) }
+        if ($cSources.Count -eq 0 -and $cppSources.Count -eq 0 -and $cmakeRaw -match '(?im)project\([^)]*LANGUAGES\s+C\b' -and $cmakeRaw -notmatch '(?im)CXX') {
+            $detected.language = "c"
+        }
         $isMingw = ($cmakeRaw -match '(?i)mingw|g\+\+|gcc') -or (($null -ne (Get-Command g++ -ErrorAction SilentlyContinue)) -and ($null -eq (Get-Command cl -ErrorAction SilentlyContinue)))
         $detected.stack = if ($isMingw) { "cmake-mingw" } else { "cmake-msvc" }
         $detected.build_cmd = "cmake --build build"
         $detected.test_cmd = "ctest --test-dir build --output-on-failure"
         $detected.test_filter_syntax = "ctest --test-dir build --output-on-failure -R {filter}"
         $detected.manifest_file = if (Test-Path (Join-Path $ProjectRoot "CMakePresets.json")) { "CMakePresets.json" } else { "CMakeLists.txt" }
-    } else {
+    } elseif ($hasMeson) {
+        $detected.stack = "meson"
+        $detected.build_cmd = "meson compile -C build"
+        $detected.test_cmd = "meson test -C build"
+        $detected.test_filter_syntax = "meson test -C build {filter}"
+        $detected.manifest_file = "meson.build"
+    } elseif ($hasVcxproj) {
         $detected.stack = "msbuild"
         $detected.build_cmd = "msbuild -v:quiet"
-        $detected.test_cmd = "ctest --output-on-failure"
-        $detected.test_filter_syntax = "ctest --output-on-failure -R {filter}"
+        if (Test-Path (Join-Path $ProjectRoot "CTestTestfile.cmake")) {
+            $detected.test_cmd = "ctest --output-on-failure"
+            $detected.test_filter_syntax = "ctest --output-on-failure -R {filter}"
+        }
         $detected.manifest_file = "*.vcxproj"
+    } else {
+        $makeFile = if (Test-Path (Join-Path $ProjectRoot "GNUmakefile")) { "GNUmakefile" } else { "Makefile" }
+        $makeRaw = Get-Content -Path (Join-Path $ProjectRoot $makeFile) -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+        $detected.stack = "make"
+        $detected.build_cmd = "make"
+        if ($makeRaw -match '(?m)^test:') {
+            $detected.test_cmd = "make test"
+        } elseif ($makeRaw -match '(?m)^check:') {
+            $detected.test_cmd = "make check"
+        }
+        $detected.manifest_file = $makeFile
     }
     $detected.lint_cmd = if ($hasClangTidy) { "clang-tidy" } elseif ($hasCppcheck) { "cppcheck --quiet ." } else { "" }
     if ($hasClangFormat) {
         $detected.format_check_cmd = "clang-format --dry-run --Werror"
         $detected.format_fix_cmd = "clang-format -i"
+    }
+}
+elseif ((Test-Path (Join-Path $ProjectRoot "qmldir")) -or @(Get-ChildItem -Path $ProjectRoot -Filter "*.qmlproject" -File -Depth 2 -ErrorAction SilentlyContinue).Count -gt 0) {
+    $detected.stack = "qml-standalone"
+    $detected.language = "qml"
+    $qmlProj = Get-ChildItem -Path $ProjectRoot -Filter "*.qmlproject" -File -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 1
+    $detected.manifest_file = if (Test-Path (Join-Path $ProjectRoot "qmldir")) { "qmldir" } else { $qmlProj.Name }
+    if ($null -ne (Get-Command qmllint -ErrorAction SilentlyContinue)) {
+        $detected.lint_cmd = "qmllint"
     }
 }
 # 9. Script Stacks (PowerShell, Bash/POSIX Shell, Windows Batch/CMD, Standalone Python)
@@ -334,19 +377,39 @@ else {
             $detected.lint_cmd = "flake8 -q"
         }
         $detected.manifest_file = "*.py"
+    } else {
+        $cppStandalone = @(Get-ChildItem -Path $ProjectRoot -Recurse -Depth 3 -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](\.git|_agents|\.agents|node_modules|build|target|bin|obj)[\\/]' -and $_.Extension -match '(?i)^\.(cpp|cc|cxx|hpp|hxx)$' } | Select-Object -First 1)
+        $cStandalone = @(Get-ChildItem -Path $ProjectRoot -Recurse -Depth 3 -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](\.git|_agents|\.agents|node_modules|build|target|bin|obj)[\\/]' -and $_.Extension -match '(?i)^\.c$' } | Select-Object -First 1)
+        $qmlStandalone = @(Get-ChildItem -Path $ProjectRoot -Recurse -Depth 3 -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '[\\/](\.git|_agents|\.agents|node_modules|build|target|bin|obj)[\\/]' -and $_.Extension -match '(?i)^\.qml$' } | Select-Object -First 1)
+        if ($cppStandalone.Count -gt 0 -or $cStandalone.Count -gt 0) {
+            $detected.language = if ($cppStandalone.Count -gt 0) { "cpp" } else { "c" }
+            $detected.stack = if ($detected.language -eq "cpp") { "cpp-standalone" } else { "c-standalone" }
+            $detected.manifest_file = if ($detected.language -eq "cpp") { "*.cpp" } else { "*.c" }
+            if ($null -ne (Get-Command clang-tidy -ErrorAction SilentlyContinue)) { $detected.lint_cmd = "clang-tidy" }
+            elseif ($null -ne (Get-Command cppcheck -ErrorAction SilentlyContinue)) { $detected.lint_cmd = "cppcheck --quiet ." }
+            if ($null -ne (Get-Command clang-format -ErrorAction SilentlyContinue)) {
+                $detected.format_check_cmd = "clang-format --dry-run --Werror"
+                $detected.format_fix_cmd = "clang-format -i"
+            }
+        } elseif ($qmlStandalone.Count -gt 0) {
+            $detected.stack = "qml-standalone"
+            $detected.language = "qml"
+            $detected.manifest_file = "*.qml"
+            if ($null -ne (Get-Command qmllint -ErrorAction SilentlyContinue)) { $detected.lint_cmd = "qmllint" }
+        }
     }
 }
 
 # Compute deterministic support_level & support_gaps (FEAT-TOOL-004)
 $gaps = [System.Collections.Generic.List[string]]::new()
-$archSupportedLangs = @("rust", "csharp", "typescript", "javascript", "python", "go", "kotlin", "java", "cpp", "powershell", "bash", "batch")
+$archSupportedLangs = @("rust", "csharp", "typescript", "javascript", "python", "go", "kotlin", "java", "c", "cpp", "qml", "powershell", "bash", "batch")
 $scriptStacks = @("powershell", "shell", "batch", "python-script")
 if ($detected.stack -eq "unknown") {
     $codeSample = Get-ChildItem -Path $ProjectRoot -Recurse -Depth 3 -File -ErrorAction SilentlyContinue |
         Where-Object { $_.FullName -notmatch '[\\/](\.git|_agents|\.agents|node_modules|build|target)[\\/]' -and $_.Extension -match '^\.(dart|swift|php|rb|zig|scala|ex|exs|rs|cs|ts|js|py|go|kt|java|cpp|c|qml)$' } |
         Select-Object -First 1
     if ($codeSample) {
-        $extLangMap = @{ ".dart" = "dart"; ".swift" = "swift"; ".php" = "php"; ".rb" = "ruby"; ".zig" = "zig"; ".scala" = "scala"; ".ex" = "elixir"; ".exs" = "elixir" }
+        $extLangMap = @{ ".dart" = "dart"; ".swift" = "swift"; ".php" = "php"; ".rb" = "ruby"; ".zig" = "zig"; ".scala" = "scala"; ".ex" = "elixir"; ".exs" = "elixir"; ".c" = "c"; ".cpp" = "cpp"; ".qml" = "qml" }
         $extKey = $codeSample.Extension.ToLowerInvariant()
         if ($extLangMap.ContainsKey($extKey)) { $detected.language = $extLangMap[$extKey] }
         $gaps.Add("no_build_or_test_runner")

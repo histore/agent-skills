@@ -419,6 +419,22 @@
       }
     },
     {
+      "id": "EVAL-TOOL-005",
+      "name": "Decoupled C/C++ and QML Support (Host-Agnostic QML, Pure C/C++ Detection, Scoped Guards)",
+      "category": "governance",
+      "description": "Verifies independent C/C++ (Meson, Make, MSBuild, standalone) and QML (standalone or polyglot host) detection, -Scope filtering, decoupled fast-gate QML triggering, and separated Copilot instructions.",
+      "input": "Add a Meson C library module and a standalone PySide6/QML dialog without C++ Qt dependencies.",
+      "expected": {
+        "primary_role": "Control",
+        "required_invariants": [
+          "c_cpp_without_qt_detection",
+          "qml_host_agnostic_detection",
+          "cpp_qt_contract_scope_isolation",
+          "separated_cpp_qml_instructions"
+        ]
+      }
+    },
+    {
       "id": "EVAL-CLI-001",
       "name": "Dual-Client CLI Evolution (Copilot CLI & AGY 1.5.18) and PreToolUse Hooks",
       "category": "platform_compatibility",

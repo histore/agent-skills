@@ -1937,6 +1937,71 @@ else
     assert_condition 1 "Audit Ratchet: run-fast-gate.sh and prepare-commit.sh close stdin (</dev/null) on eval subprocesses" "Missing </dev/null stdin redirect in run-fast-gate.sh or prepare-commit.sh"
 fi
 
+# 60. Validating FEAT-TOOL-005 Decoupled C/C++ and QML Support (AC-1 through AC-6)
+echo -e "\n\033[33m60. Validating FEAT-TOOL-005 Decoupled C/C++ and QML Support...\033[0m"
+TEMP_TOOL5_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'tool5')
+mkdir -p "$TEMP_TOOL5_DIR/meson-c/src" "$TEMP_TOOL5_DIR/make-cpp" "$TEMP_TOOL5_DIR/msbuild-only" "$TEMP_TOOL5_DIR/c-alone" "$TEMP_TOOL5_DIR/qml-alone" "$TEMP_TOOL5_DIR/scope-test" "$TEMP_TOOL5_DIR/poly-qml"
+
+printf "project('capp', 'c')\n" > "$TEMP_TOOL5_DIR/meson-c/meson.build"
+printf "typedef struct Node { int v; } Node;\nint compute(int x) { return x + 1; }\n" > "$TEMP_TOOL5_DIR/meson-c/src/main.c"
+MESON_STACK_SH=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_TOOL5_DIR/meson-c" --json 2>/dev/null || true)
+if echo "$MESON_STACK_SH" | grep -q '"stack":"meson"' && echo "$MESON_STACK_SH" | grep -q '"language":"c"' && echo "$MESON_STACK_SH" | grep -q 'meson test -C build'; then
+    assert_condition 0 "FEAT-TOOL-005 AC-1: detect-tech-stack.sh detects Meson pure C without Qt" "Meson C check failed: $MESON_STACK_SH"
+else
+    assert_condition 1 "FEAT-TOOL-005 AC-1: detect-tech-stack.sh detects Meson pure C without Qt" "Meson C check failed: $MESON_STACK_SH"
+fi
+
+printf "all:\n\tg++ main.cpp\ntest:\n\t./a.out\n" > "$TEMP_TOOL5_DIR/make-cpp/Makefile"
+printf "int main() { return 0; }\n" > "$TEMP_TOOL5_DIR/make-cpp/main.cpp"
+MAKE_STACK_SH=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_TOOL5_DIR/make-cpp" --json 2>/dev/null || true)
+printf "<Project />\n" > "$TEMP_TOOL5_DIR/msbuild-only/App.vcxproj"
+MS_STACK_SH=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_TOOL5_DIR/msbuild-only" --json 2>/dev/null || true)
+if echo "$MAKE_STACK_SH" | grep -q '"stack":"make"' && echo "$MAKE_STACK_SH" | grep -q '"test_cmd":"make test"' && echo "$MS_STACK_SH" | grep -q '"stack":"msbuild"' && echo "$MS_STACK_SH" | grep -q '"test_cmd":""'; then
+    assert_condition 0 "FEAT-TOOL-005 AC-1: Make detected and MSBuild without CTest omits ctest" "Make/MSBuild failed: make=$MAKE_STACK_SH ms=$MS_STACK_SH"
+else
+    assert_condition 1 "FEAT-TOOL-005 AC-1: Make detected and MSBuild without CTest omits ctest" "Make/MSBuild failed: make=$MAKE_STACK_SH ms=$MS_STACK_SH"
+fi
+
+printf "int ok(void) { return 1; }\n" > "$TEMP_TOOL5_DIR/c-alone/lib.c"
+printf "module Demo\nMain 1.0 Main.qml\n" > "$TEMP_TOOL5_DIR/qml-alone/qmldir"
+printf "import QtQuick\nItem {}\n" > "$TEMP_TOOL5_DIR/qml-alone/Main.qml"
+C_ALONE_SH=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_TOOL5_DIR/c-alone" --json 2>/dev/null || true)
+QML_ALONE_SH=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_TOOL5_DIR/qml-alone" --json 2>/dev/null || true)
+if echo "$C_ALONE_SH" | grep -q '"stack":"c-standalone"' && echo "$QML_ALONE_SH" | grep -q '"stack":"qml-standalone"'; then
+    assert_condition 0 "FEAT-TOOL-005 AC-1/2: Standalone C and QML detected independently" "Standalone check failed: c=$C_ALONE_SH qml=$QML_ALONE_SH"
+else
+    assert_condition 1 "FEAT-TOOL-005 AC-1/2: Standalone C and QML detected independently" "Standalone check failed: c=$C_ALONE_SH qml=$QML_ALONE_SH"
+fi
+
+printf "void f() { int *x = 0; }\n" > "$TEMP_TOOL5_DIR/scope-test/pure.c"
+printf "void make() { auto e = new Engine(); }\n" > "$TEMP_TOOL5_DIR/scope-test/engine.cpp"
+printf "Connections {\n  onTriggered: doWork()\n}\n" > "$TEMP_TOOL5_DIR/scope-test/Bad.qml"
+CPP_SCOPE_SH=$(bash "$REPO_ROOT/scripts/lint-cpp-qt-contracts.sh" --project-root "$TEMP_TOOL5_DIR/scope-test" --scope cpp-qt --json 2>/dev/null || true)
+QML_SCOPE_SH=$(bash "$REPO_ROOT/scripts/lint-cpp-qt-contracts.sh" --project-root "$TEMP_TOOL5_DIR/scope-test" --scope qml --json 2>/dev/null || true)
+if echo "$CPP_SCOPE_SH" | grep -q '"scanned_files": 1' && echo "$CPP_SCOPE_SH" | grep -q 'smart pointers' && ! echo "$CPP_SCOPE_SH" | grep -q 'QObject' && echo "$QML_SCOPE_SH" | grep -q '"status": "fail"' && echo "$QML_SCOPE_SH" | grep -q 'Qt6ConnectionsSyntax'; then
+    assert_condition 0 "FEAT-TOOL-005 AC-3: --scope cpp-qt excludes .c and Qt hints; --scope qml isolates QML" "Scope check failed: cpp=$CPP_SCOPE_SH qml=$QML_SCOPE_SH"
+else
+    assert_condition 1 "FEAT-TOOL-005 AC-3: --scope cpp-qt excludes .c and Qt hints; --scope qml isolates QML" "Scope check failed: cpp=$CPP_SCOPE_SH qml=$QML_SCOPE_SH"
+fi
+
+git -C "$TEMP_TOOL5_DIR/poly-qml" init -q
+printf "#!/usr/bin/env bash\necho ok\n" > "$TEMP_TOOL5_DIR/poly-qml/tool.sh"
+printf "Connections {\n  onClicked: run()\n}\n" > "$TEMP_TOOL5_DIR/poly-qml/BadView.qml"
+POLY_GATE_SH=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$TEMP_TOOL5_DIR/poly-qml" --skip-lint --json 2>/dev/null || true)
+if echo "$POLY_GATE_SH" | grep -q '"failed_step":"QmlContracts"'; then
+    assert_condition 0 "FEAT-TOOL-005 AC-4: run-fast-gate.sh runs QmlContracts on .qml changes in non-C++ repositories" "Polyglot gate failed: $POLY_GATE_SH"
+else
+    assert_condition 1 "FEAT-TOOL-005 AC-4: run-fast-gate.sh runs QmlContracts on .qml changes in non-C++ repositories" "Polyglot gate failed: $POLY_GATE_SH"
+fi
+
+C_OUT_SH=$(bash "$REPO_ROOT/scripts/get-code-outline.sh" "$TEMP_TOOL5_DIR/meson-c/src/main.c" --repo-root "$TEMP_TOOL5_DIR/meson-c" --json 2>/dev/null || true)
+if echo "$C_OUT_SH" | grep -q '"language": "c"' && [ -f "$REPO_ROOT/.github/instructions/cpp.instructions.md" ] && [ -f "$REPO_ROOT/.github/instructions/qml.instructions.md" ] && [ -f "$REPO_ROOT/.github/instructions/android-kotlin.instructions.md" ] && [ ! -f "$REPO_ROOT/.github/instructions/toolchain-mobile-qt.instructions.md" ]; then
+    assert_condition 0 "FEAT-TOOL-005 AC-5: get-code-outline.sh maps .c to 'c' and instructions are cleanly split" "Outline/instructions failed: $C_OUT_SH"
+else
+    assert_condition 1 "FEAT-TOOL-005 AC-5: get-code-outline.sh maps .c to 'c' and instructions are cleanly split" "Outline/instructions failed: $C_OUT_SH"
+fi
+rm -rf "$TEMP_TOOL5_DIR"
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

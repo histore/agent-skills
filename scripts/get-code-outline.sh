@@ -109,7 +109,7 @@ ext_lang = {
     ".go": "go",
     ".kt": "kotlin",
     ".java": "java",
-    ".c": "cpp",
+    ".c": "c",
     ".cpp": "cpp",
     ".cc": "cpp",
     ".cxx": "cpp",
@@ -247,6 +247,18 @@ def parse_signatures(filepath):
                     kind = "composable" if m2.group(1) else "fun"
                     sig = trimmed.rstrip("{=").strip()
                     vis = m2.group(2) or "public"
+        elif lang == "c":
+            m = re.match(r'^(?:typedef\s+)?(struct|enum|union)\s+([A-Za-z0-9_]+)?', trimmed)
+            if m:
+                kind = m.group(1)
+                sig = trimmed.rstrip("{;").strip()
+                vis = "public"
+            else:
+                m2 = re.match(r'^(?:(?:static|inline|extern)\s+)*[A-Za-z0-9_*&\s]+\b([A-Za-z0-9_]+)\s*\([^)]*\)', trimmed)
+                if m2 and not re.match(r'^(if|while|for|switch|catch|return|sizeof)\b', trimmed):
+                    kind = "function"
+                    sig = trimmed.rstrip("{;").strip()
+                    vis = "private" if trimmed.startswith("static ") else "public"
         elif lang == "cpp":
             m = re.match(r'^(namespace|class|struct|enum\s+class|enum)\s+([A-Za-z0-9_]+)', trimmed)
             if m:

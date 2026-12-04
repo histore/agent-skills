@@ -14,6 +14,8 @@
     Switch to scan only modified/untracked files in git working tree.
 .PARAMETER JsonOutput
     Switch to output results as structured JSON.
+.PARAMETER Scope
+    Contract scope to scan: 'auto' (default: QML + Qt-C++, skipping pure .c), 'qml' (QML files only), or 'cpp-qt' (Qt C++/header files only).
 .EXAMPLE
     pwsh -NoProfile -File ./scripts/lint-cpp-qt-contracts.ps1 -WorkingTree -JsonOutput
 #>
@@ -21,6 +23,10 @@
 param(
     [Parameter(Mandatory = $false)]
     [string]$ProjectRoot,
+
+    [Parameter(Mandatory = $false)]
+    [ValidateSet("auto", "qml", "cpp-qt")]
+    [string]$Scope = "auto",
 
     [Parameter(Mandatory = $false)]
     [switch]$WorkingTree,
@@ -36,7 +42,11 @@ if (-not $ProjectRoot) {
 }
 $ProjectRoot = (Resolve-Path $ProjectRoot).Path.TrimEnd('\', '/')
 
-$targetExts = @('.c', '.cpp', '.cc', '.cxx', '.h', '.hpp', '.hxx', '.qml')
+$targetExts = switch ($Scope) {
+    "qml"    { @('.qml') }
+    "cpp-qt" { @('.cpp', '.cc', '.cxx', '.h', '.hpp', '.hxx') }
+    default  { @('.cpp', '.cc', '.cxx', '.h', '.hpp', '.hxx', '.qml') }
+}
 $filesToScan = [System.Collections.Generic.List[string]]::new()
 
 if ($WorkingTree) {
@@ -104,7 +114,13 @@ foreach ($filePath in $filesToScan) {
         continue
     }
 
+    if ($ext -eq '.c') {
+        # Pure C source files never participate in Qt C++ contracts
+        continue
+    }
+
     # C++ / Qt Checks
+    $hasQtMarkers = ($rawContent -cmatch '\b(QObject|QWidget|QQuickItem|QAbstractItemModel|QAbstractListModel|Q_OBJECT|Q_PROPERTY|QPointer)\b') -or ($rawContent -match '#include\s*[<"]Q')
     # 1. QObject subclass missing Q_OBJECT
     if ($rawContent -match 'class\s+\w+\s*:\s*public\s+(QObject|QWidget|QQuickItem|QAbstractItemModel|QAbstractListModel)\b') {
         if ($rawContent -notmatch '\bQ_OBJECT\b') {
@@ -144,11 +160,16 @@ foreach ($filePath in $filesToScan) {
 
         # 4. Raw owning 'new' outside smart pointers or parented QObject(this)
         if ($line -cmatch '=\s*new\s+[A-Z]\w*' -and $line -notmatch '\b(make_unique|make_shared|unique_ptr|shared_ptr|QPointer)\b' -and $line -notmatch '\bnew\s+[A-Z]\w*\s*\([^)]*\bthis\b') {
+            $newHint = if ($hasQtMarkers) {
+                "Raw 'new' allocation detected; prefer std::make_unique/make_shared or parented QObject(..., this)."
+            } else {
+                "Raw 'new' allocation detected; prefer std::make_unique/make_shared or smart pointers."
+            }
             $warnings.Add([PSCustomObject]@{
                 Rule = "RawOwningNew"
                 File = $relPath
                 Line = $i + 1
-                Message = "Raw 'new' allocation detected; prefer std::make_unique/make_shared or parented QObject(..., this)."
+                Message = $newHint
             })
         }
     }

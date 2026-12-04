@@ -1,4 +1,10 @@
 {
+    "docs/features/FEAT-TOOL-005-decoupled-c-c-and-qml-support.md":  {
+                                                                         "phase":  "Phase 1",
+                                                                         "status":  "IMPLEMENTED",
+                                                                         "id":  "FEAT-TOOL-005",
+                                                                         "hash":  "6a3517dda8b150f5b7f807df9ec4f3be961b6255bc8aff91d1590c27140b2e47"
+                                                                     },
     "docs/features/FEAT-EFF-001-next-gen-llm-efficiency.md":  {
                                                                   "phase":  "0",
                                                                   "status":  "VERIFIED",

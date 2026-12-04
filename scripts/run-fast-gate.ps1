@@ -157,7 +157,7 @@ if ($stackInfo.stack -ne "unknown") {
                     $statusLines = $gitStatus -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
                     $hasExecutableCode = $false
                     $codeExtRegex = '\.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|swift|rb|php|scala|dart|zig|sql|ps1|psm1|psd1|sh|bash|bat|cmd)$'
-                    $manifestRegex = '^(Cargo\.(toml|lock)|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|.*\.csproj|.*\.fsproj|.*\.sln|Directory\.Build\.(props|targets)|pyproject\.toml|requirements\.txt|Pipfile|go\.(mod|sum)|pom\.xml|(build|settings)\.gradle(\.kts)?|libs\.versions\.toml|AndroidManifest\.xml|CMakeLists\.txt|CMakePresets\.json|.*\.vcxproj|Makefile)$'
+                    $manifestRegex = '^(Cargo\.(toml|lock)|package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|.*\.csproj|.*\.fsproj|.*\.sln|Directory\.Build\.(props|targets)|pyproject\.toml|requirements\.txt|Pipfile|go\.(mod|sum)|pom\.xml|(build|settings)\.gradle(\.kts)?|libs\.versions\.toml|AndroidManifest\.xml|CMakeLists\.txt|CMakePresets\.json|meson\.build|.*\.vcxproj|Makefile|GNUmakefile|qmldir|.*\.qmlproject)$'
 
                     foreach ($line in $statusLines) {
                         $rawPath = $line.Substring(2).Trim()
@@ -253,20 +253,72 @@ if ($buildSuccess -and $testSuccess -and $lintSuccess -and -not $SkipGuardrails)
     }
 
     $cppQtScript = Join-Path $scriptDir "lint-cpp-qt-contracts.ps1"
-    if ($guardrailsSuccess -and ($stackInfo.language -eq "cpp" -or $stackInfo.stack -match 'cmake|msbuild') -and (Test-Path $cppQtScript)) {
+    if ($guardrailsSuccess -and (Test-Path $cppQtScript)) {
+        $wtFiles = @()
         try {
-            $cppQtRes = & $cppQtScript -ProjectRoot $ProjectRoot -WorkingTree -JsonOutput | ConvertFrom-Json
-            foreach ($w in $cppQtRes.warnings) {
-                $warnings.Add("[$($w.Rule)] $($w.File):$($w.Line) - $($w.Message)")
-            }
-            if ($cppQtRes.status -eq "fail") {
-                $guardrailsSuccess = $false
-                $failedStep = "CppQtContracts"
-                foreach ($v in $cppQtRes.errors) {
-                    $failureLogs.Add("[$($v.Rule)] $($v.File):$($v.Line) - $($v.Message)")
-                }
+            if ((git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null) -eq "true") {
+                $wtFiles += (git -C $ProjectRoot diff --name-only --cached 2>$null) -split "`r?`n"
+                $wtFiles += (git -C $ProjectRoot diff --name-only 2>$null) -split "`r?`n"
+                $wtFiles += (git -C $ProjectRoot ls-files --others --exclude-standard 2>$null) -split "`r?`n"
+                $wtFiles = @($wtFiles | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique)
             }
         } catch {}
+
+        $hasQmlScope = ($stackInfo.language -eq "qml") -or (@($wtFiles | Where-Object { $_ -match '(?i)\.qml$' }).Count -gt 0)
+        if ($hasQmlScope) {
+            try {
+                $qmlRes = & $cppQtScript -ProjectRoot $ProjectRoot -Scope qml -WorkingTree -JsonOutput | ConvertFrom-Json
+                foreach ($w in $qmlRes.warnings) {
+                    $warnings.Add("[$($w.Rule)] $($w.File):$($w.Line) - $($w.Message)")
+                }
+                if ($qmlRes.status -eq "fail") {
+                    $guardrailsSuccess = $false
+                    $failedStep = "QmlContracts"
+                    foreach ($v in $qmlRes.errors) {
+                        $failureLogs.Add("[$($v.Rule)] $($v.File):$($v.Line) - $($v.Message)")
+                    }
+                }
+            } catch {}
+        }
+
+        $isCppStack = ($stackInfo.language -eq "cpp") -or ($stackInfo.stack -match 'cmake|msbuild|meson|make|cpp-standalone')
+        if ($guardrailsSuccess -and $isCppStack -and $stackInfo.language -ne "c") {
+            $hasQtCppContext = $hasQmlScope
+            if (-not $hasQtCppContext) {
+                foreach ($mf in @("CMakeLists.txt", "CMakePresets.json", "meson.build")) {
+                    $mfPath = Join-Path $ProjectRoot $mf
+                    if ((Test-Path $mfPath) -and ((Get-Content -Path $mfPath -Raw -Encoding UTF8) -match '(?i)find_package\s*\(\s*Qt|\bQt[56]?::|\bqt_add_|\bqt6_add_|Q_OBJECT')) {
+                        $hasQtCppContext = $true
+                        break
+                    }
+                }
+            }
+            if (-not $hasQtCppContext) {
+                $changedCpp = @($wtFiles | Where-Object { $_ -match '(?i)\.(cpp|cc|cxx|h|hpp|hxx)$' })
+                foreach ($cf in $changedCpp) {
+                    $cfPath = Join-Path $ProjectRoot $cf
+                    if ((Test-Path $cfPath -PathType Leaf) -and ((Get-Content -Path $cfPath -Raw -Encoding UTF8) -cmatch '\b(QObject|QWidget|QQuickItem|Q_OBJECT|Q_PROPERTY|QPointer)\b|#include\s*[<"]Q')) {
+                        $hasQtCppContext = $true
+                        break
+                    }
+                }
+            }
+            if ($hasQtCppContext) {
+                try {
+                    $cppQtRes = & $cppQtScript -ProjectRoot $ProjectRoot -Scope cpp-qt -WorkingTree -JsonOutput | ConvertFrom-Json
+                    foreach ($w in $cppQtRes.warnings) {
+                        $warnings.Add("[$($w.Rule)] $($w.File):$($w.Line) - $($w.Message)")
+                    }
+                    if ($cppQtRes.status -eq "fail") {
+                        $guardrailsSuccess = $false
+                        $failedStep = "CppQtContracts"
+                        foreach ($v in $cppQtRes.errors) {
+                            $failureLogs.Add("[$($v.Rule)] $($v.File):$($v.Line) - $($v.Message)")
+                        }
+                    }
+                } catch {}
+            }
+        }
     }
 
     # 3b. Diff-Size-Guardrail (FEAT-GOV-002 AC-3: Warning only when executable code diff exceeds MaxDiffLines)

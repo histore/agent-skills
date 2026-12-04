@@ -38,14 +38,15 @@ pwsh -NoProfile -File ./scripts/inspect-feature-specs.ps1 -Phase 0
 | Phase 1 | `FEAT-TOOL-004` | Deterministic Toolchain Gap Detection ([ToolchainGap]) | IMPLEMENTED | `TOOLING` | [features/FEAT-TOOL-004-toolchain-gap-detection.md](features/FEAT-TOOL-004-toolchain-gap-detection.md) | `v0.4.0` |
 | Phase 1 | `FEAT-CLI-001` | Dual-Client CLI Evolution (Copilot CLI & AGY 1.5.18) and PreToolUse Hooks | IMPLEMENTED | `CLI` | [features/FEAT-CLI-001-dual-cli-evolution-and-hooks.md](features/FEAT-CLI-001-dual-cli-evolution-and-hooks.md) | `v0.7.0` |
 | Phase 1 | `FEAT-CLI-002` | AGY 1.5.22 Multi-Edit Hook Hardening, Script Parity, Model Catalog Refresh, and Copilot Custom Agents | IMPLEMENTED | `CLI` | [features/FEAT-CLI-002-agy-1522-and-copilot-custom-agents.md](features/FEAT-CLI-002-agy-1522-and-copilot-custom-agents.md) | `v0.8.0` |
+| Phase 1 | `FEAT-TOOL-005` | Decoupled C/C++ and QML Support | IMPLEMENTED | `TOOLING` | [features/FEAT-TOOL-005-decoupled-c-c-and-qml-support.md](features/FEAT-TOOL-005-decoupled-c-c-and-qml-support.md) | `v0.8.1` |
 
 ---
 
 ## 3. Implementation Progress Summary
 
-- **Total Features Registered**: 11
-- **Completed & Verified (Phase 0 Baseline)**: 5 (45%)
-- **Implemented (Phase 1, pending final freeze)**: 6
+- **Total Features Registered**: 12
+- **Completed & Verified (Phase 0 Baseline)**: 5 (42%)
+- **Implemented (Phase 1, pending final freeze)**: 7
 - **Proposed / Planned (Phase 1)**: 0
 
 ---

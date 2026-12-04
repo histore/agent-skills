@@ -1912,6 +1912,78 @@ try {
     if (Test-Path $tempCli2Dir) { Remove-Item -LiteralPath $tempCli2Dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# 60. Validating FEAT-TOOL-005 Decoupled C/C++ and QML Support (AC-1 through AC-6)
+Write-Host "`n60. Validating FEAT-TOOL-005 Decoupled C/C++ and QML Support..." -ForegroundColor Yellow
+$tempTool5Dir = Join-Path ([System.IO.Path]::GetTempPath()) ("tool5_" + [System.Guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $tempTool5Dir -Force | Out-Null
+try {
+    $utf8NoBom60 = New-Object System.Text.UTF8Encoding($false)
+
+    # 60a. Meson pure C detection
+    $mesonDir = Join-Path $tempTool5Dir "meson-c"
+    New-Item -ItemType Directory -Path (Join-Path $mesonDir "src") -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $mesonDir "meson.build"), "project('capp', 'c')`n", $utf8NoBom60)
+    [System.IO.File]::WriteAllText((Join-Path $mesonDir "src\main.c"), "typedef struct Node { int v; } Node;`nint compute(int x) { return x + 1; }`n", $utf8NoBom60)
+    $mesonStack = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-tech-stack.ps1") -ProjectRoot $mesonDir -JsonOutput | ConvertFrom-Json
+    Assert-Condition ($mesonStack.stack -eq "meson" -and $mesonStack.language -eq "c" -and $mesonStack.test_cmd -eq "meson test -C build") "FEAT-TOOL-005 AC-1: detect-tech-stack.ps1 detects Meson pure C without Qt" "Unexpected meson stack: $($mesonStack | ConvertTo-Json -Compress)"
+
+    # 60b. Makefile C++ detection
+    $makeDir = Join-Path $tempTool5Dir "make-cpp"
+    New-Item -ItemType Directory -Path $makeDir -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $makeDir "Makefile"), "all:`n`tg++ main.cpp`ntest:`n`t./a.out`n", $utf8NoBom60)
+    [System.IO.File]::WriteAllText((Join-Path $makeDir "main.cpp"), "int main() { return 0; }`n", $utf8NoBom60)
+    $makeStack = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-tech-stack.ps1") -ProjectRoot $makeDir -JsonOutput | ConvertFrom-Json
+    Assert-Condition ($makeStack.stack -eq "make" -and $makeStack.language -eq "cpp" -and $makeStack.test_cmd -eq "make test") "FEAT-TOOL-005 AC-1: detect-tech-stack.ps1 detects Makefile C++ project" "Unexpected make stack: $($makeStack | ConvertTo-Json -Compress)"
+
+    # 60c. MSBuild without CTestTestfile omits ctest
+    $msDir = Join-Path $tempTool5Dir "msbuild-only"
+    New-Item -ItemType Directory -Path $msDir -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $msDir "App.vcxproj"), "<Project />`n", $utf8NoBom60)
+    [System.IO.File]::WriteAllText((Join-Path $msDir "Engine.cpp"), "void create() { auto p = new Widget(); }`n", $utf8NoBom60)
+    $msStack = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-tech-stack.ps1") -ProjectRoot $msDir -JsonOutput | ConvertFrom-Json
+    Assert-Condition ($msStack.stack -eq "msbuild" -and [string]::IsNullOrEmpty($msStack.test_cmd)) "FEAT-TOOL-005 AC-1: MSBuild without CTestTestfile omits unconditional ctest" "Unexpected msbuild stack: $($msStack | ConvertTo-Json -Compress)"
+
+    # 60d. Standalone C & Standalone QML detection
+    $cAloneDir = Join-Path $tempTool5Dir "c-alone"
+    $qmlAloneDir = Join-Path $tempTool5Dir "qml-alone"
+    New-Item -ItemType Directory -Path $cAloneDir, $qmlAloneDir -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $cAloneDir "lib.c"), "int ok(void) { return 1; }`n", $utf8NoBom60)
+    [System.IO.File]::WriteAllText((Join-Path $qmlAloneDir "qmldir"), "module Demo`nMain 1.0 Main.qml`n", $utf8NoBom60)
+    [System.IO.File]::WriteAllText((Join-Path $qmlAloneDir "Main.qml"), "import QtQuick`nItem {}`n", $utf8NoBom60)
+    $cAloneStack = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-tech-stack.ps1") -ProjectRoot $cAloneDir -JsonOutput | ConvertFrom-Json
+    $qmlAloneStack = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-tech-stack.ps1") -ProjectRoot $qmlAloneDir -JsonOutput | ConvertFrom-Json
+    Assert-Condition ($cAloneStack.stack -eq "c-standalone" -and $cAloneStack.language -eq "c" -and $qmlAloneStack.stack -eq "qml-standalone" -and $qmlAloneStack.language -eq "qml") "FEAT-TOOL-005 AC-1/2: Standalone C and QML detected independently" "c=$cAloneStack qml=$qmlAloneStack"
+
+    # 60e. Scoped contract linting (-Scope cpp-qt excludes .c, non-Qt C++ avoids QObject hint; -Scope qml checks .qml only)
+    $scopeDir = Join-Path $tempTool5Dir "scope-test"
+    New-Item -ItemType Directory -Path $scopeDir -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $scopeDir "pure.c"), "void f() { int *x = 0; }`n", $utf8NoBom60)
+    [System.IO.File]::WriteAllText((Join-Path $scopeDir "engine.cpp"), "void make() { auto e = new Engine(); }`n", $utf8NoBom60)
+    [System.IO.File]::WriteAllText((Join-Path $scopeDir "Bad.qml"), "Connections {`n  onTriggered: doWork()`n}`n", $utf8NoBom60)
+    $cppScopeRes = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\lint-cpp-qt-contracts.ps1") -ProjectRoot $scopeDir -Scope cpp-qt -JsonOutput | ConvertFrom-Json
+    $qmlScopeRes = $null
+    try { $qmlScopeRes = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\lint-cpp-qt-contracts.ps1") -ProjectRoot $scopeDir -Scope qml -JsonOutput 2>$null | ConvertFrom-Json } catch {}
+    $hasNonQtWarn = ($cppScopeRes.warnings.Count -eq 1 -and $cppScopeRes.warnings[0].Message -match 'smart pointers' -and $cppScopeRes.warnings[0].Message -notmatch 'QObject')
+    Assert-Condition ($cppScopeRes.status -eq "pass" -and $cppScopeRes.scanned_files -eq 1 -and $hasNonQtWarn -and $null -ne $qmlScopeRes -and $qmlScopeRes.status -eq "fail" -and $qmlScopeRes.scanned_files -eq 1) "FEAT-TOOL-005 AC-3: -Scope cpp-qt excludes .c and Qt hints on non-Qt C++; -Scope qml isolates QML checks" "cpp=$cppScopeRes qml=$qmlScopeRes"
+
+    # 60f. Polyglot QML gate trigger in run-fast-gate.ps1
+    $polyDir = Join-Path $tempTool5Dir "poly-qml"
+    New-Item -ItemType Directory -Path $polyDir -Force | Out-Null
+    git -C $polyDir init -q
+    [System.IO.File]::WriteAllText((Join-Path $polyDir "tool.ps1"), "`$x = 1`n", $utf8NoBom60)
+    [System.IO.File]::WriteAllText((Join-Path $polyDir "BadView.qml"), "Connections {`n  onClicked: run()`n}`n", $utf8NoBom60)
+    $polyGate = $null
+    try { $polyGate = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\run-fast-gate.ps1") -ProjectRoot $polyDir -SkipLint -JsonOutput 2>$null | ConvertFrom-Json } catch {}
+    Assert-Condition ($null -ne $polyGate -and $polyGate.status -eq "fail" -and $polyGate.failed_step -eq "QmlContracts") "FEAT-TOOL-005 AC-4: run-fast-gate.ps1 runs QmlContracts on .qml changes in non-C++ repositories" "polyGate=$($polyGate | ConvertTo-Json -Compress)"
+
+    # 60g. Code outline c vs cpp + separated instructions
+    $cOut = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\get-code-outline.ps1") -Path (Join-Path $mesonDir "src\main.c") -RepoRoot $mesonDir -JsonOutput | ConvertFrom-Json
+    $instrOk = (Test-Path (Join-Path $repoRoot ".github\instructions\cpp.instructions.md")) -and (Test-Path (Join-Path $repoRoot ".github\instructions\qml.instructions.md")) -and (Test-Path (Join-Path $repoRoot ".github\instructions\android-kotlin.instructions.md")) -and (-not (Test-Path (Join-Path $repoRoot ".github\instructions\toolchain-mobile-qt.instructions.md")))
+    Assert-Condition ($cOut.files[0].language -eq "c" -and $cOut.files[0].signatures.Count -ge 2 -and $instrOk) "FEAT-TOOL-005 AC-5: get-code-outline.ps1 maps .c to 'c' and instructions are cleanly split" "cOut=$($cOut | ConvertTo-Json -Compress) instrOk=$instrOk"
+} finally {
+    if (Test-Path $tempTool5Dir) { Remove-Item -LiteralPath $tempTool5Dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
 Write-Host "Test Suite Summary" -ForegroundColor Cyan

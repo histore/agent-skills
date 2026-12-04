@@ -97,7 +97,7 @@ function Parse-Signatures {
         '.go'   { 'go' }
         '.kt'   { 'kotlin' }
         '.java' { 'java' }
-        '.c'    { 'cpp' }
+        '.c'    { 'c' }
         '.cpp'  { 'cpp' }
         '.cc'   { 'cpp' }
         '.cxx'  { 'cpp' }
@@ -210,6 +210,17 @@ function Parse-Signatures {
                     $kind = if ($trimmed -match '@Composable') { "composable" } else { "fun" }
                     $sig = $trimmed.TrimEnd('{', '=').Trim()
                     $vis = if ($matches[2]) { $matches[2] } else { "public" }
+                }
+            }
+            'c' {
+                if ($trimmed -match '^(typedef\s+)?(struct|enum|union)\s+([A-Za-z0-9_]+)?') {
+                    $kind = $matches[2]
+                    $sig = $trimmed.TrimEnd('{', ';').Trim()
+                    $vis = "public"
+                } elseif ($trimmed -match '^((static|inline|extern)\s+)*[A-Za-z0-9_*&\s]+\b([A-Za-z0-9_]+)\s*\([^)]*\)' -and $trimmed -notmatch '^(if|while|for|switch|catch|return|sizeof)\b') {
+                    $kind = "function"
+                    $sig = $trimmed.TrimEnd('{', ';').Trim()
+                    $vis = if ($trimmed -match '^static\b') { "private" } else { "public" }
                 }
             }
             'cpp' {
