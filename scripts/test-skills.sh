@@ -1995,7 +1995,7 @@ else
 fi
 
 C_OUT_SH=$(bash "$REPO_ROOT/scripts/get-code-outline.sh" "$TEMP_TOOL5_DIR/meson-c/src/main.c" --repo-root "$TEMP_TOOL5_DIR/meson-c" --json 2>/dev/null || true)
-if echo "$C_OUT_SH" | grep -q '"language": "c"' && [ -f "$REPO_ROOT/.github/instructions/cpp.instructions.md" ] && [ -f "$REPO_ROOT/.github/instructions/qml.instructions.md" ] && [ -f "$REPO_ROOT/.github/instructions/android-kotlin.instructions.md" ] && [ ! -f "$REPO_ROOT/.github/instructions/toolchain-mobile-qt.instructions.md" ]; then
+if echo "$C_OUT_SH" | grep -Eq '"language"[[:space:]]*:[[:space:]]*"c"' && [ -f "$REPO_ROOT/.github/instructions/cpp.instructions.md" ] && [ -f "$REPO_ROOT/.github/instructions/qml.instructions.md" ] && [ -f "$REPO_ROOT/.github/instructions/android-kotlin.instructions.md" ] && [ ! -f "$REPO_ROOT/.github/instructions/toolchain-mobile-qt.instructions.md" ]; then
     assert_condition 0 "FEAT-TOOL-005 AC-5: get-code-outline.sh maps .c to 'c' and instructions are cleanly split" "Outline/instructions failed: $C_OUT_SH"
 else
     assert_condition 1 "FEAT-TOOL-005 AC-5: get-code-outline.sh maps .c to 'c' and instructions are cleanly split" "Outline/instructions failed: $C_OUT_SH"
