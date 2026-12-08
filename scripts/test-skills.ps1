@@ -1421,7 +1421,7 @@ try {
     # AC-1: Android Gradle Plugin detection
     [System.IO.File]::WriteAllText((Join-Path $tempAndroidDir "build.gradle.kts"), "plugins { id(`"com.android.library`") }`r`n", (New-Object System.Text.UTF8Encoding($false)))
     $agpStack = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-tech-stack.ps1") -ProjectRoot $tempAndroidDir -JsonOutput | ConvertFrom-Json
-    Assert-Condition ($agpStack.stack -eq "android-gradle" -and $agpStack.test_cmd -match 'testDebugUnitTest') "FEAT-TOOL-002 AC-1: detect-tech-stack.ps1 detects Android Gradle Plugin and testDebugUnitTest" "FEAT-TOOL-002 AC-1 failed: $($agpStack | ConvertTo-Json -Compress)"
+    Assert-Condition ($agpStack.stack -eq "android-gradle" -and $agpStack.build_cmd -match 'compileDebugUnitTestSources' -and $agpStack.build_cmd -notmatch 'testDebugUnitTestClasses' -and $agpStack.test_cmd -match 'testDebugUnitTest') "FEAT-TOOL-002 AC-1: detect-tech-stack.ps1 detects Android Gradle Plugin with compileDebugUnitTestSources and testDebugUnitTest" "FEAT-TOOL-002 AC-1 failed: $($agpStack | ConvertTo-Json -Compress)"
 
     # AC-2: Kotlin Clean Architecture violation
     [System.IO.File]::WriteAllText((Join-Path $tempAndroidDir "domain\StyleRepo.kt"), "import android.database.Cursor`r`nclass StyleRepo`r`n", (New-Object System.Text.UTF8Encoding($false)))
@@ -1558,7 +1558,14 @@ try {
     New-Item -ItemType Directory -Path $kmpHybridDir -Force | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $kmpHybridDir "build.gradle.kts"), "plugins {`r`n  kotlin(`"multiplatform`")`r`n  id(`"com.android.application`")`r`n}`r`nkotlin {`r`n  androidTarget()`r`n  jvm(`"desktop`")`r`n}`r`n", $utf8NoBom)
     $kmpHybridStack = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-tech-stack.ps1") -ProjectRoot $kmpHybridDir -JsonOutput | ConvertFrom-Json
-    Assert-Condition ($kmpHybridStack.stack -eq "kmp-gradle" -and $kmpHybridStack.build_cmd -match 'desktopMainClasses desktopTestClasses' -and $kmpHybridStack.test_cmd -match 'desktopTest') "KMP Android+Desktop detects kmp-gradle and desktop target tasks" "KMP Android+Desktop detection failed: $($kmpHybridStack | ConvertTo-Json -Compress)"
+    Assert-Condition ($kmpHybridStack.stack -eq "kmp-gradle" -and $kmpHybridStack.build_cmd -match 'desktopMainClasses desktopTestClasses' -and $kmpHybridStack.test_cmd -match 'desktopTest' -and $kmpHybridStack.lint_cmd -match 'lintDebug') "KMP Android+Desktop detects kmp-gradle, desktop target tasks, and lintDebug" "KMP Android+Desktop detection failed: $($kmpHybridStack | ConvertTo-Json -Compress)"
+
+    # 54c-2. KMP with Android + iOS (no JVM target) uses compileDebugUnitTestSources (never nonexistent testDebugUnitTestClasses)
+    $kmpAndroidIosDir = Join-Path $tempKmpDir "kmp-android-ios"
+    New-Item -ItemType Directory -Path $kmpAndroidIosDir -Force | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $kmpAndroidIosDir "build.gradle.kts"), "plugins {`r`n  kotlin(`"multiplatform`")`r`n  id(`"com.android.library`")`r`n}`r`nkotlin {`r`n  androidTarget()`r`n  iosArm64()`r`n}`r`n", $utf8NoBom)
+    $kmpAndroidIosStack = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-tech-stack.ps1") -ProjectRoot $kmpAndroidIosDir -JsonOutput | ConvertFrom-Json
+    Assert-Condition ($kmpAndroidIosStack.stack -eq "kmp-gradle" -and $kmpAndroidIosStack.build_cmd -match 'compileDebugUnitTestSources' -and $kmpAndroidIosStack.build_cmd -notmatch 'testDebugUnitTestClasses' -and $kmpAndroidIosStack.test_cmd -match 'testDebugUnitTest' -and $kmpAndroidIosStack.lint_cmd -match 'lintDebug') "KMP Android+iOS (no JVM target) uses compileDebugUnitTestSources without nonexistent testDebugUnitTestClasses" "KMP Android+iOS detection failed: $($kmpAndroidIosStack | ConvertTo-Json -Compress)"
 
     # 54d. KMP Native/iOS-only (no JVM/Android) falls back to assemble / allTests (never 'classes')
     $kmpNativeDir = Join-Path $tempKmpDir "kmp-native"

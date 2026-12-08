@@ -1530,14 +1530,24 @@ else
     assert_condition 1 "detect-tech-stack.sh resolves KMP Native-only to assemble and allTests" "KMP Native failed: $KMP_NATIVE_STACK"
 fi
 
+KMP_ANDROID_IOS="$TEMP_KMP_DIR/kmp-android-ios"
+mkdir -p "$KMP_ANDROID_IOS"
+printf 'plugins {\n  kotlin("multiplatform")\n  id("com.android.library")\n}\nkotlin {\n  androidTarget()\n  iosArm64()\n}\n' > "$KMP_ANDROID_IOS/build.gradle.kts"
+KMP_ANDROID_IOS_STACK=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$KMP_ANDROID_IOS" --json 2>/dev/null || true)
+if echo "$KMP_ANDROID_IOS_STACK" | grep -q '"stack":"kmp-gradle"' && echo "$KMP_ANDROID_IOS_STACK" | grep -q 'compileDebugUnitTestSources' && ! echo "$KMP_ANDROID_IOS_STACK" | grep -q 'testDebugUnitTestClasses' && echo "$KMP_ANDROID_IOS_STACK" | grep -q 'testDebugUnitTest' && echo "$KMP_ANDROID_IOS_STACK" | grep -q 'lintDebug'; then
+    assert_condition 0 "detect-tech-stack.sh resolves KMP Android+iOS to compileDebugUnitTestSources without nonexistent testDebugUnitTestClasses" "KMP Android+iOS failed: $KMP_ANDROID_IOS_STACK"
+else
+    assert_condition 1 "detect-tech-stack.sh resolves KMP Android+iOS to compileDebugUnitTestSources without nonexistent testDebugUnitTestClasses" "KMP Android+iOS failed: $KMP_ANDROID_IOS_STACK"
+fi
+
 KMP_HYBRID="$TEMP_KMP_DIR/kmp-hybrid"
 mkdir -p "$KMP_HYBRID"
 printf 'plugins {\n  kotlin("multiplatform")\n  id("com.android.application")\n}\nkotlin {\n  androidTarget()\n  jvm("desktop")\n}\n' > "$KMP_HYBRID/build.gradle.kts"
 KMP_HYBRID_STACK=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$KMP_HYBRID" --json 2>/dev/null || true)
-if echo "$KMP_HYBRID_STACK" | grep -q '"stack":"kmp-gradle"' && echo "$KMP_HYBRID_STACK" | grep -q 'desktopMainClasses desktopTestClasses' && echo "$KMP_HYBRID_STACK" | grep -q 'desktopTest'; then
-    assert_condition 0 "detect-tech-stack.sh resolves KMP Android+Desktop to kmp-gradle and desktop targets" "KMP Hybrid failed: $KMP_HYBRID_STACK"
+if echo "$KMP_HYBRID_STACK" | grep -q '"stack":"kmp-gradle"' && echo "$KMP_HYBRID_STACK" | grep -q 'desktopMainClasses desktopTestClasses' && echo "$KMP_HYBRID_STACK" | grep -q 'desktopTest' && echo "$KMP_HYBRID_STACK" | grep -q 'lintDebug'; then
+    assert_condition 0 "detect-tech-stack.sh resolves KMP Android+Desktop to kmp-gradle, desktop targets, and lintDebug" "KMP Hybrid failed: $KMP_HYBRID_STACK"
 else
-    assert_condition 1 "detect-tech-stack.sh resolves KMP Android+Desktop to kmp-gradle and desktop targets" "KMP Hybrid failed: $KMP_HYBRID_STACK"
+    assert_condition 1 "detect-tech-stack.sh resolves KMP Android+Desktop to kmp-gradle, desktop targets, and lintDebug" "KMP Hybrid failed: $KMP_HYBRID_STACK"
 fi
 
 KT_DESK_JVM="$TEMP_KMP_DIR/kotlin-desktop-jvm"
@@ -1808,10 +1818,10 @@ TEMP_ANDROID_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'android57')
 mkdir -p "$TEMP_ANDROID_DIR/domain" "$TEMP_ANDROID_DIR/app/src/main/kotlin" "$TEMP_ANDROID_DIR/app/src/test/kotlin"
 printf 'plugins { id("com.android.library") }\n' > "$TEMP_ANDROID_DIR/build.gradle.kts"
 AGP_STACK_SH=$(bash "$REPO_ROOT/scripts/detect-tech-stack.sh" "$TEMP_ANDROID_DIR" --json 2>/dev/null || true)
-if echo "$AGP_STACK_SH" | grep -q '"stack":"android-gradle"' && echo "$AGP_STACK_SH" | grep -q 'testDebugUnitTest'; then
-    assert_condition 0 "FEAT-TOOL-002 AC-1: detect-tech-stack.sh detects Android Gradle Plugin and testDebugUnitTest" "FEAT-TOOL-002 AC-1 failed: $AGP_STACK_SH"
+if echo "$AGP_STACK_SH" | grep -q '"stack":"android-gradle"' && echo "$AGP_STACK_SH" | grep -q 'compileDebugUnitTestSources' && ! echo "$AGP_STACK_SH" | grep -q 'testDebugUnitTestClasses' && echo "$AGP_STACK_SH" | grep -q 'testDebugUnitTest'; then
+    assert_condition 0 "FEAT-TOOL-002 AC-1: detect-tech-stack.sh detects Android Gradle Plugin with compileDebugUnitTestSources and testDebugUnitTest" "FEAT-TOOL-002 AC-1 failed: $AGP_STACK_SH"
 else
-    assert_condition 1 "FEAT-TOOL-002 AC-1: detect-tech-stack.sh detects Android Gradle Plugin and testDebugUnitTest" "FEAT-TOOL-002 AC-1 failed: $AGP_STACK_SH"
+    assert_condition 1 "FEAT-TOOL-002 AC-1: detect-tech-stack.sh detects Android Gradle Plugin with compileDebugUnitTestSources and testDebugUnitTest" "FEAT-TOOL-002 AC-1 failed: $AGP_STACK_SH"
 fi
 
 printf 'import android.database.Cursor\nclass StyleRepo\n' > "$TEMP_ANDROID_DIR/domain/StyleRepo.kt"

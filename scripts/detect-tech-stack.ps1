@@ -187,9 +187,9 @@ elseif ((Test-Path (Join-Path $ProjectRoot "build.gradle.kts")) -or (Test-Path (
             $detected.build_cmd = "$gradleCmd $buildTasks$spotlessExcl -q"
             $detected.test_cmd = "$gradleCmd $testTasks$spotlessExcl -q"
             $detected.test_filter_syntax = "$gradleCmd ${primaryTarget}Test --tests {filter}$spotlessExcl -q"
-            $detected.lint_cmd = if ($hasDetekt) { "$gradleCmd detekt -q" } else { "" }
+            $detected.lint_cmd = if ($hasDetekt) { "$gradleCmd detekt -q" } elseif ($isAndroid) { "$gradleCmd lintDebug -q" } else { "" }
         } elseif ($isAndroid) {
-            $detected.build_cmd = "$gradleCmd testDebugUnitTestClasses$spotlessExcl -q"
+            $detected.build_cmd = "$gradleCmd compileDebugUnitTestSources$spotlessExcl -q"
             $detected.test_cmd = "$gradleCmd testDebugUnitTest$spotlessExcl -q"
             $detected.test_filter_syntax = "$gradleCmd testDebugUnitTest --tests {filter}$spotlessExcl -q"
             $detected.lint_cmd = "$gradleCmd lintDebug -q"
@@ -201,7 +201,7 @@ elseif ((Test-Path (Join-Path $ProjectRoot "build.gradle.kts")) -or (Test-Path (
         }
     } elseif ($isAndroid) {
         $detected.stack = "android-gradle"
-        $detected.build_cmd = "$gradleCmd testDebugUnitTestClasses$spotlessExcl -q"
+        $detected.build_cmd = "$gradleCmd compileDebugUnitTestSources$spotlessExcl -q"
         $detected.test_cmd = "$gradleCmd testDebugUnitTest$spotlessExcl -q"
         $detected.test_filter_syntax = "$gradleCmd testDebugUnitTest --tests {filter}$spotlessExcl -q"
         $detected.lint_cmd = "$gradleCmd lintDebug -q"

@@ -214,9 +214,9 @@ elif [[ -f "${PROJECT_ROOT}/build.gradle.kts" ]] || [[ -f "${PROJECT_ROOT}/build
       BUILD_CMD="${GRADLE_CMD} ${BUILD_TASKS}${SPOTLESS_EXCL} -q"
       TEST_CMD="${GRADLE_CMD} ${TEST_TASKS}${SPOTLESS_EXCL} -q"
       FILTER_SYNTAX="${GRADLE_CMD} ${PRIMARY_TARGET}Test --tests {filter}${SPOTLESS_EXCL} -q"
-      if [[ "$HAS_DETEKT" == "true" ]]; then LINT_CMD="${GRADLE_CMD} detekt -q"; else LINT_CMD=""; fi
+      if [[ "$HAS_DETEKT" == "true" ]]; then LINT_CMD="${GRADLE_CMD} detekt -q"; elif [[ "$IS_ANDROID" == "true" ]]; then LINT_CMD="${GRADLE_CMD} lintDebug -q"; else LINT_CMD=""; fi
     elif [[ "$IS_ANDROID" == "true" ]]; then
-      BUILD_CMD="${GRADLE_CMD} testDebugUnitTestClasses${SPOTLESS_EXCL} -q"
+      BUILD_CMD="${GRADLE_CMD} compileDebugUnitTestSources${SPOTLESS_EXCL} -q"
       TEST_CMD="${GRADLE_CMD} testDebugUnitTest${SPOTLESS_EXCL} -q"
       FILTER_SYNTAX="${GRADLE_CMD} testDebugUnitTest --tests {filter}${SPOTLESS_EXCL} -q"
       LINT_CMD="${GRADLE_CMD} lintDebug -q"
@@ -228,7 +228,7 @@ elif [[ -f "${PROJECT_ROOT}/build.gradle.kts" ]] || [[ -f "${PROJECT_ROOT}/build
     fi
   elif [[ "$IS_ANDROID" == "true" ]]; then
     STACK="android-gradle"
-    BUILD_CMD="${GRADLE_CMD} testDebugUnitTestClasses${SPOTLESS_EXCL} -q"
+    BUILD_CMD="${GRADLE_CMD} compileDebugUnitTestSources${SPOTLESS_EXCL} -q"
     TEST_CMD="${GRADLE_CMD} testDebugUnitTest${SPOTLESS_EXCL} -q"
     FILTER_SYNTAX="${GRADLE_CMD} testDebugUnitTest --tests {filter}${SPOTLESS_EXCL} -q"
     LINT_CMD="${GRADLE_CMD} lintDebug -q"
