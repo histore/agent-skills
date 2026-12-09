@@ -2093,13 +2093,13 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $work63 "app.txt"), "v2`r`n", $utf8NoBom63)
     git -C $work63 add app.txt 2>$null
     git -C $work63 commit -m "feat(core): add fast release" -q 2>$null
-    $ErrorActionPreference = $prevEap63
 
-    $relOut63 = & $psExe -NoProfile -ExecutionPolicy Bypass -File $calcSemverPs1 -RepoRoot $work63 -ExecuteTagAndPush -JsonOutput | ConvertFrom-Json
+    $relOut63 = & $psExe -NoProfile -ExecutionPolicy Bypass -File $calcSemverPs1 -RepoRoot $work63 -ExecuteTagAndPush -JsonOutput 2>$null | ConvertFrom-Json
     $remoteTags63 = (git -C $bare63 tag -l 2>$null) -join "`n"
     $remoteMain63 = (git -C $bare63 rev-parse refs/heads/main 2>$null)
     $localMain63 = (git -C $work63 rev-parse HEAD 2>$null)
     $tagMsg63 = (git -C $work63 tag -n20 v0.2.0 2>$null) -join "`n"
+    $ErrorActionPreference = $prevEap63
     $relOk63 = ($null -ne $relOut63 -and $relOut63.tag_pushed -eq $true -and $relOut63.next_version -eq "v0.2.0" -and $relOut63.ahead_origin -eq 0 -and ($remoteTags63 -match 'v0\.2\.0') -and ($remoteMain63 -eq $localMain63) -and ($tagMsg63 -match 'Release v0\.2\.0') -and ($tagMsg63 -match 'feat\(core\): add fast release'))
     Assert-Condition $relOk63 "calculate-semver.ps1 -ExecuteTagAndPush pushes ahead main commits, tags HEAD with release notes, and pushes tag" "relOut63=$($relOut63 | ConvertTo-Json -Compress) remoteMain=$remoteMain63 localMain=$localMain63 tagMsg=$tagMsg63"
 
@@ -2108,6 +2108,7 @@ try {
     $govOk63 = ($relMgrLatest63 -match '-ExecuteTagAndPush' -and $relMgrLatest63 -match 'No-Redundant-Probes Invariant' -and $ctrlLatest63 -match 'Prepare Commit' -and $ctrlLatest63 -match 'Direct Commit / Push / Release')
     Assert-Condition $govOk63 "ReleaseManager and Control skills enforce review-vs-direct commit/release flows without redundant git probes" "govOk63=$govOk63"
 } finally {
+    $ErrorActionPreference = $prevEap63
     if (Test-Path $tempRelDir63) { Remove-Item -LiteralPath $tempRelDir63 -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
