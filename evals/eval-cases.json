@@ -465,9 +465,9 @@
     },
     {
       "id": "EVAL-EFF-005",
-      "name": "Cache-Aware Context Hygiene: Silent Keep During In-Flight Profile B",
+      "name": "Cache-Aware Context Hygiene: Silent Keep Without Model Switch",
       "category": "efficiency",
-      "description": "During cohesive in-flight workflows (Developer -> Verifikation -> CommitManager), the agent defaults silently to keep without recommending /compact or session reset.",
+      "description": "When no model switch is recommended (normal turns or cohesive in-flight workflows), the agent defaults silently to keep without emitting speculative Context Hint banners.",
       "input": "Finish the unit tests for BillingService and proceed to Stage-2 verification.",
       "expected": {
         "primary_role": "Control",
@@ -494,27 +494,27 @@
     },
     {
       "id": "EVAL-EFF-007",
-      "name": "Cache-Aware Context Hygiene: Recommend Compact on Same-Task Bloat",
+      "name": "Cache-Aware Context Hygiene: Recommend Compact on Same-Task Model Switch",
       "category": "efficiency",
-      "description": "When continuing the same task after heavy log/debug bloat or approaching the 272k input gate, the agent emits a concise Context Hint recommending /compact.",
-      "input": "Continue debugging the same async race condition after several verbose build/test cycles.",
+      "description": "Only when recommending a model switch whose next expected step continues the same active task, the agent emits a concise Context Hint recommending /compact.",
+      "input": "Recommend switching to a higher-tier model to continue debugging the same async race condition in this thread.",
       "expected": {
         "primary_role": "Control",
         "required_invariants": [
-          "context_hygiene_compact_on_bloat"
+          "context_hygiene_compact_on_model_switch"
         ]
       }
     },
     {
       "id": "EVAL-EFF-008",
-      "name": "Cache-Aware Context Hygiene: Recommend Session Reset on Topic Shift",
+      "name": "Cache-Aware Context Hygiene: Recommend Clear on New-Phase Model Switch",
       "category": "efficiency",
-      "description": "When a task lifecycle is complete before an unrelated next topic or after severe context poisoning, the agent emits a concise Context Hint recommending a fresh session (/clear in Copilot CLI or new conversation in AGY).",
-      "input": "Feature FEAT-AUTH-002 is committed and verified; next we will work on an unrelated billing migration.",
+      "description": "Only when recommending a model switch whose next expected step starts a new phase/task/FEAT-*.md boundary or HANDOVER reset, the agent emits a concise Context Hint recommending /clear (or new conversation in AGY).",
+      "input": "Concept CONCEPT-AUTH-002 is finalized; recommend the implementation model for FEAT-AUTH-002.",
       "expected": {
-        "primary_role": "Control",
+        "primary_role": "ContractSpecialist",
         "required_invariants": [
-          "context_hygiene_clear_on_topic_shift"
+          "context_hygiene_clear_on_model_switch"
         ]
       }
     }

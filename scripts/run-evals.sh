@@ -421,25 +421,31 @@ for c in cases:
             mt_raw = open(model_tiers_path, 'r', encoding='utf-8', errors='ignore').read() if model_tiers_path and os.path.isfile(model_tiers_path) else ''
             sub_content = open(os.path.join(repo_root, 'rules', 'subagents.md'), 'r', encoding='utf-8', errors='ignore').read()
             if ('"context_hygiene_policy"' not in mt_raw or not re.search(r'"default_action":\s*"keep"', mt_raw) or
-                'keep' not in agents_content or 'keep' not in sub_content or
+                not re.search(r'"trigger":\s*"recommended_model_switch_only"', mt_raw) or
+                'no_unsolicited_hint_without_model_switch' not in mt_raw or
+                'recommending a model switch' not in agents_content or 'Default silently to `keep`' not in sub_content or
                 'Default silently to `keep`' not in control_content or 'Default silently to `keep`' not in copilot_content):
-                failures.append("Invariant 'context_hygiene_silent_keep' missing silent keep policy across SSOT or governance files")
+                failures.append("Invariant 'context_hygiene_silent_keep' missing model-switch-only silent keep policy across SSOT or governance files")
         elif inv == 'context_hygiene_no_compact_before_git':
             mt_raw = open(model_tiers_path, 'r', encoding='utf-8', errors='ignore').read() if model_tiers_path and os.path.isfile(model_tiers_path) else ''
             if ('no_compact_before_final_git_step' not in mt_raw or
                 'never recommend `/compact` right before committing' not in control_content or
                 'never `/compact` right before committing' not in copilot_content):
                 failures.append("Invariant 'context_hygiene_no_compact_before_git' missing anti-pattern guardrail")
-        elif inv == 'context_hygiene_compact_on_bloat':
+        elif inv == 'context_hygiene_compact_on_model_switch':
             mt_raw = open(model_tiers_path, 'r', encoding='utf-8', errors='ignore').read() if model_tiers_path and os.path.isfile(model_tiers_path) else ''
+            cs_content = open(os.path.join(repo_root, 'skills', 'ask-contract-specialist', 'SKILL.md'), 'r', encoding='utf-8', errors='ignore').read()
             if ('agy conversations compact' not in mt_raw or 'Context Hint:' not in agents_content or
-                '272k' not in control_content or '272k' not in copilot_content):
-                failures.append("Invariant 'context_hygiene_compact_on_bloat' missing same-task bloat /compact guidance")
-        elif inv == 'context_hygiene_clear_on_topic_shift':
+                'continuing the same active task' not in control_content or 'continues the same active task' not in copilot_content or
+                'Context Hint on Recommended Model Switch' not in cs_content):
+                failures.append("Invariant 'context_hygiene_compact_on_model_switch' missing same-task model-switch /compact guidance")
+        elif inv == 'context_hygiene_clear_on_model_switch':
             mt_raw = open(model_tiers_path, 'r', encoding='utf-8', errors='ignore').read() if model_tiers_path and os.path.isfile(model_tiers_path) else ''
-            if ('context poisoning' not in mt_raw or '/clear' not in agents_content or
-                'new conversation in AGY' not in control_content or '/clear' not in copilot_content):
-                failures.append("Invariant 'context_hygiene_clear_on_topic_shift' missing session reset guidance on topic shift or context poisoning")
+            concept_instr_content = open(os.path.join(repo_root, '.github', 'instructions', 'concepts.instructions.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if ('HANDOVER reset' not in mt_raw or '/clear' not in agents_content or
+                'new conversation in AGY' not in control_content or '/clear' not in copilot_content or
+                'Context Hint on Model Switch' not in concept_instr_content):
+                failures.append("Invariant 'context_hygiene_clear_on_model_switch' missing new-phase / HANDOVER model-switch /clear guidance")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 

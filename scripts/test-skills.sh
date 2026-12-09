@@ -2014,7 +2014,7 @@ rm -rf "$TEMP_TOOL5_DIR"
 
 # 61. Validating FEAT-EFF-002 Cache-Aware Context Hygiene & Telemetry Parity
 echo -e "\n\033[33m61. Validating FEAT-EFF-002 Cache-Aware Context Hygiene & Telemetry Parity...\033[0m"
-if grep -q '"context_hygiene_policy"' "$REPO_ROOT/rules/model-tiers.json" && grep -q 'no_compact_before_final_git_step' "$REPO_ROOT/rules/model-tiers.json" && grep -q 'Context Hint:' "$REPO_ROOT/AGENTS.md" && grep -q 'Context Hint:' "$REPO_ROOT/rules/subagents.md" && grep -q 'Context Hint:' "$REPO_ROOT/skills/ask-control/SKILL.md" && grep -q 'Context Hint:' "$REPO_ROOT/.github/copilot-instructions.md"; then
+if grep -q '"context_hygiene_policy"' "$REPO_ROOT/rules/model-tiers.json" && grep -q '"recommended_model_switch_only"' "$REPO_ROOT/rules/model-tiers.json" && grep -q 'no_compact_before_final_git_step' "$REPO_ROOT/rules/model-tiers.json" && grep -q 'no_unsolicited_hint_without_model_switch' "$REPO_ROOT/rules/model-tiers.json" && grep -q 'Context Hint:' "$REPO_ROOT/AGENTS.md" && grep -q 'Context Hint:' "$REPO_ROOT/rules/subagents.md" && grep -q 'Context Hint:' "$REPO_ROOT/skills/ask-control/SKILL.md" && grep -q 'Context Hint:' "$REPO_ROOT/.github/copilot-instructions.md"; then
     assert_condition 0 "FEAT-EFF-002 AC-1..5: context_hygiene_policy is synchronized across SSOT and governance files" "FEAT-EFF-002 SSOT check failed"
 else
     assert_condition 1 "FEAT-EFF-002 AC-1..5: context_hygiene_policy is synchronized across SSOT and governance files" "FEAT-EFF-002 SSOT check failed"

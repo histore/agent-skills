@@ -1995,7 +1995,7 @@ try {
 Write-Host "`n61. Validating FEAT-EFF-002 Cache-Aware Context Hygiene & Telemetry Parity..." -ForegroundColor Yellow
 $mtPolicy61 = $modelTiersData.execution_modes.compound_execution.context_hygiene_policy
 $copilotRaw61 = Get-Content -Path (Join-Path $repoRoot ".github\copilot-instructions.md") -Raw -Encoding UTF8
-$hygieneSsotOk = ($null -ne $mtPolicy61 -and $mtPolicy61.enabled -eq $true -and $mtPolicy61.default_action -eq 'keep' -and ($mtPolicy61.anti_patterns -contains 'no_compact_before_final_git_step') -and $agentsContent.Contains('Context Hint:') -and $subagentsContent.Contains('Context Hint:') -and $controlContent.Contains('Context Hint:') -and $copilotRaw61.Contains('Context Hint:') -and $agentsBytes -le 18500)
+$hygieneSsotOk = ($null -ne $mtPolicy61 -and $mtPolicy61.enabled -eq $true -and $mtPolicy61.default_action -eq 'keep' -and $mtPolicy61.trigger -eq 'recommended_model_switch_only' -and ($mtPolicy61.anti_patterns -contains 'no_compact_before_final_git_step') -and ($mtPolicy61.anti_patterns -contains 'no_unsolicited_hint_without_model_switch') -and $agentsContent.Contains('Context Hint:') -and $subagentsContent.Contains('Context Hint:') -and $controlContent.Contains('Context Hint:') -and $copilotRaw61.Contains('Context Hint:') -and $agentsBytes -le 18500)
 Assert-Condition $hygieneSsotOk "FEAT-EFF-002 AC-1..5: context_hygiene_policy is synchronized across SSOT, AGENTS.md, subagents.md, ask-control, and copilot-instructions.md within budget" "FEAT-EFF-002 SSOT or budget check failed"
 
 $tempTelDir61 = Join-Path ([System.IO.Path]::GetTempPath()) ("tel61-" + [System.Guid]::NewGuid().ToString())

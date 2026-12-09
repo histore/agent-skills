@@ -199,15 +199,16 @@
       "context_hygiene_policy": {
         "enabled": true,
         "default_action": "keep",
-        "description": "Silent-by-default context and KV-cache preservation. Emit a single-line 'Context Hint:' only at clear boundaries or high bloat.",
+        "trigger": "recommended_model_switch_only",
+        "description": "Silent-by-default context and KV-cache preservation. Never emit speculative hints on normal turns or unobservable token guesses; emit a single-line 'Context Hint:' ONLY when recommending a model switch, selecting '/compact' vs. '/clear' based on the next expected step.",
         "actions": {
-          "keep": "Default during in-flight workflows (TDD -> Verification -> Commit), Profile 0/A clean turns, and directly before final small Git actions (never compact right before git commit/push).",
-          "compact": "Recommend /compact (AGY offline: agy conversations compact) only when continuing the same task after heavy log/search noise, failed debug loops, or near the 272k input gate.",
-          "clear": "Recommend starting a fresh session (AGY: new conversation; Copilot CLI: /clear or new thread) when the task is complete and the next operation shifts topics, or after severe context poisoning."
+          "keep": "Silent default whenever no model switch is recommended (normal turns, active TDD -> Verification -> Commit workflows, and directly before git commit/push). Never output a 'keep' hint.",
+          "compact": "Emit 'Context Hint: /compact — <reason>' (AGY offline: agy conversations compact) ONLY on a recommended model switch when the next expected step continues the same active task/thread and benefits from compacted prior context (never right before git commit/push).",
+          "clear": "Emit 'Context Hint: /clear (new conversation in AGY) — <reason>' ONLY on a recommended model switch when the next expected step starts a new phase/task/boundary (e.g., Concept -> Implementation, FEAT-*.md boundary, model-family switch, or HANDOVER reset after 2 failed cycles)."
         },
         "anti_patterns": [
           "no_compact_before_final_git_step",
-          "no_unsolicited_hint_on_clean_in_flight_turns"
+          "no_unsolicited_hint_without_model_switch"
         ]
       }
     },
