@@ -2,6 +2,7 @@
 name: ask-contract-specialist
 description: Living feature specifications, concept tracks, requirements governance, OpenAPI/gRPC contracts, DB migrations, architecture sync, UI/UX tokens, a11y, and i18n.
 tools: [read, search, edit, shell]
+reasoning-effort: high
 ---
 
 You are the **ContractSpecialist** (`ask-contract-specialist`).

@@ -144,11 +144,11 @@ function Build-EcoQualityMapping {
     )
     if (-not $Pairs) { return [ordered]@{} }
     if ($Platform -eq "antigravity") {
-        $ecoDistill = Resolve-AvailableModel @($Pairs.distillation_and_spec.eco, "gemini-3.8-flash-medium", "flash") $AvailableIds "flash"
+        $ecoDistill = Resolve-AvailableModel @($Pairs.distillation_and_spec.eco, "gemini-4-hydrogen-medium", "gemini-3.8-flash-medium", "flash") $AvailableIds "flash"
         $qualDistill = Resolve-AvailableModel @($Pairs.distillation_and_spec.quality, "gemini-4-neon-medium", "inherit") $AvailableIds "inherit"
-        $ecoA = Resolve-AvailableModel @($Pairs.profile_a.eco, "gpt-6.2-sol-low", "gemini-3.8-flash-low", "flash") $AvailableIds "flash"
+        $ecoA = Resolve-AvailableModel @($Pairs.profile_a.eco, "gpt-6.2-sol-low", "gemini-4-hydrogen-low", "gemini-3.8-flash-low", "flash") $AvailableIds "flash"
         $qualA = Resolve-AvailableModel @($Pairs.profile_a.quality, "gemini-4-neon-medium", "inherit") $AvailableIds "inherit"
-        $ecoB = Resolve-AvailableModel @($Pairs.profile_b.eco, "gpt-6.2-sol-low", "gemini-3.8-flash-medium", "flash") $AvailableIds "flash"
+        $ecoB = Resolve-AvailableModel @($Pairs.profile_b.eco, "gpt-6.2-sol-low", "gemini-4-hydrogen-medium", "gemini-3.8-flash-medium", "flash") $AvailableIds "flash"
         $qualB = Resolve-AvailableModel @($Pairs.profile_b.quality, "gemini-4-neon-medium", "claude-sonnet-5-5-medium", "inherit") $AvailableIds "inherit"
         $qualC = Resolve-AvailableModel @($Pairs.profile_c.quality, "gemini-4-neon-high", "claude-opus-5-5-high", "pro") $AvailableIds "pro"
         $qualC272 = Resolve-AvailableModel @($Pairs.profile_c.quality_above_272k, "gemini-pro-orchestrator-neon", "pro") $AvailableIds "pro"
@@ -310,12 +310,12 @@ if ($isAntigravityEnv) {
         if (-not $analyticalHigh) {
             $analyticalHigh = ($modelList | Where-Object { $_.id -notmatch '(carbon|argon|opus|xhigh|astra)' -and $_.id -match '(hydrogen-high|neon-medium|sol-medium|sonnet.*high)' } | Select-Object -First 1).id
         }
-        $flashHigh = ($modelList | Where-Object { $_.id -match '(flash|haiku|mini|luna).*high' } | Select-Object -First 1).id
+        $flashHigh = ($modelList | Where-Object { $_.id -match '((flash|haiku|luna)|(^|[-_])mini).*high' } | Select-Object -First 1).id
         $flashMed = ($modelList | Where-Object { $_.id -match '^(gemini-4-neon-medium|gpt-6\.2-sol(-medium)?|gemini-3\.8-flash-medium|claude-sonnet.*medium)$' } | Select-Object -First 1).id
         if (-not $flashMed) {
             $flashMed = ($modelList | Where-Object { $_.id -notmatch '(argon|carbon)' -and $_.id -match '(neon|sol|flash|sonnet).*medium' } | Select-Object -First 1).id
         }
-        $flashLow = ($modelList | Where-Object { $_.id -notmatch '(argon|carbon|terra-max)' -and $_.id -match '(gpt-6\.1-terra-low|gpt-6\.2-sol-low|(flash|hydrogen|haiku|mini|luna).*low)' } | Select-Object -First 1).id
+        $flashLow = ($modelList | Where-Object { $_.id -notmatch '(argon|carbon|terra-max)' -and $_.id -match '(gpt-6\.1-terra-low|gpt-6\.2-sol-low|((flash|hydrogen|haiku|luna)|(^|[-_])mini).*low)' } | Select-Object -First 1).id
 
         $result.active_model_mapping = [ordered]@{
             tier_1_deep_reasoning = if ($flagshipHigh) { $flagshipHigh } elseif ($flashHigh) { $flashHigh } else { "inherit" }

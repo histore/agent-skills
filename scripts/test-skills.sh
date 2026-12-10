@@ -1935,7 +1935,7 @@ TEMP_AGY_OFFLINE=$(mktemp -d 2>/dev/null || mktemp -d -t 'agyoff')
 mkdir -p "$TEMP_AGY_OFFLINE/.gemini/antigravity"
 AGY_OFFLINE_OUT=$(HOME="$TEMP_AGY_OFFLINE" PATH="/usr/bin:/bin" ANTIGRAVITY_CLI_ALIAS="1" bash "$REPO_ROOT/scripts/detect-models.sh" --cache-path "$TEMP_AGY_OFFLINE/cache.json" --force 2>/dev/null || true)
 rm -rf "$TEMP_AGY_OFFLINE"
-if echo "$AGY_OFFLINE_OUT" | grep -q '"platform": "antigravity"' && echo "$AGY_OFFLINE_OUT" | grep -q 'gemini-3\.8-flash-low' && echo "$AGY_OFFLINE_OUT" | grep -q 'gemini-4-neon-high' && ! echo "$AGY_OFFLINE_OUT" | grep -Eq 'gpt-6\.1-terra|gpt-6\.2-sol'; then
+if echo "$AGY_OFFLINE_OUT" | grep -q '"platform": "antigravity"' && echo "$AGY_OFFLINE_OUT" | grep -q 'gemini-4-hydrogen-low' && echo "$AGY_OFFLINE_OUT" | grep -q 'gemini-4-neon-high' && ! echo "$AGY_OFFLINE_OUT" | grep -Eq 'gpt-6\.1-terra|gpt-6\.2-sol'; then
     assert_condition 0 "Audit Ratchet: detect-models.sh Antigravity offline fallback uses Antigravity-native models instead of Copilot IDs" "Unexpected Antigravity offline eco_quality_mapping: $AGY_OFFLINE_OUT"
 else
     assert_condition 1 "Audit Ratchet: detect-models.sh Antigravity offline fallback uses Antigravity-native models instead of Copilot IDs" "Unexpected Antigravity offline eco_quality_mapping: $AGY_OFFLINE_OUT"
@@ -2146,6 +2146,57 @@ if grep -q -- '-ExecuteTagAndPush' "$RELEASE_MGR_FILE" && grep -q 'No-Redundant-
     assert_condition 0 "ReleaseManager and Control skills enforce review-vs-direct commit/release flows without redundant git probes" "Governance check failed"
 else
     assert_condition 1 "ReleaseManager and Control skills enforce review-vs-direct commit/release flows without redundant git probes" "Governance check failed"
+fi
+
+# 64. Validating FEAT-CLI-003 (AGY 1.5.28 / App 2.39 & Copilot CLI 1.0.124 Capabilities & Live Model Catalog)
+echo -e "\n\033[33m64. Validating FEAT-CLI-003 (AGY 1.5.28 / App 2.39 & Copilot CLI 1.0.124 Alignment)...\033[0m"
+TEMP_CLI64=$(mktemp -d 2>/dev/null || mktemp -d -t 'cli64')
+cat << 'EOF' > "$TEMP_CLI64/agy"
+#!/usr/bin/env bash
+cat << 'MODELS'
+gemini-4-neon-low Gemini 4 Neon (Low)
+gemini-4-neon-medium Gemini 4 Neon (Medium)
+gemini-4-neon-high Gemini 4 Neon (High)
+gemini-4-hydrogen-low Gemini 4 Hydrogen (Low)
+gemini-4-hydrogen-medium Gemini 4 Hydrogen (Medium)
+gemini-4-hydrogen-high Gemini 4 Hydrogen (High)
+MODELS
+EOF
+chmod +x "$TEMP_CLI64/agy"
+PROBE64=$(PATH="$TEMP_CLI64:$PATH" bash "$REPO_ROOT/scripts/detect-models.sh" --cache-path "$TEMP_CLI64/cache.json" --force 2>/dev/null || true)
+rm -rf "$TEMP_CLI64"
+if echo "$PROBE64" | grep -Eq '"tier_4_deterministic"[[:space:]]*:[[:space:]]*"gemini-4-hydrogen-low"'; then
+    assert_condition 0 "FEAT-CLI-003 AC-1 ([K1]): detect-models.sh uses (^|[-_])mini token boundary so gemini-4-neon-low does not shadow gemini-4-hydrogen-low" "PROBE64=$PROBE64"
+else
+    assert_condition 1 "FEAT-CLI-003 AC-1 ([K1]): detect-models.sh uses (^|[-_])mini token boundary so gemini-4-neon-low does not shadow gemini-4-hydrogen-low" "PROBE64=$PROBE64"
+fi
+if echo "$PROBE64" | grep -Eq '"profile_a"[[:space:]]*:[[:space:]]*\{[^}]*"eco"[[:space:]]*:[[:space:]]*"gemini-4-hydrogen-low"' && echo "$PROBE64" | grep -Eq '"profile_b"[[:space:]]*:[[:space:]]*\{[^}]*"eco"[[:space:]]*:[[:space:]]*"gemini-4-hydrogen-medium"'; then
+    assert_condition 0 "FEAT-CLI-003 AC-2 ([K2]): AGY Eco resolves gemini-4-hydrogen-low (profile_a) and gemini-4-hydrogen-medium (profile_b) ahead of Enterprise 3.8-flash" "PROBE64=$PROBE64"
+else
+    assert_condition 1 "FEAT-CLI-003 AC-2 ([K2]): AGY Eco resolves gemini-4-hydrogen-low (profile_a) and gemini-4-hydrogen-medium (profile_b) ahead of Enterprise 3.8-flash" "PROBE64=$PROBE64"
+fi
+if grep -q '"id": "claude-fable-5.2"' "$MODEL_TIERS_FILE" && grep -q '"id": "grok-4.7"' "$MODEL_TIERS_FILE" && grep -q '"copilot_pro_available": true' "$MODEL_TIERS_FILE"; then
+    assert_condition 0 "FEAT-CLI-003 AC-3 ([K3]): Copilot model_catalog registers claude-fable-5.2 and grok-4.7" "Missing claude-fable-5.2 or grok-4.7 in model-tiers.json"
+else
+    assert_condition 1 "FEAT-CLI-003 AC-3 ([K3]): Copilot model_catalog registers claude-fable-5.2 and grok-4.7" "Missing claude-fable-5.2 or grok-4.7 in model-tiers.json"
+fi
+EFF_CNT64=$(grep -El '^reasoning-effort:[[:space:]]*(low|medium|high)[[:space:]]*$' "$REPO_ROOT"/.github/agents/*.agent.md 2>/dev/null | wc -l | tr -d ' ')
+if [ "$EFF_CNT64" -eq 5 ] && grep -q -- '--auto-tier' "$REPO_ROOT/.github/copilot-instructions.md" && grep -q -- '--model fusion --fusion-tier' "$REPO_ROOT/.github/copilot-instructions.md" && grep -q '/worktree' "$REPO_ROOT/.github/copilot-instructions.md" && grep -q '/security-review' "$REPO_ROOT/.github/copilot-instructions.md"; then
+    assert_condition 0 "FEAT-CLI-003 AC-4 ([V1]): Copilot CLI 1.0.124 capabilities and reasoning-effort frontmatter on all 5 .agent.md profiles verified" "EFF_CNT64=$EFF_CNT64"
+else
+    assert_condition 1 "FEAT-CLI-003 AC-4 ([V1]): Copilot CLI 1.0.124 capabilities and reasoning-effort frontmatter on all 5 .agent.md profiles verified" "EFF_CNT64=$EFF_CNT64"
+fi
+if grep -q '/boost' "$REPO_ROOT/AGENTS.md" && grep -q '/teamwork' "$REPO_ROOT/AGENTS.md" && grep -q 'update_steps' "$REPO_ROOT/AGENTS.md" && grep -q '~/.agents/skills' "$REPO_ROOT/AGENTS.md" && grep -q '~/.agents/skills' "$REPO_ROOT/rules/subagents.md" && grep -q '~/.agents/skills' "$REPO_ROOT/COMMON_WORKFLOWS.md"; then
+    assert_condition 0 "FEAT-CLI-003 AC-5 ([V2]): AGY 1.5.28 / App 2.39.0 capabilities and ~/.agents/skills discovery precedence documented" "Missing AGY 1.5.28 capabilities"
+else
+    assert_condition 1 "FEAT-CLI-003 AC-5 ([V2]): AGY 1.5.28 / App 2.39.0 capabilities and ~/.agents/skills discovery precedence documented" "Missing AGY 1.5.28 capabilities"
+fi
+AGENTS_BYTES64=$(wc -c < "$REPO_ROOT/AGENTS.md" | tr -d ' ')
+SUB_BYTES64=$(wc -c < "$REPO_ROOT/rules/subagents.md" | tr -d ' ')
+if [ "$AGENTS_BYTES64" -le 18500 ] && [ "$SUB_BYTES64" -le 18500 ]; then
+    assert_condition 0 "FEAT-CLI-003 AC-6: Frozen Prefix byte budgets respected (AGENTS.md=${AGENTS_BYTES64}B, subagents.md=${SUB_BYTES64}B <= 18500B)" "Byte budget exceeded"
+else
+    assert_condition 1 "FEAT-CLI-003 AC-6: Frozen Prefix byte budgets respected (AGENTS.md=${AGENTS_BYTES64}B, subagents.md=${SUB_BYTES64}B <= 18500B)" "AGENTS.md=${AGENTS_BYTES64}B, subagents.md=${SUB_BYTES64}B"
 fi
 
 # Summary

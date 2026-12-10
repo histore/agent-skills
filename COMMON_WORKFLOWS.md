@@ -8,10 +8,10 @@ All workflows leverage deterministic zero-token helper scripts ([`scripts/`](scr
 
 ## Overview: Execution Paradigm Differences
 
-| Workflow Aspect | Google Antigravity (AGY 1.5.22+) | GitHub Copilot (CLI & VS Code) |
+| Workflow Aspect | Google Antigravity (AGY 1.5.28+ / App 2.39.0+) | GitHub Copilot (CLI 1.0.124+ & VS Code) |
 | :--- | :--- | :--- |
-| **Customization Root** | **`_agents`** (`./_agents/` project, `~/_agents/` user, optional `.agent/hooks.json` / `~/.gemini/config/hooks.json`) | **`.agents`** (`./.agents/` project, `~/.agents/` user, `.github/instructions/*.instructions.md`, `.github/agents/*.agent.md`, optional `.github/hooks/`) |
-| **Execution Mode** | Compound Execution (default) + selective `invoke_subagent`, `run_workflow` fan-out, `--effort`/`--mode`, `agy usage`, and user-invoked `/swarm` | Compound Execution (default) + native `/plan` (`Shift+Tab`), `/autopilot`, `Explore`/`Task`, `/agent`, `/fleet`, `/delegate` (`&`), and `/compact` |
+| **Customization Root** | **`_agents`** (`./_agents/` project, `~/_agents/` user, optional `.agent/hooks.json` / `~/.gemini/config/hooks.json`; AGY `v1.5.16+` also discovers `~/.agents/skills` where `~/.gemini` wins on collision) | **`.agents`** (`./.agents/` project, `~/.agents/` user, `.github/instructions/*.instructions.md`, `.github/agents/*.agent.md` with `reasoning-effort:`, optional `.github/hooks/`) |
+| **Execution Mode** | Compound Execution (default) + 4-tier orchestration (`invoke_subagent`, `/boost`, `/swarm`, `/teamwork`), `run_workflow`, `update_steps`, `/fork` worktrees, `--mode` (`accept-edits|auto|plan`), `--json-schema`, `--effort`, `usageIndicators`, BYOK Gemini API keys, `Orchestrator` Planner+Executor, `agy usage` | Compound Execution (default) + native `/plan` (`Shift+Tab`), `/autopilot`, `Explore`/`Task`, `/agent`, `/fleet`, `/worktree`, `/fork worktree`, `/rewind`, `/delegate` (`&`), `/compact`, `--auto-tier`, Fusion (`--model fusion --fusion-tier`), `--reasoning-effort`, `--max-ai-credits`/`/limits`, `--usage-output-file`, `/review`, `/security-review`, `/rubber-duck` |
 | **Default Entry Point** | `/ask-control <task>` or automatic via `~/.gemini/GEMINI.md` | Start conversation directly; governed by `.github/copilot-instructions.md` (`/instructions` for scope, `/agent` for specialists) |
 | **Zero-Reload Invariant** | Core roles (`Developer`, `Verifikation`, `CommitManager`) are embedded (24 KB/file cap, 20k-token aggregate budget) | Core rules are embedded in `copilot-instructions.md`; rare/stack rules load via `applyTo` in `.github/instructions/` |
 | **On-Demand Specialists** | Loaded dynamically per slash command or subagent dispatch (`_agents/skills/`) | Native `/agent` profiles (`.github/agents/*.agent.md`, `~/.copilot/agents/`) or `.agents/skills/<name>/SKILL.md` (`/skills`) |
@@ -107,19 +107,19 @@ agy conversations compact
 
 /ask-control --premium Refactor the entire persistence and transaction layer to Unit of Work.
 ```
-*(If `--premium` or `--eco` is omitted, `Control` displays an interactive selection modal via `ask_question`: `[1] Premium`, `[2] Balanced`, `[3] Eco`. Adjust reasoning explicitly via `agy --effort low|medium|high|xhigh|max`. For structured multi-module fan-out, AGY can use `run_workflow`; for large multi-team work, the user can explicitly invoke `/swarm`.)*
+*(If `--premium` or `--eco` is omitted, `Control` displays an interactive selection modal via `ask_question`: `[1] Premium`, `[2] Balanced`, `[3] Eco`. Adjust reasoning/execution via `agy --effort low|medium|high|xhigh|max`, `--mode accept-edits|auto|plan`, `--json-schema`, `usageIndicators`, BYOK personal Gemini API keys, or `Orchestrator` Planner+Executor selection. Track multi-step work via `update_steps` and isolate branches via `/fork`. For multi-module work, choose the 4-tier AGY ladder: `invoke_subagent` -> `/boost` -> `/swarm` [user-invoked] -> `/teamwork`, or structured `run_workflow`.)*
 
 ### GitHub Copilot
 ```text
-# 1. Start in Plan Mode (Shift+Tab or /plan) for architectural contract & Quota Gate:
+# 1. Start in Plan Mode (Shift+Tab or /plan) with budget & tier controls (--auto-tier, Fusion, --reasoning-effort, --max-ai-credits / /limits, --usage-output-file):
 /plan Refactor the entire persistence and transaction layer to Unit of Work.
 
-# 2. After plan & quota approval, parallelize via /fleet, delegate asynchronously via & / /delegate, or run /autopilot:
+# 2. After plan & quota approval, isolate via /worktree or /fork worktree (rollback via /rewind), parallelize via /fleet, delegate via & / /delegate, or run /autopilot:
 /fleet Refactor persistence adapters and author integration tests in parallel, then run ./.agents/scripts/run-fast-gate.ps1
 ```
 *Workflow*: Copilot outputs the Quota Protection Gate in chat:
 > `[Quota Gate] Profile C detected. Choose [1] Premium (Deep Thinking), [2] Balanced (70% savings), or [3] Eco (Fast).`
-After the user confirms, Copilot executes via Compound Execution (using `Explore`/`Task` built-ins, `/agent` specialists, `/fleet`, or `/delegate` + `/resume` for background work) and uses `/compact` if the session grows long.
+After the user confirms, Copilot executes via Compound Execution (using `Explore`/`Task` built-ins, `/agent` specialists with `reasoning-effort:`, `/fleet`, `/worktree`, or `/delegate` + `/resume` for background work), supports built-in `/review`, `/security-review`, `/rubber-duck`, and uses `/compact` if the session grows long.
 
 ---
 

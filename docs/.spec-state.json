@@ -11,6 +11,12 @@
                                                                   "id":  "FEAT-EFF-001",
                                                                   "hash":  "4124b07ccc607ba4f11b06fc98ca74965deadc9db2cca43f692a9e37b000d154"
                                                               },
+    "docs/features/FEAT-GOV-002-pareto-autonomy-verification.md":  {
+                                                                       "phase":  "1",
+                                                                       "status":  "IMPLEMENTED",
+                                                                       "id":  "FEAT-GOV-002",
+                                                                       "hash":  "29316a4e89b03fb123a64dfd190f0d65f7ca0ad6b8c0e415d3bbb7e95e14abd9"
+                                                                   },
     "docs/features/FEAT-CLI-001-dual-cli-evolution-and-hooks.md":  {
                                                                        "phase":  "1",
                                                                        "status":  "IMPLEMENTED",
@@ -47,12 +53,12 @@
                                                                      "id":  "FEAT-TOOL-002",
                                                                      "hash":  "f009ce627f870226b61d1ec19aaba1982fb52d0149b64c2848fa58cf0b360293"
                                                                  },
-    "docs/features/FEAT-GOV-002-pareto-autonomy-verification.md":  {
-                                                                       "phase":  "1",
-                                                                       "status":  "IMPLEMENTED",
-                                                                       "id":  "FEAT-GOV-002",
-                                                                       "hash":  "29316a4e89b03fb123a64dfd190f0d65f7ca0ad6b8c0e415d3bbb7e95e14abd9"
-                                                                   },
+    "docs/features/FEAT-CLI-003-agy-1-5-28-app-2-39-copilot-cli-1-0-124-capabilities-and-live-model-catalog-alignment.md":  {
+                                                                                                                                "phase":  "1",
+                                                                                                                                "status":  "IMPLEMENTED",
+                                                                                                                                "id":  "FEAT-CLI-003",
+                                                                                                                                "hash":  "ca1c09c2c07248b9d8c0685c0ba096d98d48e9f7055e59e70645dd27b2277930"
+                                                                                                                            },
     "docs/features/FEAT-CLI-002-agy-1522-and-copilot-custom-agents.md":  {
                                                                              "phase":  "1",
                                                                              "status":  "IMPLEMENTED",

@@ -202,12 +202,12 @@ if command -v agy &>/dev/null || [[ -n "${ANTIGRAVITY_CLI_ALIAS:-}" ]] || [[ -d 
         if [[ -z "$analytical_high" ]]; then
             analytical_high=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(carbon|argon|opus|xhigh|astra)' | grep -E '(hydrogen-high|neon-medium|sol-medium|sonnet.*high)' | head -n1 || true)
         fi
-        flash_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '(flash|haiku|mini|luna).*high' | head -n1 || true)
+        flash_high=$(echo "$raw_models" | awk '{print $1}' | grep -E '((flash|haiku|luna)|(^|[-_])mini).*high' | head -n1 || true)
         flash_med=$(echo "$raw_models" | awk '{print $1}' | grep -E '^(gemini-4-neon-medium|gpt-6\.2-sol(-medium)?|gemini-3\.8-flash-medium|claude-sonnet.*medium)$' | head -n1 || true)
         if [[ -z "$flash_med" ]]; then
             flash_med=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(argon|carbon)' | grep -E '(neon|sol|flash|sonnet).*medium' | head -n1 || true)
         fi
-        flash_low=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(argon|carbon|terra-max)' | grep -E '(gpt-6\.1-terra-low|gpt-6\.2-sol-low|(flash|hydrogen|haiku|mini|luna).*low)' | head -n1 || true)
+        flash_low=$(echo "$raw_models" | awk '{print $1}' | grep -Ev '(argon|carbon|terra-max)' | grep -E '(gpt-6\.1-terra-low|gpt-6\.2-sol-low|((flash|hydrogen|haiku|luna)|(^|[-_])mini).*low)' | head -n1 || true)
 
         t1="${flagship_high:-${flash_high:-inherit}}"
         t2="${analytical_high:-${flash_high:-inherit}}"
@@ -239,11 +239,11 @@ try:
                 if a.lower() == str(c).lower():
                     return a
         return default_fb if default_fb else avail[0]
-    eco_distill = resolve_avail([pairs.get("distillation_and_spec", {}).get("eco"), "gemini-3.8-flash-medium", "flash"], "flash")
+    eco_distill = resolve_avail([pairs.get("distillation_and_spec", {}).get("eco"), "gemini-4-hydrogen-medium", "gemini-3.8-flash-medium", "flash"], "flash")
     qual_distill = resolve_avail([pairs.get("distillation_and_spec", {}).get("quality"), "gemini-4-neon-medium", "inherit"], "inherit")
-    eco_a = resolve_avail([pairs.get("profile_a", {}).get("eco"), "gpt-6.2-sol-low", "gemini-3.8-flash-low", "flash"], "flash")
+    eco_a = resolve_avail([pairs.get("profile_a", {}).get("eco"), "gpt-6.2-sol-low", "gemini-4-hydrogen-low", "gemini-3.8-flash-low", "flash"], "flash")
     qual_a = resolve_avail([pairs.get("profile_a", {}).get("quality"), "gemini-4-neon-medium", "inherit"], "inherit")
-    eco_b = resolve_avail([pairs.get("profile_b", {}).get("eco"), "gpt-6.2-sol-low", "gemini-3.8-flash-medium", "flash"], "flash")
+    eco_b = resolve_avail([pairs.get("profile_b", {}).get("eco"), "gpt-6.2-sol-low", "gemini-4-hydrogen-medium", "gemini-3.8-flash-medium", "flash"], "flash")
     qual_b = resolve_avail([pairs.get("profile_b", {}).get("quality"), "gemini-4-neon-medium", "claude-sonnet-5-5-medium", "inherit"], "inherit")
     qual_c = resolve_avail([pairs.get("profile_c", {}).get("quality"), "gemini-4-neon-high", "claude-opus-5-5-high", "pro"], "pro")
     qual_c272 = resolve_avail([pairs.get("profile_c", {}).get("quality_above_272k"), "gemini-pro-orchestrator-neon", "pro"], "pro")

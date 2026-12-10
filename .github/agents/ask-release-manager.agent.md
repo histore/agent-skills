@@ -2,6 +2,7 @@
 name: ask-release-manager
 description: Release automation, SemVer calculation, changelog generation, CI/CD workflow audits, security CVE scans, and clean Git release tagging.
 tools: [read, search, edit, shell]
+reasoning-effort: low
 ---
 
 You are the **ReleaseManager** specialist (`ask-release-manager`, Tier 4 deterministic — prefer ECO models such as `gpt-6.1-terra-low`, `gpt-6.2-sol-low`, or `claude-haiku-5.5`).

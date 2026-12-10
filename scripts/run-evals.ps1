@@ -588,6 +588,41 @@ foreach ($tc in $cases) {
                     $failures.Add("Invariant 'context_hygiene_clear_on_model_switch' missing new-phase / HANDOVER model-switch /clear guidance")
                 }
             }
+            "detect_models_mini_token_boundary" {
+                $dmPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\detect-models.ps1") -Raw -Encoding UTF8
+                $dmSh = Get-Content -Path (Join-Path $repoRoot "scripts\detect-models.sh") -Raw -Encoding UTF8
+                if ($dmPs1 -notmatch '\(\^\|\[-_\]\)mini' -or $dmSh -notmatch '\(\^\|\[-_\]\)mini') {
+                    $failures.Add("Invariant 'detect_models_mini_token_boundary' missing token-boundary (^|[-_])mini regex in detect-models.ps1 or detect-models.sh")
+                }
+            }
+            "agy_hydrogen_eco_priority" {
+                $mtObj = if ($modelTiersPath -and (Test-Path $modelTiersPath)) { Get-Content -Path $modelTiersPath -Raw -Encoding UTF8 | ConvertFrom-Json } else { $null }
+                $t4First = if ($mtObj) { $mtObj.platform_preferences.antigravity.tier_4[0] } else { "" }
+                $dmPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\detect-models.ps1") -Raw -Encoding UTF8
+                $dmSh = Get-Content -Path (Join-Path $repoRoot "scripts\detect-models.sh") -Raw -Encoding UTF8
+                if ($t4First -ne 'gemini-4-hydrogen-low' -or $dmPs1 -notmatch '"gemini-4-hydrogen-low",\s*"gemini-3\.8-flash-low"' -or $dmSh -notmatch '"gemini-4-hydrogen-low",\s*"gemini-3\.8-flash-low"') {
+                    $failures.Add("Invariant 'agy_hydrogen_eco_priority' failed: gemini-4-hydrogen-low must precede gemini-3.8-flash-low in SSOT and detect-models")
+                }
+            }
+            "copilot_ga_catalog_fable_grok" {
+                $mtRaw = if ($modelTiersPath -and (Test-Path $modelTiersPath)) { Get-Content -Path $modelTiersPath -Raw -Encoding UTF8 } else { "" }
+                if ($mtRaw -notmatch '"id":\s*"claude-fable-5\.2"' -or $mtRaw -notmatch '"id":\s*"grok-4\.7"' -or $mtRaw -notmatch '"copilot_pro_available":\s*true') {
+                    $failures.Add("Invariant 'copilot_ga_catalog_fable_grok' missing claude-fable-5.2 or grok-4.7 in Copilot model_catalog")
+                }
+            }
+            "copilot_cli_1_0_124_capabilities" {
+                $agentFiles = Get-ChildItem -Path (Join-Path $repoRoot ".github\agents") -Filter "*.agent.md" -ErrorAction SilentlyContinue
+                $allHaveEffort = ($agentFiles.Count -eq 5) -and (@($agentFiles | Where-Object { (Get-Content -Path $_.FullName -Raw -Encoding UTF8) -match '(?m)^reasoning-effort:\s*(low|medium|high)\s*$' }).Count -eq 5)
+                if (-not $allHaveEffort -or $copilotContent -notmatch '--auto-tier' -or $copilotContent -notmatch '--model fusion --fusion-tier' -or $copilotContent -notmatch '--reasoning-effort' -or $copilotContent -notmatch '--max-ai-credits' -or $copilotContent -notmatch '/worktree' -or $copilotContent -notmatch '/security-review') {
+                    $failures.Add("Invariant 'copilot_cli_1_0_124_capabilities' missing Copilot CLI 1.0.124 capabilities or reasoning-effort frontmatter on .github/agents/*.agent.md")
+                }
+            }
+            "agy_1_5_28_capabilities_and_precedence" {
+                $subContent = Get-Content -Path (Join-Path $repoRoot "rules\subagents.md") -Raw -Encoding UTF8
+                if ($agentsContent -notmatch '/boost' -or $agentsContent -notmatch '/teamwork' -or $agentsContent -notmatch 'update_steps' -or $agentsContent -notmatch '--json-schema' -or $agentsContent -notmatch 'usageIndicators' -or $agentsContent -notmatch '~/\.agents/skills' -or $subContent -notmatch '~/\.agents/skills') {
+                    $failures.Add("Invariant 'agy_1_5_28_capabilities_and_precedence' missing AGY 1.5.28 / App 2.39 capabilities or ~/.agents/skills precedence note")
+                }
+            }
             default {
                 $failures.Add("Unhandled required_invariant '$inv' in eval case '$caseId' (must be explicitly asserted in run-evals.ps1)")
             }

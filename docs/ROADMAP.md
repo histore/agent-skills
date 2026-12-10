@@ -40,14 +40,15 @@ pwsh -NoProfile -File ./scripts/inspect-feature-specs.ps1 -Phase 0
 | Phase 1 | `FEAT-CLI-002` | AGY 1.5.22 Multi-Edit Hook Hardening, Script Parity, Model Catalog Refresh, and Copilot Custom Agents | IMPLEMENTED | `CLI` | [features/FEAT-CLI-002-agy-1522-and-copilot-custom-agents.md](features/FEAT-CLI-002-agy-1522-and-copilot-custom-agents.md) | `v0.8.0` |
 | Phase 1 | `FEAT-TOOL-005` | Decoupled C/C++ and QML Support | IMPLEMENTED | `TOOLING` | [features/FEAT-TOOL-005-decoupled-c-c-and-qml-support.md](features/FEAT-TOOL-005-decoupled-c-c-and-qml-support.md) | `v0.8.1` |
 | Phase 1 | `FEAT-EFF-002` | Cache-Aware Context Hygiene & Compaction/Reset Recommendations | IMPLEMENTED | `EFFICIENCY` | [features/FEAT-EFF-002-cache-aware-context-hygiene.md](features/FEAT-EFF-002-cache-aware-context-hygiene.md) | `v0.9.0` |
+| Phase 1 | `FEAT-CLI-003` | AGY 1.5.28 / App 2.39 & Copilot CLI 1.0.124 Capabilities and Live Model Catalog Alignment | IMPLEMENTED | `CLI` | [features/FEAT-CLI-003-agy-1-5-28-app-2-39-copilot-cli-1-0-124-capabilities-and-live-model-catalog-alignment.md](features/FEAT-CLI-003-agy-1-5-28-app-2-39-copilot-cli-1-0-124-capabilities-and-live-model-catalog-alignment.md) | `v0.10.0` |
 
 ---
 
 ## 3. Implementation Progress Summary
 
-- **Total Features Registered**: 13
-- **Completed & Verified (Phase 0 Baseline)**: 5 (38%)
-- **Implemented (Phase 1, pending final freeze)**: 8
+- **Total Features Registered**: 14
+- **Completed & Verified (Phase 0 Baseline)**: 5 (36%)
+- **Implemented (Phase 1, pending final freeze)**: 9
 - **Proposed / Planned (Phase 1)**: 0
 
 ---

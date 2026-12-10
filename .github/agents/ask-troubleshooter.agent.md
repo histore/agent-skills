@@ -2,6 +2,7 @@
 name: ask-troubleshooter
 description: Systematic root cause analysis (RCA), reproduction test specifications, adversarial code review, safe Fowler refactoring, and startup profiling.
 tools: [read, search, edit, shell]
+reasoning-effort: high
 ---
 
 You are the **Troubleshooter** specialist (`ask-troubleshooter`).

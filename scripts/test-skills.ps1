@@ -1804,7 +1804,7 @@ $hasVerifierSplit = ($mt58.verifier_routing.without_local_verifier.default_model
 Assert-Condition $hasVerifierSplit "Verifier-availability routing separates local-verifier tasks (Sol/Neon) from unverified tasks (Hydrogen high)" "Missing verifier-availability routing split"
 
 # 58c. T-Shirt Profiles A-C aligned to Terra low / Sol low / Sol medium / Neon medium / Sol high+xhigh / Neon high
-$hasSweetSpotProfiles = ($mt58.classes.eco.models.copilot.Contains('gpt-6.1-terra-low') -and $mt58.classes.eco.models.copilot.Contains('gpt-6.2-sol-low') -and (-not $mt58.classes.eco.models.antigravity.Contains('hydrogen-medium')) -and $mt58.classes.balanced.models.copilot.Contains('gpt-6.2-sol-medium') -and $mt58.classes.balanced.models.antigravity.Contains('gemini-4-neon-medium') -and $mt58.classes.premium.models.copilot.Contains('gpt-6.2-sol-high') -and $mt58.classes.premium.models.antigravity.Contains('gemini-4-neon-high'))
+$hasSweetSpotProfiles = ($mt58.classes.eco.models.copilot.Contains('gpt-6.1-terra-low') -and $mt58.classes.eco.models.copilot.Contains('gpt-6.2-sol-low') -and $mt58.classes.eco.models.antigravity.Contains('gemini-4-hydrogen-low') -and $mt58.classes.balanced.models.copilot.Contains('gpt-6.2-sol-medium') -and $mt58.classes.balanced.models.antigravity.Contains('gemini-4-neon-medium') -and $mt58.classes.premium.models.copilot.Contains('gpt-6.2-sol-high') -and $mt58.classes.premium.models.antigravity.Contains('gemini-4-neon-high'))
 Assert-Condition $hasSweetSpotProfiles "T-Shirt Profiles A-C map to Terra low / Sol low, Sol medium / Neon medium, and Sol high/xhigh + Neon high" "T-Shirt profile model mapping mismatch"
 
 # 58d. Pareto-dominated/obsolete tiers removed from active tiers; Neon xhigh & Carbon medium locked as manual escalation only
@@ -1901,7 +1901,7 @@ try {
         $env:ANTIGRAVITY_CLI_ALIAS = "1"
         $agyOfflineProbe = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-models.ps1") -CachePath (Join-Path $tempCli2Dir "agy-offline-cache.json") -Force | ConvertFrom-Json
         $agyEcoJson = $agyOfflineProbe.eco_quality_mapping | ConvertTo-Json -Compress
-        Assert-Condition ($agyOfflineProbe.platform -eq 'antigravity' -and $agyOfflineProbe.eco_quality_mapping.profile_a.eco -eq 'gemini-3.8-flash-low' -and $agyOfflineProbe.eco_quality_mapping.profile_c.quality -eq 'gemini-4-neon-high' -and ($agyEcoJson -notmatch 'gpt-6\.1-terra|gpt-6\.2-sol')) "Audit Ratchet: detect-models.ps1 Antigravity offline fallback uses Antigravity-native models instead of Copilot IDs" "Unexpected Antigravity offline eco_quality_mapping: $agyEcoJson"
+        Assert-Condition ($agyOfflineProbe.platform -eq 'antigravity' -and $agyOfflineProbe.eco_quality_mapping.profile_a.eco -eq 'gemini-4-hydrogen-low' -and $agyOfflineProbe.eco_quality_mapping.profile_c.quality -eq 'gemini-4-neon-high' -and ($agyEcoJson -notmatch 'gpt-6\.1-terra|gpt-6\.2-sol')) "Audit Ratchet: detect-models.ps1 Antigravity offline fallback uses Antigravity-native models instead of Copilot IDs" "Unexpected Antigravity offline eco_quality_mapping: $agyEcoJson"
     } finally {
         $env:PATH = $origPath59
         $env:ANTIGRAVITY_CLI_ALIAS = $origAgyAlias59
@@ -2111,6 +2111,58 @@ try {
     $ErrorActionPreference = $prevEap63
     if (Test-Path $tempRelDir63) { Remove-Item -LiteralPath $tempRelDir63 -Recurse -Force -ErrorAction SilentlyContinue }
 }
+
+# 64. Validating FEAT-CLI-003 (AGY 1.5.28 / App 2.39 & Copilot CLI 1.0.124 Capabilities & Live Model Catalog)
+Write-Host "`n64. Validating FEAT-CLI-003 (AGY 1.5.28 / App 2.39 & Copilot CLI 1.0.124 Alignment)..." -ForegroundColor Yellow
+$tempCli64 = Join-Path ([System.IO.Path]::GetTempPath()) ("cli64-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $tempCli64 -Force | Out-Null
+$origPath64 = $env:PATH
+try {
+    $utf8NoBom64 = New-Object System.Text.UTF8Encoding($false)
+    $mockAgyCmd = @(
+        "@echo off",
+        "echo gemini-4-neon-low Gemini 4 Neon (Low)",
+        "echo gemini-4-neon-medium Gemini 4 Neon (Medium)",
+        "echo gemini-4-neon-high Gemini 4 Neon (High)",
+        "echo gemini-4-hydrogen-low Gemini 4 Hydrogen (Low)",
+        "echo gemini-4-hydrogen-medium Gemini 4 Hydrogen (Medium)",
+        "echo gemini-4-hydrogen-high Gemini 4 Hydrogen (High)"
+    ) -join "`r`n"
+    [System.IO.File]::WriteAllText((Join-Path $tempCli64 "agy.cmd"), $mockAgyCmd + "`r`n", $utf8NoBom64)
+    $env:PATH = "$tempCli64;$origPath64"
+    $probe64 = & $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\detect-models.ps1") -CachePath (Join-Path $tempCli64 "cache.json") -Force | ConvertFrom-Json
+    $k1Ok64 = ($null -ne $probe64 -and $probe64.active_model_mapping.tier_4_deterministic -eq "gemini-4-hydrogen-low")
+    Assert-Condition $k1Ok64 "FEAT-CLI-003 AC-1 ([K1]): detect-models.ps1 uses (^|[-_])mini token boundary so gemini-4-neon-low does not shadow gemini-4-hydrogen-low" "Got tier_4_deterministic=$($probe64.active_model_mapping.tier_4_deterministic)"
+    $k2Ok64 = ($null -ne $probe64 -and $probe64.eco_quality_mapping.profile_a.eco -eq "gemini-4-hydrogen-low" -and $probe64.eco_quality_mapping.profile_b.eco -eq "gemini-4-hydrogen-medium" -and $modelTiersData.platform_preferences.antigravity.tier_4[0] -eq "gemini-4-hydrogen-low")
+    Assert-Condition $k2Ok64 "FEAT-CLI-003 AC-2 ([K2]): AGY Eco resolves gemini-4-hydrogen-low (profile_a) and gemini-4-hydrogen-medium (profile_b) ahead of Enterprise 3.8-flash" "Got profile_a=$($probe64.eco_quality_mapping.profile_a.eco), profile_b=$($probe64.eco_quality_mapping.profile_b.eco)"
+} finally {
+    $env:PATH = $origPath64
+    if (Test-Path $tempCli64) { Remove-Item -LiteralPath $tempCli64 -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+$cat64 = $modelTiersData.platform_preferences.copilot.model_catalog
+$fable64 = $cat64 | Where-Object { $_.id -eq "claude-fable-5.2" } | Select-Object -First 1
+$grok64 = $cat64 | Where-Object { $_.id -eq "grok-4.7" } | Select-Object -First 1
+$k3Ok64 = ($null -ne $fable64 -and $fable64.input_per_m -eq 8.0 -and $fable64.cached_input_per_m -eq 0.2 -and $fable64.output_per_m -eq 40.0 -and $fable64.retention_note -match '30-day' -and $null -ne $grok64 -and $grok64.copilot_pro_available -eq $true -and $grok64.rate_verified -eq $false)
+Assert-Condition $k3Ok64 "FEAT-CLI-003 AC-3 ([K3]): Copilot model_catalog registers claude-fable-5.2 (USD 8/0.20/40 + 30-day retention) and grok-4.7 (Copilot Pro + unverified flag)" "k3Ok64=$k3Ok64"
+
+$agentDir64 = Join-Path $repoRoot ".github\agents"
+$agentFiles64 = Get-ChildItem -Path $agentDir64 -Filter "*.agent.md"
+$effCount64 = @($agentFiles64 | Where-Object { (Get-Content -Path $_.FullName -Raw -Encoding UTF8) -match '(?m)^reasoning-effort:\s*(low|medium|high)\s*$' }).Count
+$relAgentLow64 = (Get-Content -Path (Join-Path $agentDir64 "ask-release-manager.agent.md") -Raw -Encoding UTF8) -match '(?m)^reasoning-effort:\s*low\s*$'
+$copLatest64 = Get-Content -Path (Join-Path $repoRoot ".github\copilot-instructions.md") -Raw -Encoding UTF8
+$v1Ok64 = ($agentFiles64.Count -eq 5 -and $effCount64 -eq 5 -and $relAgentLow64 -and ($modelTiersData.platform_preferences.copilot.auto_tiers -contains "efficiency") -and ($modelTiersData.platform_preferences.copilot.fusion_tiers -contains "high") -and $copLatest64 -match '--auto-tier' -and $copLatest64 -match '--model fusion --fusion-tier' -and $copLatest64 -match '--reasoning-effort' -and $copLatest64 -match '--max-ai-credits' -and $copLatest64 -match '--usage-output-file' -and $copLatest64 -match '/worktree' -and $copLatest64 -match '/rewind' -and $copLatest64 -match '/security-review' -and $copLatest64 -match '/rubber-duck')
+Assert-Condition $v1Ok64 "FEAT-CLI-003 AC-4 ([V1]): Copilot CLI 1.0.124 capabilities and reasoning-effort frontmatter on all 5 .agent.md profiles verified" "v1Ok64=$v1Ok64 effCount=$effCount64"
+
+$commonWf64 = Get-Content -Path (Join-Path $repoRoot "COMMON_WORKFLOWS.md") -Raw -Encoding UTF8
+$subLatest64 = Get-Content -Path (Join-Path $repoRoot "rules\subagents.md") -Raw -Encoding UTF8
+$agentsLatest64 = Get-Content -Path (Join-Path $repoRoot "AGENTS.md") -Raw -Encoding UTF8
+$v2Ok64 = (($modelTiersData.platform_preferences.antigravity.orchestration_tiers -contains "/boost") -and ($modelTiersData.platform_preferences.antigravity.orchestration_tiers -contains "/teamwork") -and ($modelTiersData.platform_preferences.antigravity.modes -contains "accept-edits") -and $agentsLatest64 -match 'update_steps' -and $agentsLatest64 -match '--json-schema' -and $agentsLatest64 -match 'usageIndicators' -and $agentsLatest64 -match 'BYOK' -and $agentsLatest64 -match '~/\.agents/skills' -and $subLatest64 -match '~/\.agents/skills' -and $commonWf64 -match '~/\.agents/skills')
+Assert-Condition $v2Ok64 "FEAT-CLI-003 AC-5 ([V2]): AGY 1.5.28 / App 2.39.0 capabilities and ~/.agents/skills discovery precedence documented" "v2Ok64=$v2Ok64"
+
+$agentsLen64 = (Get-Item (Join-Path $repoRoot "AGENTS.md")).Length
+$subLen64 = (Get-Item (Join-Path $repoRoot "rules\subagents.md")).Length
+Assert-Condition ($agentsLen64 -le 18500 -and $subLen64 -le 18500) "FEAT-CLI-003 AC-6: Frozen Prefix byte budgets respected (AGENTS.md=$agentsLen64 B, subagents.md=$subLen64 B <= 18500 B)" "Byte budget exceeded: AGENTS.md=$agentsLen64 B, subagents.md=$subLen64 B"
 
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan

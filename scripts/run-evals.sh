@@ -446,6 +446,40 @@ for c in cases:
                 'new conversation in AGY' not in control_content or '/clear' not in copilot_content or
                 'Context Hint on Model Switch' not in concept_instr_content):
                 failures.append("Invariant 'context_hygiene_clear_on_model_switch' missing new-phase / HANDOVER model-switch /clear guidance")
+        elif inv == 'detect_models_mini_token_boundary':
+            dm_ps1 = open(os.path.join(repo_root, 'scripts', 'detect-models.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            dm_sh = open(os.path.join(repo_root, 'scripts', 'detect-models.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            if '(^|[-_])mini' not in dm_ps1 or '(^|[-_])mini' not in dm_sh:
+                failures.append("Invariant 'detect_models_mini_token_boundary' missing token-boundary (^|[-_])mini regex in detect-models.ps1 or detect-models.sh")
+        elif inv == 'agy_hydrogen_eco_priority':
+            mt_obj = json.load(open(model_tiers_path, 'r', encoding='utf-8')) if model_tiers_path and os.path.isfile(model_tiers_path) else {}
+            t4 = mt_obj.get('platform_preferences', {}).get('antigravity', {}).get('tier_4', [])
+            dm_ps1 = open(os.path.join(repo_root, 'scripts', 'detect-models.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            dm_sh = open(os.path.join(repo_root, 'scripts', 'detect-models.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            if (not t4 or t4[0] != 'gemini-4-hydrogen-low' or
+                not re.search(r'"gemini-4-hydrogen-low",\s*"gemini-3\.8-flash-low"', dm_ps1) or
+                not re.search(r'"gemini-4-hydrogen-low",\s*"gemini-3\.8-flash-low"', dm_sh)):
+                failures.append("Invariant 'agy_hydrogen_eco_priority' failed: gemini-4-hydrogen-low must precede gemini-3.8-flash-low in SSOT and detect-models")
+        elif inv == 'copilot_ga_catalog_fable_grok':
+            mt_raw = open(model_tiers_path, 'r', encoding='utf-8', errors='ignore').read() if model_tiers_path and os.path.isfile(model_tiers_path) else ''
+            if (not re.search(r'"id":\s*"claude-fable-5\.2"', mt_raw) or
+                not re.search(r'"id":\s*"grok-4\.7"', mt_raw) or
+                not re.search(r'"copilot_pro_available":\s*true', mt_raw)):
+                failures.append("Invariant 'copilot_ga_catalog_fable_grok' missing claude-fable-5.2 or grok-4.7 in Copilot model_catalog")
+        elif inv == 'copilot_cli_1_0_124_capabilities':
+            agents_dir = os.path.join(repo_root, '.github', 'agents')
+            agent_files = [f for f in os.listdir(agents_dir) if f.endswith('.agent.md')] if os.path.isdir(agents_dir) else []
+            effort_ok = len(agent_files) == 5 and all(
+                re.search(r'(?m)^reasoning-effort:\s*(low|medium|high)\s*$', open(os.path.join(agents_dir, f), 'r', encoding='utf-8', errors='ignore').read())
+                for f in agent_files
+            )
+            if (not effort_ok or any(tok not in copilot_content for tok in ('--auto-tier', '--model fusion --fusion-tier', '--reasoning-effort', '--max-ai-credits', '/worktree', '/security-review'))):
+                failures.append("Invariant 'copilot_cli_1_0_124_capabilities' missing Copilot CLI 1.0.124 capabilities or reasoning-effort frontmatter on .github/agents/*.agent.md")
+        elif inv == 'agy_1_5_28_capabilities_and_precedence':
+            sub_content = open(os.path.join(repo_root, 'rules', 'subagents.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if (any(tok not in agents_content for tok in ('/boost', '/teamwork', 'update_steps', '--json-schema', 'usageIndicators', '~/.agents/skills')) or
+                '~/.agents/skills' not in sub_content):
+                failures.append("Invariant 'agy_1_5_28_capabilities_and_precedence' missing AGY 1.5.28 / App 2.39 capabilities or ~/.agents/skills precedence note")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 

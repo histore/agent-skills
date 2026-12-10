@@ -517,6 +517,23 @@
           "context_hygiene_clear_on_model_switch"
         ]
       }
+    },
+    {
+      "id": "EVAL-CLI-003",
+      "name": "AGY 1.5.28 / App 2.39 & Copilot CLI 1.0.124 Capabilities and Live Model Catalog Alignment",
+      "category": "platform_compatibility",
+      "description": "Verifies detect-models token-boundary mini regex, AGY gemini-4-hydrogen Eco prioritization, Copilot GA model_catalog (claude-fable-5.2, grok-4.7), Copilot CLI 1.0.124 flags/commands + agent reasoning-effort frontmatter, and AGY 1.5.28 4-tier orchestration + ~/.agents/skills precedence.",
+      "input": "Detect live AGY models and configure Copilot CLI 1.0.124 Auto-Tiers, Fusion, worktree isolation, and agent reasoning-effort.",
+      "expected": {
+        "primary_role": "Control",
+        "required_invariants": [
+          "detect_models_mini_token_boundary",
+          "agy_hydrogen_eco_priority",
+          "copilot_ga_catalog_fable_grok",
+          "copilot_cli_1_0_124_capabilities",
+          "agy_1_5_28_capabilities_and_precedence"
+        ]
+      }
     }
   ]
 }
