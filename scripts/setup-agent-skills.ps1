@@ -25,6 +25,14 @@
     Inspects an existing installation and prints pending updates, customizations, and client instructions without modifying files.
 .PARAMETER Force
     Overwrites existing links or files if they already exist (creates .bak backup when combined with -Update on customized files).
+.PARAMETER All
+    When combined with -Update (without -TargetProject), updates all registered projects in projects.json non-interactively.
+.PARAMETER ListProjects
+    Lists all registered projects from the central projects.json registry with live existence status without modifying any files.
+.PARAMETER Prune
+    Removes stale registry entries whose paths no longer exist on disk (no-op under -DryRun).
+.PARAMETER RegistryPath
+    Overrides the central project registry JSON path (default: ~/.config/agent-skills/projects.json or AGENT_SKILLS_REGISTRY_PATH).
 .EXAMPLE
     # Integrate both AGY (_agents) and Copilot (.agents) into a target project
     pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -TargetProject "C:\projekte\my-app" -InitDocs
@@ -72,7 +80,19 @@ param(
     [switch]$DryRun,
 
     [Parameter(Mandatory = $false)]
-    [switch]$Force
+    [switch]$Force,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$All,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$ListProjects,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$Prune,
+
+    [Parameter(Mandatory = $false)]
+    [string]$RegistryPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -131,24 +151,50 @@ function Test-SameOrSubPath {
 
 $rawHome = if ($UserHome) { $UserHome } else { $HOME }
 $effectiveHome = Normalize-PathString $rawHome
-
-$setupAgy = ($Client -eq 'all' -or $Client -eq 'agy')
-$setupCopilot = ($Client -eq 'all' -or $Client -eq 'copilot') -and (-not $SkipCopilot)
-
-if ($PSBoundParameters.ContainsKey('FolderType')) {
-    if ($FolderType -eq '_agents') {
-        $setupAgy = $true
-        if ($SkipCopilot) { $setupCopilot = $false }
-    } elseif ($FolderType -eq '.agents') {
-        if (-not $PSBoundParameters.ContainsKey('Client')) { $setupAgy = $false }
-        $setupCopilot = (-not $SkipCopilot)
-    } else {
-        $setupAgy = $true
-        $setupCopilot = (-not $SkipCopilot)
-    }
+$effectiveRegistryPath = if ($RegistryPath) {
+    Normalize-PathString $RegistryPath
+} elseif ($env:AGENT_SKILLS_REGISTRY_PATH) {
+    Normalize-PathString $env:AGENT_SKILLS_REGISTRY_PATH
 } else {
-    $FolderType = if ($setupAgy -and $setupCopilot) { 'both' } elseif ($setupCopilot) { '.agents' } else { '_agents' }
+    Join-Path $effectiveHome ".config\agent-skills\projects.json"
 }
+
+function Resolve-ClientSettings {
+    param(
+        [string]$ClientName,
+        [string]$FolderTypeName,
+        [bool]$HasExplicitFolderType,
+        [bool]$HasExplicitClient,
+        [bool]$SkipCopilotFlag
+    )
+    $sAgy = ($ClientName -eq 'all' -or $ClientName -eq 'agy')
+    $sCopilot = ($ClientName -eq 'all' -or $ClientName -eq 'copilot') -and (-not $SkipCopilotFlag)
+    $resolvedFolder = $FolderTypeName
+    if ($HasExplicitFolderType) {
+        if ($FolderTypeName -eq '_agents') {
+            $sAgy = $true
+            if ($SkipCopilotFlag) { $sCopilot = $false }
+        } elseif ($FolderTypeName -eq '.agents') {
+            if (-not $HasExplicitClient) { $sAgy = $false }
+            $sCopilot = (-not $SkipCopilotFlag)
+        } else {
+            $sAgy = $true
+            $sCopilot = (-not $SkipCopilotFlag)
+        }
+    } else {
+        $resolvedFolder = if ($sAgy -and $sCopilot) { 'both' } elseif ($sCopilot) { '.agents' } else { '_agents' }
+    }
+    return [pscustomobject]@{
+        SetupAgy     = $sAgy
+        SetupCopilot = $sCopilot
+        FolderType   = $resolvedFolder
+    }
+}
+
+$resolvedDefault = Resolve-ClientSettings -ClientName $Client -FolderTypeName $FolderType -HasExplicitFolderType ($PSBoundParameters.ContainsKey('FolderType')) -HasExplicitClient ($PSBoundParameters.ContainsKey('Client')) -SkipCopilotFlag ([bool]$SkipCopilot)
+$setupAgy = $resolvedDefault.SetupAgy
+$setupCopilot = $resolvedDefault.SetupCopilot
+$FolderType = $resolvedDefault.FolderType
 
 $repoRoot = Resolve-CanonicalPath (Join-Path $PSScriptRoot "..")
 $copilotTemplate = Join-Path $repoRoot ".github\copilot-instructions.md"
@@ -408,7 +454,9 @@ function Write-SetupSummaryAndInstructions {
         [string]$ScopeMode,
         [string]$ScopeTarget,
         [bool]$HasDoubleInjection,
-        [string]$UserInstrPath
+        [string]$UserInstrPath,
+        [bool]$SummaryAgy = $setupAgy,
+        [bool]$SummaryCopilot = $setupCopilot
     )
     Write-Host "`n---------------------------------------------" -ForegroundColor Cyan
     Write-Host "Installation & Upgrade Summary ($ScopeMode)" -ForegroundColor Cyan
@@ -431,17 +479,175 @@ function Write-SetupSummaryAndInstructions {
         Write-Host "  [ACTION] Copilot Double-Injection detected (global + project instructions active)." -ForegroundColor Yellow
         Write-Host "           In Copilot CLI run '/instructions' to disable duplicate rules or verify via 'copilot instruction list'." -ForegroundColor White
     }
-    if ($ScopeMode -eq 'Global' -and $setupCopilot -and $UserInstrPath) {
+    if ($ScopeMode -eq 'Global' -and $SummaryCopilot -and $UserInstrPath) {
         Write-Host "  [Copilot VS Code] Ensure settings.json references: $($UserInstrPath.Replace('\', '/'))" -ForegroundColor White
     }
-    if ($setupAgy) {
+    if ($SummaryAgy) {
         Write-Host "  [AGY] Rules & skills resolve via _agents (project) / ~/.gemini/config (global)." -ForegroundColor White
     }
+}
+
+function Read-ProjectRegistry {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return [pscustomobject]@{
+            Exists   = $false
+            Projects = @()
+        }
+    }
+    $raw = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+    if ([string]::IsNullOrWhiteSpace($raw)) {
+        throw "Corrupt project registry JSON at '$Path': file is empty."
+    }
+    try {
+        $parsed = $raw | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        throw "Corrupt project registry JSON at '$Path': $($_.Exception.Message)"
+    }
+    if ($null -eq $parsed -or $null -eq $parsed.projects) {
+        throw "Corrupt project registry JSON at '$Path': missing 'projects' array."
+    }
+    $items = @()
+    foreach ($entry in @($parsed.projects)) {
+        if ($null -eq $entry -or [string]::IsNullOrWhiteSpace([string]$entry.path)) { continue }
+        $items += [ordered]@{
+            path         = [string]$entry.path
+            client       = if ($entry.client) { [string]$entry.client } else { 'all' }
+            folder_type  = if ($entry.folder_type) { [string]$entry.folder_type } else { 'both' }
+            with_hooks   = [bool]$entry.with_hooks
+            last_updated = if ($entry.last_updated) { [string]$entry.last_updated } else { '' }
+        }
+    }
+    return [pscustomobject]@{
+        Exists   = $true
+        Projects = $items
+    }
+}
+
+function Write-ProjectRegistry {
+    param(
+        [string]$Path,
+        [array]$Projects
+    )
+    if ($DryRun) { return }
+    $dir = Split-Path -Parent $Path
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+    $payload = [ordered]@{
+        version  = 1
+        projects = @($Projects)
+    }
+    $nl = [System.Environment]::NewLine
+    $json = (($payload | ConvertTo-Json -Depth 5) -replace "`r?`n", $nl) + $nl
+    [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+function Upsert-ProjectRegistry {
+    param(
+        [string]$Path,
+        [string]$ProjectPath,
+        [string]$ClientName,
+        [string]$FolderTypeName,
+        [bool]$HooksEnabled,
+        [bool]$PreserveExistingHooks
+    )
+    if ($DryRun) { return }
+    $reg = Read-ProjectRegistry -Path $Path
+    $canonTarget = Resolve-CanonicalPath $ProjectPath
+    if (-not $canonTarget) { $canonTarget = Normalize-PathString $ProjectPath }
+    $nowIso = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+
+    $updatedList = [System.Collections.Generic.List[object]]::new()
+    $matched = $false
+    foreach ($entry in $reg.Projects) {
+        $entryCanon = Resolve-CanonicalPath $entry.path
+        if (-not $entryCanon) { $entryCanon = Normalize-PathString $entry.path }
+        if ($entryCanon -ieq $canonTarget) {
+            $effectiveHooks = if ($PreserveExistingHooks) { ($HooksEnabled -or [bool]$entry.with_hooks) } else { $HooksEnabled }
+            $updatedList.Add([ordered]@{
+                path         = $canonTarget
+                client       = $ClientName
+                folder_type  = $FolderTypeName
+                with_hooks   = $effectiveHooks
+                last_updated = $nowIso
+            })
+            $matched = $true
+        } else {
+            $updatedList.Add($entry)
+        }
+    }
+    if (-not $matched) {
+        $updatedList.Add([ordered]@{
+            path         = $canonTarget
+            client       = $ClientName
+            folder_type  = $FolderTypeName
+            with_hooks   = $HooksEnabled
+            last_updated = $nowIso
+        })
+    }
+    Write-ProjectRegistry -Path $Path -Projects @($updatedList)
+}
+
+function Show-ProjectRegistry {
+    param(
+        [array]$Projects,
+        [string]$RegistryFile
+    )
+    if (-not $Projects -or $Projects.Count -eq 0) {
+        Write-Host "`nNo registered projects found (registry: $RegistryFile)." -ForegroundColor Yellow
+        return
+    }
+    Write-Host "`nRegistered Projects ($RegistryFile):" -ForegroundColor Yellow
+    for ($i = 0; $i -lt $Projects.Count; $i++) {
+        $p = $Projects[$i]
+        $status = if (Test-Path -LiteralPath $p.path -PathType Container) { "exists" } else { "missing" }
+        $statusColor = if ($status -eq "exists") { "Green" } else { "Red" }
+        Write-Host ("  [{0}] {1} " -f ($i + 1), $p.path) -NoNewline -ForegroundColor White
+        Write-Host "[$status]" -NoNewline -ForegroundColor $statusColor
+        Write-Host (" (client={0}, folder_type={1}, with_hooks={2}, last_updated={3})" -f $p.client, $p.folder_type, ([string]$p.with_hooks).ToLowerInvariant(), $p.last_updated) -ForegroundColor DarkGray
+    }
+}
+
+function Remove-StaleRegistryEntries {
+    param(
+        [string]$Path,
+        [bool]$DryRunMode
+    )
+    $reg = Read-ProjectRegistry -Path $Path
+    if (-not $reg.Exists -or $reg.Projects.Count -eq 0) {
+        Write-Host "No registered projects to prune." -ForegroundColor DarkGray
+        return 0
+    }
+    $kept = [System.Collections.Generic.List[object]]::new()
+    $prunedCount = 0
+    foreach ($entry in $reg.Projects) {
+        if (Test-Path -LiteralPath $entry.path -PathType Container) {
+            $kept.Add($entry)
+        } else {
+            $prunedCount++
+            if ($DryRunMode) {
+                Write-Host "  [DRY-RUN: PRUNE] Would remove stale registry entry: $($entry.path)" -ForegroundColor Cyan
+            } else {
+                Write-Host "  [PRUNED] Removed stale registry entry: $($entry.path)" -ForegroundColor Yellow
+            }
+        }
+    }
+    if ($prunedCount -gt 0 -and -not $DryRunMode) {
+        Write-ProjectRegistry -Path $Path -Projects @($kept)
+    }
+    return $prunedCount
 }
 
 Write-Host "=============================================" -ForegroundColor Cyan
 Write-Host "Agent Skills Setup & Integration Helper" -ForegroundColor Cyan
 Write-Host "=============================================" -ForegroundColor Cyan
+
+if ($ListProjects) {
+    $reg = Read-ProjectRegistry -Path $effectiveRegistryPath
+    Show-ProjectRegistry -Projects $reg.Projects -RegistryFile $effectiveRegistryPath
+    return
+}
 
 if ($Global) {
     $modeLabel = if ($DryRun) { "Dry-Run" } elseif ($Update) { "Update" } else { "Install" }
@@ -599,82 +805,94 @@ $inlinedBody
     Write-SetupSummaryAndInstructions -ScopeMode "Global" -ScopeTarget $effectiveHome -HasDoubleInjection $false -UserInstrPath $userInstructionsFile
 
 } else {
-    if (-not $TargetProject) {
-        $TargetProject = (Get-Location).Path
-    }
+    function Invoke-ProjectIntegration {
+        param(
+            [string]$ProjectPath,
+            [string]$ClientName,
+            [string]$FolderTypeName,
+            [bool]$SetupAgyFlag,
+            [bool]$SetupCopilotFlag,
+            [bool]$HooksEnabled,
+            [bool]$PreserveExistingHooks
+        )
+        $script:SummaryUpdated.Clear()
+        $script:SummaryUpToDate.Clear()
+        $script:SummaryCustomized.Clear()
+        $script:SummaryPending.Clear()
+        $script:SummaryProtected.Clear()
 
-    if (-not (Test-Path -LiteralPath $TargetProject)) {
-        Write-Error "Target project directory does not exist: $TargetProject"
-        return
-    }
-
-    $targetFullPath = Normalize-PathString ((Resolve-Path -LiteralPath $TargetProject).Path)
-    if (Test-SameOrSubPath -CandidatePath $targetFullPath -BasePath $repoRoot) {
-        Write-Error "Target project '$targetFullPath' points to (or inside) the agent-skills repository itself ('$repoRoot'). Specify the host project directory with -TargetProject (e.g. '..'), or use -Global to install globally."
-        return
-    }
-    $projModeLabel = if ($DryRun) { "Dry-Run" } elseif ($Update) { "Update" } else { "Install" }
-    Write-Host "`nIntegrating into Project [$projModeLabel]: $targetFullPath (Client: $Client, Links: $FolderType)" -ForegroundColor Yellow
-
-    $projKeyHash = (Get-StringSha256 ($targetFullPath.ToLowerInvariant())).Substring(0, 16)
-    $projManifestPath = Join-Path $effectiveHome ".agent-skills-manifests\$projKeyHash.json"
-    $projManifest = Load-ToolkitManifest $projManifestPath
-
-    # 1. Create _agents (AGY) and/or .agents (Copilot) directory links
-    $folderNames = @()
-    if ($FolderType -eq '_agents' -or $FolderType -eq 'both') { $folderNames += '_agents' }
-    if ($FolderType -eq '.agents' -or $FolderType -eq 'both') { $folderNames += '.agents' }
-
-    foreach ($name in $folderNames) {
-        $linkPath = Join-Path $targetFullPath $name
-        Create-DirectoryLink -LinkPath $linkPath -TargetPath $repoRoot -Overwrite $Force
-    }
-
-    $hasGlobalCopilotInstr = $false
-    # 2. Setup .github/copilot-instructions.md, path-specific .github/instructions/, and optional hooks
-    if ($setupCopilot) {
-        $globalCopilotInstr = Join-Path $effectiveHome ".copilot\instructions\agent-skills.instructions.md"
-        try { $hasGlobalCopilotInstr = Test-Path -LiteralPath $globalCopilotInstr -ErrorAction SilentlyContinue } catch { $hasGlobalCopilotInstr = $false }
-        if ($hasGlobalCopilotInstr) {
-            Write-Host "  [WARN] Double-Injection Notice: Global Copilot instructions also exist at '$globalCopilotInstr'. Copilot CLI combines global + project instructions (and AGENTS.md); toggle duplicates with '/instructions' if needed." -ForegroundColor Yellow
+        if (-not (Test-Path -LiteralPath $ProjectPath -PathType Container)) {
+            Write-Error "Target project directory does not exist: $ProjectPath"
+            return $false
         }
 
-        $githubDir = Join-Path $targetFullPath ".github"
-        $destCopilot = Join-Path $githubDir "copilot-instructions.md"
-        $copilotBody = Get-Content -LiteralPath $copilotTemplate -Raw -Encoding UTF8
-        Sync-ManagedFile -DestPath $destCopilot -Content $copilotBody -Label ".github/copilot-instructions.md" -ManifestMap $projManifest
+        $targetFullPath = Normalize-PathString ((Resolve-Path -LiteralPath $ProjectPath).Path)
+        if (Test-SameOrSubPath -CandidatePath $targetFullPath -BasePath $repoRoot) {
+            Write-Error "Target project '$targetFullPath' points to (or inside) the agent-skills repository itself ('$repoRoot'). Specify the host project directory with -TargetProject (e.g. '..'), or use -Global to install globally."
+            return $false
+        }
+        $projModeLabel = if ($DryRun) { "Dry-Run" } elseif ($Update) { "Update" } else { "Install" }
+        Write-Host "`nIntegrating into Project [$projModeLabel]: $targetFullPath (Client: $ClientName, Links: $FolderTypeName)" -ForegroundColor Yellow
 
-        $srcInstrDir = Join-Path $repoRoot ".github\instructions"
-        if (Test-Path -LiteralPath $srcInstrDir) {
-            $destInstrDir = Join-Path $githubDir "instructions"
-            foreach ($instrFile in (Get-ChildItem -LiteralPath $srcInstrDir -Filter "*.instructions.md" -File)) {
-                $destFile = Join-Path $destInstrDir $instrFile.Name
-                $instrBody = Get-Content -LiteralPath $instrFile.FullName -Raw -Encoding UTF8
-                Sync-ManagedFile -DestPath $destFile -Content $instrBody -Label ".github/instructions/$($instrFile.Name)" -ManifestMap $projManifest
+        $projKeyHash = (Get-StringSha256 ($targetFullPath.ToLowerInvariant())).Substring(0, 16)
+        $projManifestPath = Join-Path $effectiveHome ".agent-skills-manifests\$projKeyHash.json"
+        $projManifest = Load-ToolkitManifest $projManifestPath
+
+        # 1. Create _agents (AGY) and/or .agents (Copilot) directory links
+        $folderNames = @()
+        if ($FolderTypeName -eq '_agents' -or $FolderTypeName -eq 'both') { $folderNames += '_agents' }
+        if ($FolderTypeName -eq '.agents' -or $FolderTypeName -eq 'both') { $folderNames += '.agents' }
+
+        foreach ($name in $folderNames) {
+            $linkPath = Join-Path $targetFullPath $name
+            Create-DirectoryLink -LinkPath $linkPath -TargetPath $repoRoot -Overwrite $Force
+        }
+
+        $hasGlobalCopilotInstr = $false
+        # 2. Setup .github/copilot-instructions.md, path-specific .github/instructions/, and optional hooks
+        if ($SetupCopilotFlag) {
+            $globalCopilotInstr = Join-Path $effectiveHome ".copilot\instructions\agent-skills.instructions.md"
+            try { $hasGlobalCopilotInstr = Test-Path -LiteralPath $globalCopilotInstr -ErrorAction SilentlyContinue } catch { $hasGlobalCopilotInstr = $false }
+            if ($hasGlobalCopilotInstr) {
+                Write-Host "  [WARN] Double-Injection Notice: Global Copilot instructions also exist at '$globalCopilotInstr'. Copilot CLI combines global + project instructions (and AGENTS.md); toggle duplicates with '/instructions' if needed." -ForegroundColor Yellow
+            }
+
+            $githubDir = Join-Path $targetFullPath ".github"
+            $destCopilot = Join-Path $githubDir "copilot-instructions.md"
+            $copilotBody = Get-Content -LiteralPath $copilotTemplate -Raw -Encoding UTF8
+            Sync-ManagedFile -DestPath $destCopilot -Content $copilotBody -Label ".github/copilot-instructions.md" -ManifestMap $projManifest
+
+            $srcInstrDir = Join-Path $repoRoot ".github\instructions"
+            if (Test-Path -LiteralPath $srcInstrDir) {
+                $destInstrDir = Join-Path $githubDir "instructions"
+                foreach ($instrFile in (Get-ChildItem -LiteralPath $srcInstrDir -Filter "*.instructions.md" -File)) {
+                    $destFile = Join-Path $destInstrDir $instrFile.Name
+                    $instrBody = Get-Content -LiteralPath $instrFile.FullName -Raw -Encoding UTF8
+                    Sync-ManagedFile -DestPath $destFile -Content $instrBody -Label ".github/instructions/$($instrFile.Name)" -ManifestMap $projManifest
+                }
+            }
+
+            $srcAgentsDir = Join-Path $repoRoot ".github\agents"
+            if (Test-Path -LiteralPath $srcAgentsDir) {
+                $destAgentsDir = Join-Path $githubDir "agents"
+                foreach ($agentFile in (Get-ChildItem -LiteralPath $srcAgentsDir -Filter "*.agent.md" -File)) {
+                    $destAgent = Join-Path $destAgentsDir $agentFile.Name
+                    $agentBody = Get-Content -LiteralPath $agentFile.FullName -Raw -Encoding UTF8
+                    Sync-ManagedFile -DestPath $destAgent -Content $agentBody -Label ".github/agents/$($agentFile.Name)" -ManifestMap $projManifest
+                }
+            }
+
+            $destHooksDir = Join-Path $githubDir "hooks"
+            $destHook = Join-Path $destHooksDir "agent-skills-guard.json"
+            $srcCopilotHook = Join-Path $repoRoot "hooks\copilot-guard.json"
+            if (($HooksEnabled -or (($Update -or $DryRun) -and (Test-Path -LiteralPath $destHook))) -and (Test-Path -LiteralPath $srcCopilotHook)) {
+                $hookBody = Get-Content -LiteralPath $srcCopilotHook -Raw -Encoding UTF8
+                Sync-ManagedFile -DestPath $destHook -Content $hookBody -Label ".github/hooks/agent-skills-guard.json" -ManifestMap $projManifest
             }
         }
 
-        $srcAgentsDir = Join-Path $repoRoot ".github\agents"
-        if (Test-Path -LiteralPath $srcAgentsDir) {
-            $destAgentsDir = Join-Path $githubDir "agents"
-            foreach ($agentFile in (Get-ChildItem -LiteralPath $srcAgentsDir -Filter "*.agent.md" -File)) {
-                $destAgent = Join-Path $destAgentsDir $agentFile.Name
-                $agentBody = Get-Content -LiteralPath $agentFile.FullName -Raw -Encoding UTF8
-                Sync-ManagedFile -DestPath $destAgent -Content $agentBody -Label ".github/agents/$($agentFile.Name)" -ManifestMap $projManifest
-            }
-        }
-
-        $destHooksDir = Join-Path $githubDir "hooks"
-        $destHook = Join-Path $destHooksDir "agent-skills-guard.json"
-        $srcCopilotHook = Join-Path $repoRoot "hooks\copilot-guard.json"
-        if (($WithHooks -or (($Update -or $DryRun) -and (Test-Path -LiteralPath $destHook))) -and (Test-Path -LiteralPath $srcCopilotHook)) {
-            $hookBody = Get-Content -LiteralPath $srcCopilotHook -Raw -Encoding UTF8
-            Sync-ManagedFile -DestPath $destHook -Content $hookBody -Label ".github/hooks/agent-skills-guard.json" -ManifestMap $projManifest
-        }
-    }
-
-    $destAgyHook = Join-Path $targetFullPath ".agent\hooks.json"
-    if ($setupAgy -and ($WithHooks -or (($Update -or $DryRun) -and (Test-Path -LiteralPath $destAgyHook)))) {
+        $destAgyHook = Join-Path $targetFullPath ".agent\hooks.json"
+        if ($SetupAgyFlag -and ($HooksEnabled -or (($Update -or $DryRun) -and (Test-Path -LiteralPath $destAgyHook)))) {
         $isWindowsHost = ($env:OS -eq 'Windows_NT') -or ([System.Environment]::OSVersion.Platform -eq 'Win32NT')
         $srcAgyHook = Join-Path $repoRoot "hooks\agy-guard.json"
         $agyHookContent = if ($isWindowsHost -and (Test-Path -LiteralPath $srcAgyHook)) {
@@ -785,12 +1003,87 @@ Dependencies point strictly inward:
 
     Save-ToolkitManifest -ManifestPath $projManifestPath -Map $projManifest
 
-    Write-Host "`nProject Integration Complete!" -ForegroundColor Green
-    if ($FolderType -eq '_agents' -or $FolderType -eq 'both') {
-        Write-Host "  - Antigravity (AGY): Discovers skills via _agents/skills and rules via _agents/rules" -ForegroundColor White
+        if (-not $DryRun) {
+            Upsert-ProjectRegistry -Path $effectiveRegistryPath -ProjectPath $targetFullPath -ClientName $ClientName -FolderTypeName $FolderTypeName -HooksEnabled $HooksEnabled -PreserveExistingHooks $PreserveExistingHooks
+        }
+
+        Write-Host "`nProject Integration Complete!" -ForegroundColor Green
+        if ($FolderTypeName -eq '_agents' -or $FolderTypeName -eq 'both') {
+            Write-Host "  - Antigravity (AGY): Discovers skills via _agents/skills and rules via _agents/rules" -ForegroundColor White
+        }
+        if ($FolderTypeName -eq '.agents' -or $FolderTypeName -eq 'both') {
+            Write-Host "  - GitHub Copilot: Discovers skills via .agents/skills and instructions via .github/copilot-instructions.md" -ForegroundColor White
+        }
+        Write-SetupSummaryAndInstructions -ScopeMode "Project" -ScopeTarget $targetFullPath -HasDoubleInjection ($hasGlobalCopilotInstr -or (Test-Path -LiteralPath (Join-Path $targetFullPath "AGENTS.md"))) -UserInstrPath "" -SummaryAgy $SetupAgyFlag -SummaryCopilot $SetupCopilotFlag
+        return $true
     }
-    if ($FolderType -eq '.agents' -or $FolderType -eq 'both') {
-        Write-Host "  - GitHub Copilot: Discovers skills via .agents/skills and instructions via .github/copilot-instructions.md" -ForegroundColor White
+
+    if ($Update -and -not $PSBoundParameters.ContainsKey('TargetProject')) {
+        $reg = Read-ProjectRegistry -Path $effectiveRegistryPath
+        if (-not $reg.Exists -or $reg.Projects.Count -eq 0) {
+            Write-Host "`nNo registered projects found in registry: $effectiveRegistryPath" -ForegroundColor Yellow
+            return
+        }
+        Show-ProjectRegistry -Projects $reg.Projects -RegistryFile $effectiveRegistryPath
+
+        $selectedIndices = [System.Collections.Generic.List[int]]::new()
+        if ($All) {
+            for ($i = 0; $i -lt $reg.Projects.Count; $i++) { $selectedIndices.Add($i) }
+        } else {
+            $selectionInput = Read-Host "`nEnter project numbers to update (comma-separated, e.g. 1,2) or 'all' (empty to cancel)"
+            if ([string]::IsNullOrWhiteSpace($selectionInput)) {
+                Write-Host "Cancelled." -ForegroundColor DarkGray
+                return
+            }
+            $trimmed = $selectionInput.Trim()
+            if ($trimmed -ieq 'all') {
+                for ($i = 0; $i -lt $reg.Projects.Count; $i++) { $selectedIndices.Add($i) }
+            } else {
+                foreach ($tok in ($trimmed -split ',')) {
+                    $numStr = $tok.Trim()
+                    if (-not $numStr) { continue }
+                    $idxVal = 0
+                    if (-not [int]::TryParse($numStr, [ref]$idxVal) -or $idxVal -lt 1 -or $idxVal -gt $reg.Projects.Count) {
+                        Write-Error "Invalid project selection '$numStr'. Expected 1..$($reg.Projects.Count) or 'all'."
+                        return
+                    }
+                    if (-not $selectedIndices.Contains($idxVal - 1)) {
+                        $selectedIndices.Add($idxVal - 1)
+                    }
+                }
+            }
+        }
+
+        $missingCount = 0
+        foreach ($idx in $selectedIndices) {
+            $entry = $reg.Projects[$idx]
+            if (-not (Test-Path -LiteralPath $entry.path -PathType Container)) {
+                $missingCount++
+                Write-Host "`n[WARN] Skipping missing project path: $($entry.path)" -ForegroundColor Yellow
+                continue
+            }
+            $resolvedProj = Resolve-ClientSettings -ClientName $entry.client -FolderTypeName $entry.folder_type -HasExplicitFolderType $true -HasExplicitClient $true -SkipCopilotFlag $false
+            $null = Invoke-ProjectIntegration -ProjectPath $entry.path -ClientName $entry.client -FolderTypeName $resolvedProj.FolderType -SetupAgyFlag $resolvedProj.SetupAgy -SetupCopilotFlag $resolvedProj.SetupCopilot -HooksEnabled ([bool]$entry.with_hooks) -PreserveExistingHooks $true
+        }
+
+        $allMissingCount = @($reg.Projects | Where-Object { -not (Test-Path -LiteralPath $_.path -PathType Container) }).Count
+        if ($allMissingCount -gt 0) {
+            if ($Prune) {
+                $null = Remove-StaleRegistryEntries -Path $effectiveRegistryPath -DryRunMode ([bool]$DryRun)
+            } elseif (-not $All -and $missingCount -gt 0) {
+                $pruneAnswer = Read-Host "`nRemove $allMissingCount stale missing entry(ies) from registry? [y/N]"
+                if ($pruneAnswer -match '^(y|yes)$') {
+                    $null = Remove-StaleRegistryEntries -Path $effectiveRegistryPath -DryRunMode ([bool]$DryRun)
+                }
+            }
+        }
+    } elseif ($Prune -and -not $PSBoundParameters.ContainsKey('TargetProject')) {
+        $null = Remove-StaleRegistryEntries -Path $effectiveRegistryPath -DryRunMode ([bool]$DryRun)
+    } else {
+        if (-not $TargetProject) {
+            $TargetProject = (Get-Location).Path
+        }
+        $preserveHooks = [bool]$Update -and (-not $PSBoundParameters.ContainsKey('WithHooks'))
+        $null = Invoke-ProjectIntegration -ProjectPath $TargetProject -ClientName $Client -FolderTypeName $FolderType -SetupAgyFlag $setupAgy -SetupCopilotFlag $setupCopilot -HooksEnabled ([bool]$WithHooks) -PreserveExistingHooks $preserveHooks
     }
-    Write-SetupSummaryAndInstructions -ScopeMode "Project" -ScopeTarget $targetFullPath -HasDoubleInjection ($hasGlobalCopilotInstr -or (Test-Path -LiteralPath (Join-Path $targetFullPath "AGENTS.md"))) -UserInstrPath ""
 }

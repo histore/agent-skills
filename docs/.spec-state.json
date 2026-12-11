@@ -41,6 +41,12 @@
                                                                        "id":  "FEAT-GOV-001",
                                                                        "hash":  "61ee082c20fedbe804fd32c3f9f757791552fa800df23bc164c1fb0af615cf3d"
                                                                    },
+    "docs/features/FEAT-TOOL-006-central-project-registry-and-multi-project-setup-updates.md":  {
+                                                                                                    "phase":  "Phase 1",
+                                                                                                    "status":  "IMPLEMENTED",
+                                                                                                    "id":  "FEAT-TOOL-006",
+                                                                                                    "hash":  "712f00b761353cec979eebdcf9d096b2247bceeed1c9a661771d9f9315dd1e6b"
+                                                                                                },
     "docs/features/FEAT-SPEC-001-living-modular-docs.md":  {
                                                                "phase":  "0",
                                                                "status":  "VERIFIED",

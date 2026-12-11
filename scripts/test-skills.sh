@@ -2199,6 +2199,59 @@ else
     assert_condition 1 "FEAT-CLI-003 AC-6: Frozen Prefix byte budgets respected (AGENTS.md=${AGENTS_BYTES64}B, subagents.md=${SUB_BYTES64}B <= 18500B)" "AGENTS.md=${AGENTS_BYTES64}B, subagents.md=${SUB_BYTES64}B"
 fi
 
+# 65. Validating FEAT-TOOL-006 Central Project Registry & Multi-Project Setup Updates
+echo -e "\n\033[33m65. Validating FEAT-TOOL-006 Central Project Registry & Multi-Project Setup Updates...\033[0m"
+TEMP_REG65=$(mktemp -d 2>/dev/null || mktemp -d -t 'reg65')
+HOME65="$TEMP_REG65/home"
+PROJA65="$TEMP_REG65/projA"
+PROJB65="$TEMP_REG65/projB"
+PROJD65="$TEMP_REG65/projDry"
+REGFILE65="$TEMP_REG65/custom-registry/projects.json"
+mkdir -p "$HOME65" "$PROJA65" "$PROJB65" "$PROJD65"
+
+bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --project "$PROJD65" --client copilot --dry-run --user-home "$HOME65" --registry-path "$REGFILE65" >/dev/null 2>&1 || true
+bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --global --client copilot --user-home "$HOME65" --registry-path "$REGFILE65" --force >/dev/null 2>&1 || true
+NO_REG65=false
+[ ! -f "$REGFILE65" ] && NO_REG65=true
+
+bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --project "$PROJA65" --client copilot --user-home "$HOME65" --registry-path "$REGFILE65" >/dev/null 2>&1 || true
+bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --project "$PROJB65" --client agy --with-hooks --user-home "$HOME65" --registry-path "$REGFILE65" >/dev/null 2>&1 || true
+bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --project "$PROJA65" --client copilot --update --user-home "$HOME65" --registry-path "$REGFILE65" >/dev/null 2>&1 || true
+
+if [ "$NO_REG65" = true ] && [ -f "$REGFILE65" ] && [ ! -f "$PROJA65/projects.json" ] && grep -q '"client": "copilot"' "$REGFILE65" && grep -q '"with_hooks": true' "$REGFILE65"; then
+    assert_condition 0 "FEAT-TOOL-006 AC-1: setup-agent-skills.sh auto-registers & upserts projects without --dry-run/--global pollution" "Registry check failed"
+else
+    assert_condition 1 "FEAT-TOOL-006 AC-1: setup-agent-skills.sh auto-registers & upserts projects without --dry-run/--global pollution" "NO_REG65=$NO_REG65"
+fi
+
+LIST_OUT65=$(bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --list-projects --registry-path "$REGFILE65" 2>&1 || true)
+if echo "$LIST_OUT65" | grep -q '\[1\]' && echo "$LIST_OUT65" | grep -q '\[2\]' && echo "$LIST_OUT65" | grep -q '\[exists\]' && echo "$LIST_OUT65" | grep -q 'client=copilot' && echo "$LIST_OUT65" | grep -q 'with_hooks=true'; then
+    assert_condition 0 "FEAT-TOOL-006 AC-2: --list-projects displays numbered projects and live existence status read-only" "LIST_OUT65=$LIST_OUT65"
+else
+    assert_condition 1 "FEAT-TOOL-006 AC-2: --list-projects displays numbered projects and live existence status read-only" "LIST_OUT65=$LIST_OUT65"
+fi
+
+printf '# Customized in A\n' > "$PROJA65/.github/copilot-instructions.md"
+DRY_ALL_65=$(bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --update --all --force --dry-run --user-home "$HOME65" --registry-path "$REGFILE65" 2>&1 || true)
+NO_BAK_65=false
+[ ! -f "$PROJA65/.github/copilot-instructions.md.bak" ] && NO_BAK_65=true
+UPD_ALL_65=$(bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --update --all --force --user-home "$HOME65" --registry-path "$REGFILE65" 2>&1 || true)
+if echo "$DRY_ALL_65" | grep -q 'Dry-Run' && [ "$NO_BAK_65" = true ] && echo "$UPD_ALL_65" | grep -q 'BACKUP' && [ -f "$PROJA65/.github/copilot-instructions.md.bak" ]; then
+    assert_condition 0 "FEAT-TOOL-006 AC-3: --update --all updates all projects while preserving --dry-run and --force (.bak)" "DRY_ALL_65=$DRY_ALL_65"
+else
+    assert_condition 1 "FEAT-TOOL-006 AC-3: --update --all updates all projects while preserving --dry-run and --force (.bak)" "NO_BAK_65=$NO_BAK_65"
+fi
+
+rm -rf "$PROJB65"
+MISS_DRY_65=$(bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --update --all --prune --dry-run --user-home "$HOME65" --registry-path "$REGFILE65" 2>&1 || true)
+MISS_PRUNE_65=$(bash "$REPO_ROOT/scripts/setup-agent-skills.sh" --update --all --prune --user-home "$HOME65" --registry-path "$REGFILE65" 2>&1 || true)
+if echo "$MISS_DRY_65" | grep -q 'Skipping missing project path' && echo "$MISS_DRY_65" | grep -q 'DRY-RUN: PRUNE' && echo "$MISS_PRUNE_65" | grep -q '\[PRUNED\]' && ! grep -q 'projB' "$REGFILE65"; then
+    assert_condition 0 "FEAT-TOOL-006 AC-4: Missing project skips safely and --prune removes stale entries (no-op under --dry-run)" "MISS_PRUNE_65=$MISS_PRUNE_65"
+else
+    assert_condition 1 "FEAT-TOOL-006 AC-4: Missing project skips safely and --prune removes stale entries (no-op under --dry-run)" "MISS_PRUNE_65=$MISS_PRUNE_65"
+fi
+rm -rf "$TEMP_REG65"
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

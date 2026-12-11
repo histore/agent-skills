@@ -68,15 +68,36 @@ Five domain-specific capability packs engaged conditionally when deep specializa
 3. **Deduce from Module Docs**: Derive contracts, dependencies, and state flows from `docs/architecture/modules/<module>.md` to avoid whole-repo scans.
 4. **Targeted Code Inspection**: Inspect structural outlines (`get-code-outline.ps1/.sh`) and read concrete source files only for essential low-level details (localized fixes inspect the single target file directly).
 
-## Living Modular Documentation & Concept Lifecycle
+## Recommended Workflow: Concept Draft > Feature > Implementation
 
-Specifications grow incrementally as isolated files, preventing full-file diffs and context exhaustion. Both **Google Antigravity** and **GitHub Copilot** support two identical lifecycle tracks:
+For new features, architectural changes, and non-trivial enhancements, `agent-skills` is designed around a **three-stage lifecycle** that keeps context lean, prevents premature coding, and preserves 75–90% KV-cache efficiency:
 
-- **Plural Standard (`docs/concepts/`)**: Exploratory RFCs start in `docs/concepts/drafts/` (`inspect-feature-specs.ps1 -NewConcept`) and archive to `docs/concepts/archive/` (`inspect-feature-specs.ps1 -ArchiveConcept`). Tooling provides transparent backward compatibility for singular `docs/concept/`.
-- **Track A (`concept > req > impl`)**: Standard and complex features distill refined concepts into formal specifications (`docs/features/FEAT-*.md` with Given-When-Then acceptance criteria). Implementation agents (`Developer`, `Tester`, `Verifikation`) read strictly the single target feature spec and never read concept drafts.
-- **Track B (`concept > impl`)**: Fast-track exploratory prototypes or internal developer tools archive the approved concept draft immediately and implement directly via Developer Inner-Loop TDD, bypassing formal `FEAT-*.md` overhead while strictly maintaining Clean Code, Clean Architecture, unit test authoring, and compiler gates.
+```text
+  1. Concept Draft (CONCEPT-*)          2. Feature Spec (FEAT-*)           3. Implementation (impl)
+  docs/concepts/drafts/                 docs/features/                     ask-control (Profile B/C)
+  ──────────────────────────────   ──►  ───────────────────────────   ──►  ───────────────────────────
+  • Explore problem & trade-offs        • Distill Given-When-Then AC       • Read ONLY target FEAT-*.md
+  • Zero tests / zero code edits        • Archive draft to archive/        • Inner-Loop TDD + Fast-Gate
+```
 
-For practical prompt patterns across both tracks, see [COMMON_WORKFLOWS.md](COMMON_WORKFLOWS.md).
+### Workflow Guideline (When to Use Which Track)
+
+| Task Type | Recommended Path | Entry Point |
+| :--- | :--- | :--- |
+| **Q&A / Analysis** (Profile 0) | Direct answer (no docs, no git, no tests) | `/ask-control <question>` |
+| **Small Bugfix / Tweak / Docs** (Profile A) | Direct Inner-Loop TDD (bypass concept & spec ceremony) | `/ask-control Fix <bug>` |
+| **Prototype / Internal Tool** (Track B: `concept > impl`) | **Concept Draft** $\rightarrow$ Archive $\rightarrow$ Direct Implementation | `/ask-contract-specialist` $\rightarrow$ `/ask-control` |
+| **Standard / Complex Feature** (Track A: `concept > req > impl`) | **Concept Draft** $\rightarrow$ **Feature Spec (`FEAT-*`)** + Archive $\rightarrow$ **Implementation** | `/ask-contract-specialist` $\rightarrow$ `/ask-control` |
+
+1. **Stage 1 — Concept Draft (`docs/concepts/drafts/`)**:
+   Start exploratory ideas and feature proposals as a structured draft (`inspect-feature-specs.ps1 -NewConcept` or `/ask-contract-specialist`) matching [`docs/templates/CONCEPT_TEMPLATE.md`](docs/templates/CONCEPT_TEMPLATE.md). Refine trade-offs, architecture, and phases with the agent before writing code. *Zero tests or formatters run during this stage.*
+2. **Stage 2 — Feature Specification (`docs/features/FEAT-<SCOPE>-XXX-<slug>.md`)**:
+   - **Track A (`concept > req > impl`, Default for Standard/Complex Features)**: Distill the approved concept into an isolated `FEAT-*.md` specification with Given-When-Then acceptance criteria, register it in `docs/ROADMAP.md`, and archive the draft to `docs/concepts/archive/` (`-ArchiveConcept`).
+   - **Track B (`concept > impl`, Fast-Track Prototypes)**: Archive the approved draft immediately and proceed directly to implementation without creating a `FEAT-*.md`.
+3. **Stage 3 — Implementation (`impl`)**:
+   Hand the single target `FEAT-*.md` (or archived Track B concept) to `ask-control` (or GitHub Copilot). Downstream implementation roles (`Architekt`, `Developer`, `Verifikation`) read **only** that single spec—never old concept drafts—and execute Inner-Loop TDD, Stage-1 Fast-Gate (`run-fast-gate`), Stage-2 review, and atomic Git commit (`prepare-commit`).
+
+For copy-paste prompt patterns across Google Antigravity and GitHub Copilot, see [COMMON_WORKFLOWS.md](COMMON_WORKFLOWS.md#5-concept-ideation-refinement--distillation).
 
 ## Universal Model Tiering & Compound Execution Strategy
 
@@ -175,6 +196,9 @@ Lifecycle actions (`commit`, `push`, `pr merge`, `release`) follow seven core ru
 
 Both **Google Antigravity (AGY / Gemini)** and **GitHub Copilot (VS Code & CLI)** are fully supported at both levels.
 
+> [!TIP]
+> **Daily Usage Flow**: Once integrated, start new features or larger changes with **Concept Draft $\rightarrow$ Feature Spec (`FEAT-*`) $\rightarrow$ Implementation** (see [Recommended Workflow](#recommended-workflow-concept-draft--feature--implementation) and [COMMON_WORKFLOWS.md](COMMON_WORKFLOWS.md)), while small bugfixes and Q&A run directly via `ask-control`.
+
 ---
 
 ### Integration Matrix: At a Glance
@@ -241,9 +265,22 @@ Creates `_agents` (for Antigravity) and `.agents` + `.github/copilot-instruction
 - `-InitDocs` / `--init-docs`: Auto-detects target project stack and scaffolds `ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/features/`, and `docs/concepts/drafts/`.
 - `-WithHooks` / `--with-hooks`: Provisions deterministic `PreToolUse` guardrail hooks for Copilot CLI (`.github/hooks/` or `~/.copilot/hooks/`) and Antigravity (`.agent/hooks.json` or `~/.gemini/config/hooks.json`).
 - `-SkipCopilot` / `--skip-copilot`: Skips Copilot setup (`.agents` and `.github/copilot-instructions.md`).
-- `-Update` / `-u, --update`: Safely updates toolkit-managed files in an existing global or project installation without overwriting project-owned docs (`ARCHITECTURE.md`, `docs/ROADMAP.md`) or locally customized files.
-- `-DryRun` / `-n, --dry-run`: Inspects an existing installation and prints pending updates, customizations, double-injection notices, and client instructions without modifying files.
+- `-Update` / `-u, --update`: Safely updates toolkit-managed files in an existing global or project installation without overwriting project-owned docs (`ARCHITECTURE.md`, `docs/ROADMAP.md`) or locally customized files. When run without `-TargetProject` / `-Global`, lists registered projects from `~/.config/agent-skills/projects.json` and prompts for selection (or updates all with `-All`).
+- `-All` / `--all`: Non-interactively updates all registered projects when combined with `-Update` (without `-TargetProject`).
+- `-ListProjects` / `--list-projects`: Lists all registered projects in `projects.json` with their recorded settings (`client`, `folder_type`, `with_hooks`, `last_updated`) and live `exists`/`missing` status without modifying any files.
+- `-Prune` / `--prune`: Removes stale registry entries whose paths no longer exist on disk (no-op under `-DryRun`).
+- `-RegistryPath <path>` / `--registry-path <path>`: Overrides the central project registry JSON path (default: `~/.config/agent-skills/projects.json` or `AGENT_SKILLS_REGISTRY_PATH`).
+- `-DryRun` / `-n, --dry-run`: Inspects an existing installation and prints pending updates, customizations, double-injection notices, and client instructions without modifying files or `projects.json`.
 - `-Force` / `-f, --force`: Overwrites existing symlinks/junctions or files (creates `.bak` backups on customized files when combined with `-Update`).
+
+  ```powershell
+  # List all registered host projects
+  pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -ListProjects
+
+  # Batch-update all registered projects (dry-run or live, optionally pruning missing paths)
+  pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -Update -All -DryRun
+  pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -Update -All -Prune
+  ```
 
 ---
 

@@ -32,6 +32,7 @@ REPO_ROOT="$(normalize_path_string "$(cd "${SCRIPT_DIR}/.." && pwd -P)")"
 COPILOT_TEMPLATE="${REPO_ROOT}/.github/copilot-instructions.md"
 
 TARGET_PROJECT=""
+TARGET_PROJECT_EXPLICIT=false
 CLIENT="all"
 FOLDER_TYPE=""
 FOLDER_TYPE_EXPLICIT=false
@@ -40,10 +41,15 @@ GLOBAL_MODE=false
 SKIP_COPILOT=false
 INIT_DOCS=false
 WITH_HOOKS=false
+WITH_HOOKS_EXPLICIT=false
 USER_HOME="${HOME}"
 UPDATE_MODE=false
 DRY_RUN=false
 FORCE=false
+ALL_PROJECTS=false
+LIST_PROJECTS=false
+PRUNE_MODE=false
+REGISTRY_PATH=""
 
 print_usage() {
   echo "Usage: $0 [OPTIONS]"
@@ -60,6 +66,10 @@ print_usage() {
   echo "  -u, --update             Safely update toolkit-managed files without overwriting customized files or project docs"
   echo "  -n, --dry-run            Inspect installation state and report pending updates/conflicts without writing"
   echo "  -f, --force              Overwrite existing links or files (creates .bak backup when combined with --update)"
+  echo "  --all                    When combined with --update (without --project), update all registered projects"
+  echo "  --list-projects          List all registered projects from projects.json with live existence status"
+  echo "  --prune                  Remove stale registry entries whose paths no longer exist on disk"
+  echo "  --registry-path <path>   Override central project registry JSON path"
   echo "  -h, --help               Show this help message"
 }
 
@@ -68,6 +78,7 @@ while [[ $# -gt 0 ]]; do
     -p|--project)
       if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
       TARGET_PROJECT="$2"
+      TARGET_PROJECT_EXPLICIT=true
       shift 2
       ;;
     -c|--client)
@@ -96,6 +107,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --with-hooks)
       WITH_HOOKS=true
+      WITH_HOOKS_EXPLICIT=true
       shift
       ;;
     --user-home)
@@ -115,6 +127,23 @@ while [[ $# -gt 0 ]]; do
       FORCE=true
       shift
       ;;
+    --all)
+      ALL_PROJECTS=true
+      shift
+      ;;
+    --list-projects)
+      LIST_PROJECTS=true
+      shift
+      ;;
+    --prune)
+      PRUNE_MODE=true
+      shift
+      ;;
+    --registry-path)
+      if [[ $# -lt 2 ]]; then echo "Error: --registry-path requires a value" >&2; exit 1; fi
+      REGISTRY_PATH="$2"
+      shift 2
+      ;;
     -h|--help)
       print_usage
       exit 0
@@ -122,6 +151,7 @@ while [[ $# -gt 0 ]]; do
     *)
       if [[ -z "$TARGET_PROJECT" && ! "$1" =~ ^- ]]; then
         TARGET_PROJECT="$1"
+        TARGET_PROJECT_EXPLICIT=true
         shift
       else
         echo "Unknown option: $1" >&2
@@ -144,32 +174,57 @@ if [[ "$FOLDER_TYPE_EXPLICIT" == true ]]; then
 fi
 
 USER_HOME="$(normalize_path_string "$USER_HOME")"
-
-SETUP_AGY=false
-SETUP_COPILOT=false
-if [[ "$CLIENT" == "all" || "$CLIENT" == "agy" ]]; then SETUP_AGY=true; fi
-if [[ ("$CLIENT" == "all" || "$CLIENT" == "copilot") && "$SKIP_COPILOT" != true ]]; then SETUP_COPILOT=true; fi
-
-if [[ "$FOLDER_TYPE_EXPLICIT" == true ]]; then
-  if [[ "$FOLDER_TYPE" == "_agents" ]]; then
-    SETUP_AGY=true
-    [[ "$SKIP_COPILOT" == true ]] && SETUP_COPILOT=false
-  elif [[ "$FOLDER_TYPE" == ".agents" ]]; then
-    [[ "$CLIENT_EXPLICIT" != true ]] && SETUP_AGY=false
-    [[ "$SKIP_COPILOT" != true ]] && SETUP_COPILOT=true
-  else
-    SETUP_AGY=true
-    [[ "$SKIP_COPILOT" != true ]] && SETUP_COPILOT=true
-  fi
+if [[ -n "$REGISTRY_PATH" ]]; then
+  EFFECTIVE_REGISTRY_PATH="$(normalize_path_string "$REGISTRY_PATH")"
+elif [[ -n "${AGENT_SKILLS_REGISTRY_PATH:-}" ]]; then
+  EFFECTIVE_REGISTRY_PATH="$(normalize_path_string "$AGENT_SKILLS_REGISTRY_PATH")"
 else
-  if [[ "$SETUP_AGY" == true && "$SETUP_COPILOT" == true ]]; then
-    FOLDER_TYPE="both"
-  elif [[ "$SETUP_COPILOT" == true ]]; then
-    FOLDER_TYPE=".agents"
-  else
-    FOLDER_TYPE="_agents"
-  fi
+  EFFECTIVE_REGISTRY_PATH="${USER_HOME}/.config/agent-skills/projects.json"
 fi
+
+PY_BIN=""
+if command -v python3 >/dev/null 2>&1; then
+  PY_BIN="python3"
+elif command -v python >/dev/null 2>&1; then
+  PY_BIN="python"
+fi
+
+resolve_client_settings() {
+  local c_name="$1"
+  local f_type="$2"
+  local f_explicit="$3"
+  local c_explicit="$4"
+  local s_skip="$5"
+
+  SETUP_AGY=false
+  SETUP_COPILOT=false
+  if [[ "$c_name" == "all" || "$c_name" == "agy" ]]; then SETUP_AGY=true; fi
+  if [[ ("$c_name" == "all" || "$c_name" == "copilot") && "$s_skip" != true ]]; then SETUP_COPILOT=true; fi
+
+  if [[ "$f_explicit" == true ]]; then
+    if [[ "$f_type" == "_agents" ]]; then
+      SETUP_AGY=true
+      [[ "$s_skip" == true ]] && SETUP_COPILOT=false
+    elif [[ "$f_type" == ".agents" ]]; then
+      [[ "$c_explicit" != true ]] && SETUP_AGY=false
+      [[ "$s_skip" != true ]] && SETUP_COPILOT=true
+    else
+      SETUP_AGY=true
+      [[ "$s_skip" != true ]] && SETUP_COPILOT=true
+    fi
+    FOLDER_TYPE="$f_type"
+  else
+    if [[ "$SETUP_AGY" == true && "$SETUP_COPILOT" == true ]]; then
+      FOLDER_TYPE="both"
+    elif [[ "$SETUP_COPILOT" == true ]]; then
+      FOLDER_TYPE=".agents"
+    else
+      FOLDER_TYPE="_agents"
+    fi
+  fi
+}
+
+resolve_client_settings "$CLIENT" "$FOLDER_TYPE" "$FOLDER_TYPE_EXPLICIT" "$CLIENT_EXPLICIT" "$SKIP_COPILOT"
 
 SUMMARY_UPDATED=()
 SUMMARY_UP_TO_DATE=()
@@ -447,6 +502,181 @@ read_raw_file() {
   printf '%s' "$content"
 }
 
+read_registry_tsv() {
+  local rpath="$1"
+  local out_tsv="$2"
+  : > "$out_tsv"
+  [[ -f "$rpath" ]] || return 0
+  if [[ -z "$PY_BIN" ]]; then
+    echo "Error: python3/python is required to parse project registry JSON: ${rpath}" >&2
+    exit 1
+  fi
+  "$PY_BIN" - "$rpath" "$out_tsv" << 'PYEOF'
+import json, sys
+rpath, out_tsv = sys.argv[1], sys.argv[2]
+try:
+    with open(rpath, "r", encoding="utf-8") as f:
+        raw = f.read()
+    if not raw.strip():
+        raise ValueError("file is empty")
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("projects"), list):
+        raise ValueError("missing 'projects' array")
+    with open(out_tsv, "w", encoding="utf-8") as out:
+        for p in data["projects"]:
+            if not isinstance(p, dict):
+                continue
+            path = str(p.get("path") or "").strip()
+            if not path:
+                continue
+            client = str(p.get("client") or "all")
+            ftype = str(p.get("folder_type") or "both")
+            wh = "true" if bool(p.get("with_hooks", False)) else "false"
+            lu = str(p.get("last_updated") or "")
+            out.write(f"{path}\t{client}\t{ftype}\t{wh}\t{lu}\n")
+except Exception as exc:
+    sys.stderr.write(f"Error: Corrupt project registry JSON at '{rpath}': {exc}\n")
+    sys.exit(1)
+PYEOF
+}
+
+upsert_project_registry() {
+  local rpath="$1"
+  local proj_path="$2"
+  local c_name="$3"
+  local f_type="$4"
+  local w_hooks="$5"
+  local preserve_hooks="$6"
+  [[ "$DRY_RUN" == true ]] && return 0
+  if [[ -z "$PY_BIN" ]]; then
+    echo "Warning: python3/python not found; skipping registry update." >&2
+    return 0
+  fi
+  mkdir -p "$(dirname "$rpath")"
+  "$PY_BIN" - "$rpath" "$proj_path" "$c_name" "$f_type" "$w_hooks" "$preserve_hooks" << 'PYEOF'
+import datetime, json, os, sys
+rpath, proj_path, c_name, f_type, w_hooks_str, preserve_str = sys.argv[1:7]
+w_hooks = (w_hooks_str == "true")
+preserve = (preserve_str == "true")
+projects = []
+if os.path.isfile(rpath):
+    try:
+        with open(rpath, "r", encoding="utf-8") as f:
+            raw = f.read()
+        if not raw.strip():
+            raise ValueError("file is empty")
+        data = json.loads(raw)
+        if not isinstance(data, dict) or not isinstance(data.get("projects"), list):
+            raise ValueError("missing 'projects' array")
+        projects = list(data["projects"])
+    except Exception as exc:
+        sys.stderr.write(f"Error: Corrupt project registry JSON at '{rpath}': {exc}\n")
+        sys.exit(1)
+
+now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+norm_target = proj_path.rstrip("/") or "/"
+updated = []
+matched = False
+for p in projects:
+    if not isinstance(p, dict):
+        continue
+    epath = str(p.get("path") or "").rstrip("/") or "/"
+    if epath == norm_target:
+        eff_hooks = (w_hooks or bool(p.get("with_hooks", False))) if preserve else w_hooks
+        updated.append({
+            "path": norm_target,
+            "client": c_name,
+            "folder_type": f_type,
+            "with_hooks": eff_hooks,
+            "last_updated": now_iso,
+        })
+        matched = True
+    else:
+        updated.append({
+            "path": str(p.get("path") or ""),
+            "client": str(p.get("client") or "all"),
+            "folder_type": str(p.get("folder_type") or "both"),
+            "with_hooks": bool(p.get("with_hooks", False)),
+            "last_updated": str(p.get("last_updated") or ""),
+        })
+if not matched:
+    updated.append({
+        "path": norm_target,
+        "client": c_name,
+        "folder_type": f_type,
+        "with_hooks": w_hooks,
+        "last_updated": now_iso,
+    })
+
+with open(rpath, "w", encoding="utf-8") as out:
+    json.dump({"version": 1, "projects": updated}, out, indent=2)
+    out.write("\n")
+PYEOF
+}
+
+show_project_registry() {
+  local rpath="$1"
+  local reg_tsv="${MANIFEST_TMP_DIR}/registry.tsv"
+  read_registry_tsv "$rpath" "$reg_tsv"
+  if [[ ! -s "$reg_tsv" ]]; then
+    echo ""
+    echo "No registered projects found (registry: ${rpath})."
+    return 0
+  fi
+  echo ""
+  echo "Registered Projects (${rpath}):"
+  local idx=1
+  while IFS=$'\t' read -r p_path p_client p_ftype p_hooks p_lu; do
+    local p_status="missing"
+    [[ -d "$p_path" ]] && p_status="exists"
+    echo "  [${idx}] ${p_path} [${p_status}] (client=${p_client}, folder_type=${p_ftype}, with_hooks=${p_hooks}, last_updated=${p_lu})"
+    idx=$((idx + 1))
+  done < "$reg_tsv"
+}
+
+prune_project_registry() {
+  local rpath="$1"
+  local reg_tsv="${MANIFEST_TMP_DIR}/prune.tsv"
+  read_registry_tsv "$rpath" "$reg_tsv"
+  if [[ ! -s "$reg_tsv" ]]; then
+    echo "No registered projects to prune."
+    return 0
+  fi
+  local keep_paths=()
+  local pruned_count=0
+  while IFS=$'\t' read -r p_path _rest; do
+    if [[ -d "$p_path" ]]; then
+      keep_paths+=("$p_path")
+    else
+      pruned_count=$((pruned_count + 1))
+      if [[ "$DRY_RUN" == true ]]; then
+        echo "  [DRY-RUN: PRUNE] Would remove stale registry entry: ${p_path}"
+      else
+        echo "  [PRUNED] Removed stale registry entry: ${p_path}"
+      fi
+    fi
+  done < "$reg_tsv"
+
+  if [[ "$pruned_count" -gt 0 && "$DRY_RUN" != true ]]; then
+    "$PY_BIN" - "$rpath" "${keep_paths[@]}" << 'PYEOF'
+import json, sys
+rpath = sys.argv[1]
+keep = set(sys.argv[2:])
+with open(rpath, "r", encoding="utf-8") as f:
+    data = json.load(f)
+kept = [p for p in (data.get("projects") or []) if isinstance(p, dict) and str(p.get("path") or "") in keep]
+with open(rpath, "w", encoding="utf-8") as out:
+    json.dump({"version": 1, "projects": kept}, out, indent=2)
+    out.write("\n")
+PYEOF
+  fi
+}
+
+if [[ "$LIST_PROJECTS" == true ]]; then
+  show_project_registry "$EFFECTIVE_REGISTRY_PATH"
+  exit 0
+fi
+
 if [[ "$GLOBAL_MODE" == true ]]; then
   MODE_LABEL="Install"
   [[ "$UPDATE_MODE" == true ]] && MODE_LABEL="Update"
@@ -599,80 +829,91 @@ EOF
   print_setup_summary "Global" "$USER_HOME" "false" "$USER_INSTRUCTIONS_FILE"
 
 else
-  if [[ -z "$TARGET_PROJECT" ]]; then
-    TARGET_PROJECT="$(pwd)"
-  fi
+  run_project_integration() {
+    local proj_input="$1"
+    local proj_client="$2"
+    local proj_folder_type="$3"
+    local proj_setup_agy="$4"
+    local proj_setup_copilot="$5"
+    local proj_with_hooks="$6"
+    local proj_preserve_hooks="$7"
 
-  if [[ ! -d "$TARGET_PROJECT" ]]; then
-    echo "Error: Target project directory does not exist: ${TARGET_PROJECT}" >&2
-    exit 1
-  fi
+    SUMMARY_UPDATED=()
+    SUMMARY_UP_TO_DATE=()
+    SUMMARY_CUSTOMIZED=()
+    SUMMARY_PENDING=()
+    SUMMARY_PROTECTED=()
 
-  TARGET_DIR="$(normalize_path_string "$(cd "$TARGET_PROJECT" && pwd)")"
-  TARGET_PHYSICAL="$(resolve_physical_dir "$TARGET_PROJECT")"
-
-  if is_same_or_subpath "$TARGET_DIR" "$REPO_ROOT" || is_same_or_subpath "$TARGET_PHYSICAL" "$REPO_ROOT"; then
-    echo "Error: Target project '${TARGET_DIR}' points to (or inside) the agent-skills repository itself ('${REPO_ROOT}'). Specify the host project directory with --project (e.g. '..'), or use --global for user-level installation." >&2
-    exit 1
-  fi
-
-  PROJ_MODE_LABEL="Install"
-  [[ "$UPDATE_MODE" == true ]] && PROJ_MODE_LABEL="Update"
-  [[ "$DRY_RUN" == true ]] && PROJ_MODE_LABEL="Dry-Run"
-  echo ""
-  echo "Integrating into Project [${PROJ_MODE_LABEL}]: ${TARGET_DIR} (Client: ${CLIENT}, Links: ${FOLDER_TYPE})"
-
-  PROJ_KEY_HASH=$(hash_text_sha256 "$TARGET_DIR")
-  PROJ_MANIFEST_PATH="${USER_HOME}/.agent-skills-manifests/${PROJ_KEY_HASH:0:16}.json"
-  load_manifest "$PROJ_MANIFEST_PATH"
-
-  # 1. Create directory link(s): _agents for AGY, .agents for Copilot
-  if [[ "$FOLDER_TYPE" == "_agents" || "$FOLDER_TYPE" == "both" ]]; then
-    create_symlink "${TARGET_DIR}/_agents" "$REPO_ROOT"
-  fi
-  if [[ "$FOLDER_TYPE" == ".agents" || "$FOLDER_TYPE" == "both" ]]; then
-    create_symlink "${TARGET_DIR}/.agents" "$REPO_ROOT"
-  fi
-
-  HAS_GLOBAL_COPILOT_INSTR=false
-  # 2. Setup .github/copilot-instructions.md, path-specific .github/instructions/, and optional hooks
-  if [[ "$SETUP_COPILOT" == true ]]; then
-    GLOBAL_COPILOT_INSTR="${USER_HOME}/.copilot/instructions/agent-skills.instructions.md"
-    if [[ -f "$GLOBAL_COPILOT_INSTR" ]]; then
-      HAS_GLOBAL_COPILOT_INSTR=true
-      echo "  [WARN] Double-Injection Notice: Global Copilot instructions also exist at '${GLOBAL_COPILOT_INSTR}'. Copilot CLI combines global + project instructions (and AGENTS.md); toggle duplicates with '/instructions' if needed."
+    if [[ ! -d "$proj_input" ]]; then
+      echo "Error: Target project directory does not exist: ${proj_input}" >&2
+      return 1
     fi
 
-    DEST_COPILOT="${TARGET_DIR}/.github/copilot-instructions.md"
-    sync_managed_file "$DEST_COPILOT" "$(read_raw_file "$COPILOT_TEMPLATE")" ".github/copilot-instructions.md"
+    TARGET_DIR="$(normalize_path_string "$(cd "$proj_input" && pwd)")"
+    TARGET_PHYSICAL="$(resolve_physical_dir "$proj_input")"
 
-    SRC_INSTR_DIR="${REPO_ROOT}/.github/instructions"
-    if [[ -d "$SRC_INSTR_DIR" ]]; then
-      for instr_file in "${SRC_INSTR_DIR}"/*.instructions.md; do
-        [[ -f "$instr_file" ]] || continue
-        instr_name="$(basename "$instr_file")"
-        sync_managed_file "${TARGET_DIR}/.github/instructions/${instr_name}" "$(read_raw_file "$instr_file")" ".github/instructions/${instr_name}"
-      done
+    if is_same_or_subpath "$TARGET_DIR" "$REPO_ROOT" || is_same_or_subpath "$TARGET_PHYSICAL" "$REPO_ROOT"; then
+      echo "Error: Target project '${TARGET_DIR}' points to (or inside) the agent-skills repository itself ('${REPO_ROOT}'). Specify the host project directory with --project (e.g. '..'), or use --global for user-level installation." >&2
+      return 1
     fi
 
-    SRC_AGENTS_DIR="${REPO_ROOT}/.github/agents"
-    if [[ -d "$SRC_AGENTS_DIR" ]]; then
-      for agent_file in "${SRC_AGENTS_DIR}"/*.agent.md; do
-        [[ -f "$agent_file" ]] || continue
-        agent_name="$(basename "$agent_file")"
-        sync_managed_file "${TARGET_DIR}/.github/agents/${agent_name}" "$(read_raw_file "$agent_file")" ".github/agents/${agent_name}"
-      done
+    PROJ_MODE_LABEL="Install"
+    [[ "$UPDATE_MODE" == true ]] && PROJ_MODE_LABEL="Update"
+    [[ "$DRY_RUN" == true ]] && PROJ_MODE_LABEL="Dry-Run"
+    echo ""
+    echo "Integrating into Project [${PROJ_MODE_LABEL}]: ${TARGET_DIR} (Client: ${proj_client}, Links: ${proj_folder_type})"
+
+    PROJ_KEY_HASH=$(hash_text_sha256 "$TARGET_DIR")
+    PROJ_MANIFEST_PATH="${USER_HOME}/.agent-skills-manifests/${PROJ_KEY_HASH:0:16}.json"
+    load_manifest "$PROJ_MANIFEST_PATH"
+
+    # 1. Create directory link(s): _agents for AGY, .agents for Copilot
+    if [[ "$proj_folder_type" == "_agents" || "$proj_folder_type" == "both" ]]; then
+      create_symlink "${TARGET_DIR}/_agents" "$REPO_ROOT"
+    fi
+    if [[ "$proj_folder_type" == ".agents" || "$proj_folder_type" == "both" ]]; then
+      create_symlink "${TARGET_DIR}/.agents" "$REPO_ROOT"
     fi
 
-    DEST_HOOK="${TARGET_DIR}/.github/hooks/agent-skills-guard.json"
-    SRC_COPILOT_HOOK="${REPO_ROOT}/hooks/copilot-guard.json"
-    if [[ ( "$WITH_HOOKS" == true || ( ( "$UPDATE_MODE" == true || "$DRY_RUN" == true ) && -f "$DEST_HOOK" ) ) && -f "$SRC_COPILOT_HOOK" ]]; then
-      sync_managed_file "$DEST_HOOK" "$(read_raw_file "$SRC_COPILOT_HOOK")" ".github/hooks/agent-skills-guard.json"
-    fi
-  fi
+    HAS_GLOBAL_COPILOT_INSTR=false
+    # 2. Setup .github/copilot-instructions.md, path-specific .github/instructions/, and optional hooks
+    if [[ "$proj_setup_copilot" == true ]]; then
+      GLOBAL_COPILOT_INSTR="${USER_HOME}/.copilot/instructions/agent-skills.instructions.md"
+      if [[ -f "$GLOBAL_COPILOT_INSTR" ]]; then
+        HAS_GLOBAL_COPILOT_INSTR=true
+        echo "  [WARN] Double-Injection Notice: Global Copilot instructions also exist at '${GLOBAL_COPILOT_INSTR}'. Copilot CLI combines global + project instructions (and AGENTS.md); toggle duplicates with '/instructions' if needed."
+      fi
 
-  DEST_AGY_HOOK="${TARGET_DIR}/.agent/hooks.json"
-  if [[ "$SETUP_AGY" == true && ( "$WITH_HOOKS" == true || ( ( "$UPDATE_MODE" == true || "$DRY_RUN" == true ) && -f "$DEST_AGY_HOOK" ) ) ]]; then
+      DEST_COPILOT="${TARGET_DIR}/.github/copilot-instructions.md"
+      sync_managed_file "$DEST_COPILOT" "$(read_raw_file "$COPILOT_TEMPLATE")" ".github/copilot-instructions.md"
+
+      SRC_INSTR_DIR="${REPO_ROOT}/.github/instructions"
+      if [[ -d "$SRC_INSTR_DIR" ]]; then
+        for instr_file in "${SRC_INSTR_DIR}"/*.instructions.md; do
+          [[ -f "$instr_file" ]] || continue
+          instr_name="$(basename "$instr_file")"
+          sync_managed_file "${TARGET_DIR}/.github/instructions/${instr_name}" "$(read_raw_file "$instr_file")" ".github/instructions/${instr_name}"
+        done
+      fi
+
+      SRC_AGENTS_DIR="${REPO_ROOT}/.github/agents"
+      if [[ -d "$SRC_AGENTS_DIR" ]]; then
+        for agent_file in "${SRC_AGENTS_DIR}"/*.agent.md; do
+          [[ -f "$agent_file" ]] || continue
+          agent_name="$(basename "$agent_file")"
+          sync_managed_file "${TARGET_DIR}/.github/agents/${agent_name}" "$(read_raw_file "$agent_file")" ".github/agents/${agent_name}"
+        done
+      fi
+
+      DEST_HOOK="${TARGET_DIR}/.github/hooks/agent-skills-guard.json"
+      SRC_COPILOT_HOOK="${REPO_ROOT}/hooks/copilot-guard.json"
+      if [[ ( "$proj_with_hooks" == true || ( ( "$UPDATE_MODE" == true || "$DRY_RUN" == true ) && -f "$DEST_HOOK" ) ) && -f "$SRC_COPILOT_HOOK" ]]; then
+        sync_managed_file "$DEST_HOOK" "$(read_raw_file "$SRC_COPILOT_HOOK")" ".github/hooks/agent-skills-guard.json"
+      fi
+    fi
+
+    DEST_AGY_HOOK="${TARGET_DIR}/.agent/hooks.json"
+    if [[ "$proj_setup_agy" == true && ( "$proj_with_hooks" == true || ( ( "$UPDATE_MODE" == true || "$DRY_RUN" == true ) && -f "$DEST_AGY_HOOK" ) ) ]]; then
     OS_UNAME="$(uname -s 2>/dev/null || echo "")"
     if [[ "$OS_UNAME" =~ ^(MINGW|MSYS|CYGWIN) && -f "${REPO_ROOT}/hooks/agy-guard.json" ]]; then
       AGY_PROJ_CONTENT="$(read_raw_file "${REPO_ROOT}/hooks/agy-guard.json")"
@@ -778,19 +1019,126 @@ EOF
     fi
   fi
 
-  save_manifest "$PROJ_MANIFEST_PATH"
+    save_manifest "$PROJ_MANIFEST_PATH"
 
-  echo ""
-  echo "Project Integration Complete!"
-  if [[ "$FOLDER_TYPE" == "_agents" || "$FOLDER_TYPE" == "both" ]]; then
-    echo "  - Antigravity (AGY): Discovers skills via _agents/skills and rules via _agents/rules"
+    if [[ "$DRY_RUN" != true ]]; then
+      upsert_project_registry "$EFFECTIVE_REGISTRY_PATH" "$TARGET_PHYSICAL" "$proj_client" "$proj_folder_type" "$proj_with_hooks" "$proj_preserve_hooks"
+    fi
+
+    echo ""
+    echo "Project Integration Complete!"
+    if [[ "$proj_folder_type" == "_agents" || "$proj_folder_type" == "both" ]]; then
+      echo "  - Antigravity (AGY): Discovers skills via _agents/skills and rules via _agents/rules"
+    fi
+    if [[ "$proj_folder_type" == ".agents" || "$proj_folder_type" == "both" ]]; then
+      echo "  - GitHub Copilot: Discovers skills via .agents/skills and instructions via .github/copilot-instructions.md"
+    fi
+    HAS_PROJ_AGENTS_MD=false
+    [[ -f "${TARGET_DIR}/AGENTS.md" ]] && HAS_PROJ_AGENTS_MD=true
+    DOUBLE_INJ="false"
+    [[ "$HAS_GLOBAL_COPILOT_INSTR" == true || "$HAS_PROJ_AGENTS_MD" == true ]] && DOUBLE_INJ="true"
+    SETUP_AGY="$proj_setup_agy"
+    SETUP_COPILOT="$proj_setup_copilot"
+    print_setup_summary "Project" "$TARGET_DIR" "$DOUBLE_INJ" ""
+  }
+
+  if [[ "$UPDATE_MODE" == true && "$TARGET_PROJECT_EXPLICIT" != true ]]; then
+    REG_TSV="${MANIFEST_TMP_DIR}/multi_reg.tsv"
+    read_registry_tsv "$EFFECTIVE_REGISTRY_PATH" "$REG_TSV"
+    if [[ ! -s "$REG_TSV" ]]; then
+      echo ""
+      echo "No registered projects found in registry: ${EFFECTIVE_REGISTRY_PATH}"
+      exit 0
+    fi
+    show_project_registry "$EFFECTIVE_REGISTRY_PATH"
+
+    REG_PATHS=()
+    REG_CLIENTS=()
+    REG_FTYPES=()
+    REG_HOOKS=()
+    while IFS=$'\t' read -r rp rc rf rh _rlu; do
+      REG_PATHS+=("$rp")
+      REG_CLIENTS+=("$rc")
+      REG_FTYPES+=("$rf")
+      REG_HOOKS+=("$rh")
+    done < "$REG_TSV"
+
+    TOTAL_REG=${#REG_PATHS[@]}
+    SELECTED_INDICES=()
+    if [[ "$ALL_PROJECTS" == true ]]; then
+      for ((i=0; i<TOTAL_REG; i++)); do
+        SELECTED_INDICES+=("$i")
+      done
+    else
+      echo ""
+      printf "Enter project numbers to update (comma-separated, e.g. 1,2) or 'all' (empty to cancel): "
+      IFS= read -r SELECTION_INPUT || true
+      SELECTION_TRIM="$(printf '%s' "$SELECTION_INPUT" | tr -d '[:space:]')"
+      if [[ -z "$SELECTION_TRIM" ]]; then
+        echo "Cancelled."
+        exit 0
+      fi
+      SELECTION_LOWER="$(printf '%s' "$SELECTION_TRIM" | tr '[:upper:]' '[:lower:]')"
+      if [[ "$SELECTION_LOWER" == "all" ]]; then
+        for ((i=0; i<TOTAL_REG; i++)); do
+          SELECTED_INDICES+=("$i")
+        done
+      else
+        IFS=',' read -ra TOKENS <<< "$SELECTION_TRIM"
+        for tok in "${TOKENS[@]}"; do
+          [[ -z "$tok" ]] && continue
+          if ! [[ "$tok" =~ ^[0-9]+$ ]] || [[ "$tok" -lt 1 || "$tok" -gt "$TOTAL_REG" ]]; then
+            echo "Error: Invalid project selection '${tok}'. Expected 1..${TOTAL_REG} or 'all'." >&2
+            exit 1
+          fi
+          SELECTED_INDICES+=("$((tok - 1))")
+        done
+      fi
+    fi
+
+    MISSING_SEEN=0
+    for idx in "${SELECTED_INDICES[@]}"; do
+      rp="${REG_PATHS[$idx]}"
+      rc="${REG_CLIENTS[$idx]}"
+      rf="${REG_FTYPES[$idx]}"
+      rh="${REG_HOOKS[$idx]}"
+      if [[ ! -d "$rp" ]]; then
+        MISSING_SEEN=$((MISSING_SEEN + 1))
+        echo ""
+        echo "  [WARN] Skipping missing project path: ${rp}" >&2
+        continue
+      fi
+      resolve_client_settings "$rc" "$rf" "true" "true" "false"
+      run_project_integration "$rp" "$rc" "$FOLDER_TYPE" "$SETUP_AGY" "$SETUP_COPILOT" "$rh" "true"
+    done
+
+    ALL_MISSING=0
+    for rp in "${REG_PATHS[@]}"; do
+      [[ -d "$rp" ]] || ALL_MISSING=$((ALL_MISSING + 1))
+    done
+    if [[ "$ALL_MISSING" -gt 0 ]]; then
+      if [[ "$PRUNE_MODE" == true ]]; then
+        prune_project_registry "$EFFECTIVE_REGISTRY_PATH"
+      elif [[ "$ALL_PROJECTS" != true && "$MISSING_SEEN" -gt 0 ]]; then
+        echo ""
+        printf "Remove %d stale missing entry(ies) from registry? [y/N]: " "$ALL_MISSING"
+        IFS= read -r PRUNE_ANS || true
+        PRUNE_LOWER="$(printf '%s' "$PRUNE_ANS" | tr '[:upper:]' '[:lower:]')"
+        if [[ "$PRUNE_LOWER" == "y" || "$PRUNE_LOWER" == "yes" ]]; then
+          prune_project_registry "$EFFECTIVE_REGISTRY_PATH"
+        fi
+      fi
+    fi
+  elif [[ "$PRUNE_MODE" == true && "$TARGET_PROJECT_EXPLICIT" != true ]]; then
+    prune_project_registry "$EFFECTIVE_REGISTRY_PATH"
+  else
+    if [[ -z "$TARGET_PROJECT" ]]; then
+      TARGET_PROJECT="$(pwd)"
+    fi
+    PRESERVE_HOOKS=false
+    if [[ "$UPDATE_MODE" == true && "$WITH_HOOKS_EXPLICIT" != true ]]; then
+      PRESERVE_HOOKS=true
+    fi
+    run_project_integration "$TARGET_PROJECT" "$CLIENT" "$FOLDER_TYPE" "$SETUP_AGY" "$SETUP_COPILOT" "$WITH_HOOKS" "$PRESERVE_HOOKS"
   fi
-  if [[ "$FOLDER_TYPE" == ".agents" || "$FOLDER_TYPE" == "both" ]]; then
-    echo "  - GitHub Copilot: Discovers skills via .agents/skills and instructions via .github/copilot-instructions.md"
-  fi
-  HAS_PROJ_AGENTS_MD=false
-  [[ -f "${TARGET_DIR}/AGENTS.md" ]] && HAS_PROJ_AGENTS_MD=true
-  DOUBLE_INJ="false"
-  [[ "$HAS_GLOBAL_COPILOT_INSTR" == true || "$HAS_PROJ_AGENTS_MD" == true ]] && DOUBLE_INJ="true"
-  print_setup_summary "Project" "$TARGET_DIR" "$DOUBLE_INJ" ""
 fi

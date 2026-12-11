@@ -2164,6 +2164,63 @@ $agentsLen64 = (Get-Item (Join-Path $repoRoot "AGENTS.md")).Length
 $subLen64 = (Get-Item (Join-Path $repoRoot "rules\subagents.md")).Length
 Assert-Condition ($agentsLen64 -le 18500 -and $subLen64 -le 18500) "FEAT-CLI-003 AC-6: Frozen Prefix byte budgets respected (AGENTS.md=$agentsLen64 B, subagents.md=$subLen64 B <= 18500 B)" "Byte budget exceeded: AGENTS.md=$agentsLen64 B, subagents.md=$subLen64 B"
 
+# 65. Validating FEAT-TOOL-006 Central Project Registry & Multi-Project Setup Updates
+Write-Host "`n65. Validating FEAT-TOOL-006 Central Project Registry & Multi-Project Setup Updates..." -ForegroundColor Yellow
+$tempReg65 = Join-Path ([System.IO.Path]::GetTempPath()) ("reg65-" + [guid]::NewGuid().ToString("N"))
+$home65 = Join-Path $tempReg65 "home"
+$projA65 = Join-Path $tempReg65 "projA"
+$projB65 = Join-Path $tempReg65 "projB"
+$projDry65 = Join-Path $tempReg65 "projDry"
+$regFile65 = Join-Path $tempReg65 "custom-registry\projects.json"
+New-Item -ItemType Directory -Path $home65, $projA65, $projB65, $projDry65 -Force | Out-Null
+try {
+    $setupPs1Path65 = Join-Path $repoRoot "scripts\setup-agent-skills.ps1"
+    # AC-1: -DryRun and -Global must not write to projects.json; project setup auto-registers & upserts
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1Path65 -TargetProject $projDry65 -Client copilot -DryRun -UserHome $home65 -RegistryPath $regFile65 | Out-Null
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1Path65 -Global -Client copilot -UserHome $home65 -RegistryPath $regFile65 -Force | Out-Null
+    $noRegAfterDryAndGlobal65 = (-not (Test-Path $regFile65))
+
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1Path65 -TargetProject $projA65 -Client copilot -UserHome $home65 -RegistryPath $regFile65 | Out-Null
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1Path65 -TargetProject $projB65 -Client agy -WithHooks -UserHome $home65 -RegistryPath $regFile65 | Out-Null
+    & $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1Path65 -TargetProject $projA65 -Client copilot -Update -UserHome $home65 -RegistryPath $regFile65 | Out-Null
+
+    $regJson65 = Get-Content -LiteralPath $regFile65 -Raw -Encoding UTF8 | ConvertFrom-Json
+    $ac1Ok65 = ($noRegAfterDryAndGlobal65 -and $regJson65.version -eq 1 -and $regJson65.projects.Count -eq 2 -and ($regJson65.projects[0].client -eq "copilot") -and ($regJson65.projects[1].with_hooks -eq $true) -and (-not (Test-Path (Join-Path $projA65 "projects.json"))))
+    Assert-Condition $ac1Ok65 "FEAT-TOOL-006 AC-1: setup-agent-skills.ps1 auto-registers & upserts projects without -DryRun/-Global pollution" "noReg=$noRegAfterDryAndGlobal65 count=$($regJson65.projects.Count)"
+
+    # AC-2: -ListProjects displays index, path, settings, exists/missing without modifying registry
+    $utf8NoBom65 = New-Object System.Text.UTF8Encoding($false)
+    $regRawBefore65 = [System.IO.File]::ReadAllText($regFile65, $utf8NoBom65)
+    $listOut65 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1Path65 -ListProjects -RegistryPath $regFile65 2>&1) -join "`n"
+    $regRawAfter65 = [System.IO.File]::ReadAllText($regFile65, $utf8NoBom65)
+    $ac2Ok65 = (($listOut65 -match '\[1\]') -and ($listOut65 -match '\[2\]') -and ($listOut65 -match '\[exists\]') -and ($listOut65 -match 'client=copilot') -and ($listOut65 -match 'with_hooks=true') -and ($regRawBefore65 -eq $regRawAfter65))
+    Assert-Condition $ac2Ok65 "FEAT-TOOL-006 AC-2: -ListProjects displays numbered projects and live existence status read-only" "listOut65=$listOut65"
+
+    # AC-3: -Update -All updates all registered projects with -DryRun and -Force (.bak) semantics
+    $copFileA65 = Join-Path $projA65 ".github\copilot-instructions.md"
+    [System.IO.File]::WriteAllText($copFileA65, "# Customized in A`r`n", $utf8NoBom65)
+    $dryAllOut65 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1Path65 -Update -All -Force -DryRun -UserHome $home65 -RegistryPath $regFile65 2>&1) -join "`n"
+    $noBakAfterDry65 = (-not (Test-Path "$copFileA65.bak"))
+    $updAllOut65 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1Path65 -Update -All -Force -UserHome $home65 -RegistryPath $regFile65 2>&1) -join "`n"
+    $hasBakAfterForce65 = (Test-Path "$copFileA65.bak")
+    $ac3Ok65 = (($dryAllOut65 -match 'Dry-Run') -and $noBakAfterDry65 -and ($updAllOut65 -match 'BACKUP') -and $hasBakAfterForce65)
+    Assert-Condition $ac3Ok65 "FEAT-TOOL-006 AC-3: -Update -All updates all projects while preserving -DryRun and -Force (.bak)" "noBakAfterDry=$noBakAfterDry65 hasBakAfterForce=$hasBakAfterForce65"
+
+    # AC-4: Missing project guardrail + -Prune (no-op under -DryRun)
+    Remove-SafeReparsePoint (Join-Path $projB65 "_agents")
+    Remove-Item -LiteralPath $projB65 -Recurse -Force
+    $missDryOut65 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1Path65 -Update -All -Prune -DryRun -UserHome $home65 -RegistryPath $regFile65 2>&1) -join "`n"
+    $countBeforePrune65 = (Get-Content -LiteralPath $regFile65 -Raw -Encoding UTF8 | ConvertFrom-Json).projects.Count
+    $missPruneOut65 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1Path65 -Update -All -Prune -UserHome $home65 -RegistryPath $regFile65 2>&1) -join "`n"
+    $countAfterPrune65 = (Get-Content -LiteralPath $regFile65 -Raw -Encoding UTF8 | ConvertFrom-Json).projects.Count
+    $ac4Ok65 = (($missDryOut65 -match 'Skipping missing project path') -and ($missDryOut65 -match 'DRY-RUN: PRUNE') -and ($countBeforePrune65 -eq 2) -and ($missPruneOut65 -match '\[PRUNED\]') -and ($countAfterPrune65 -eq 1))
+    Assert-Condition $ac4Ok65 "FEAT-TOOL-006 AC-4: Missing project skips safely and -Prune removes stale entries (no-op under -DryRun)" "before=$countBeforePrune65 after=$countAfterPrune65"
+} finally {
+    Remove-SafeReparsePoint (Join-Path $projA65 ".agents")
+    Remove-SafeReparsePoint (Join-Path $projB65 "_agents")
+    if (Test-Path $tempReg65) { Remove-Item -LiteralPath $tempReg65 -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
 Write-Host "Test Suite Summary" -ForegroundColor Cyan

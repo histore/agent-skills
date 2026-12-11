@@ -378,3 +378,27 @@ bash ./.agents/scripts/calculate-semver.sh
 | **i18n Key Parity** | `/ask-contract-specialist` (`./_agents/scripts/audit-i18n.ps1`) | `pwsh -NoProfile -File ./.agents/scripts/audit-i18n.ps1` |
 | **Next SemVer Tag** | `/ask-release-manager` (`./_agents/scripts/calculate-semver.ps1`) | `pwsh -NoProfile -File ./.agents/scripts/calculate-semver.ps1` |
 | **Skillset Audit** | `/ask-skill-auditor` (`./_agents/scripts/test-skills.ps1`) | `Consult .agents/skills/ask-skill-auditor/SKILL.md` |
+| **Multi-Project Update** | `pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -Update -All` | `./scripts/setup-agent-skills.sh --update --all` |
+
+---
+
+## 12. Multi-Project Registry & Batch Updates
+
+Every project-level [`scripts/setup-agent-skills.ps1`](scripts/setup-agent-skills.ps1) / [`scripts/setup-agent-skills.sh`](scripts/setup-agent-skills.sh) run (without `-DryRun` / `-Global`) automatically registers the host project in `~/.config/agent-skills/projects.json` (overridable via `-RegistryPath` / `--registry-path` or `AGENT_SKILLS_REGISTRY_PATH`):
+
+```powershell
+# Inspect registered projects and live on-disk status (read-only)
+pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -ListProjects
+
+# Interactive multi-project update (prompts for project indices or 'all')
+pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -Update
+
+# Non-interactive batch update across all registered projects, pruning stale paths
+pwsh -NoProfile -File ./scripts/setup-agent-skills.ps1 -Update -All -Prune
+```
+
+```bash
+# Bash / Linux / macOS equivalent
+./scripts/setup-agent-skills.sh --list-projects
+./scripts/setup-agent-skills.sh --update --all --prune
+```
