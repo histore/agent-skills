@@ -42,6 +42,9 @@ param(
     [string]$SpecId,
 
     [Parameter(Mandatory = $false)]
+    [switch]$Bugfix,
+
+    [Parameter(Mandatory = $false)]
     [switch]$RecordTelemetry,
 
     [Parameter(Mandatory = $false)]
@@ -156,7 +159,7 @@ $isGitRepo = $false
 try {
     if ((git -C $ProjectRoot rev-parse --is-inside-work-tree 2>$null) -eq "true") {
         $isGitRepo = $true
-        $gitStatus = git -C $ProjectRoot status --porcelain 2>$null
+        $gitStatus = git -C $ProjectRoot status --porcelain -uall 2>$null
         if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($gitStatus)) {
             $wtSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($line in ($gitStatus -split "`r?`n")) {
@@ -219,6 +222,29 @@ if ($stackInfo.stack -ne "unknown") {
 }
 
 # 3. Consolidated Guardrails & Clean Architecture Check (in-process across working-tree changes, zero extra tool roundtrips)
+function Resolve-GovernanceStrictness {
+    param([string]$Root)
+    $lintCfgPath = Join-Path $Root ".agent-lint.json"
+    if (Test-Path $lintCfgPath -PathType Leaf) {
+        try {
+            $lintCfg = Get-Content -Path $lintCfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($lintCfg.governance_strictness) {
+                switch -Regex (([string]$lintCfg.governance_strictness).Trim()) {
+                    '^(?i)enterprise$' { return "Enterprise" }
+                    '^(?i)standard$'   { return "Standard" }
+                    '^(?i)legacy$'     { return "Legacy" }
+                    '^(?i)prototype$'  { return "Prototype" }
+                }
+            }
+        } catch {}
+    }
+    if ((Test-Path (Join-Path $Root "docs\features") -PathType Container) -or (Test-Path (Join-Path $Root "REQUIREMENTS.md") -PathType Leaf)) {
+        return "Standard"
+    }
+    return "Legacy"
+}
+
+$governanceStrictness = Resolve-GovernanceStrictness -Root $ProjectRoot
 $guardrailsSuccess = $true
 if ($buildSuccess -and $testSuccess -and $lintSuccess -and -not $SkipGuardrails) {
     if (-not $bypassedNoCode -and $stackInfo.support_level -eq "partial" -and $stackInfo.support_gaps -and $stackInfo.support_gaps.Count -gt 0) {
@@ -336,6 +362,7 @@ if ($buildSuccess -and $testSuccess -and $lintSuccess -and -not $SkipGuardrails)
 
     # 3b. Diff-Size & No-Test-Delta Guardrails (FEAT-GOV-002 AC-3 + Zero-Token TDD delta check)
     $testPathPattern = '(?i)((^|[\\/])(tests?|androidTest|commonTest|jvmTest|desktopTest|androidUnitTest|androidInstrumentedTest|iosTest|jsTest|wasmJsTest|nativeTest|specs?|__tests__|evals)[\\/]|(test|spec)\.[a-z0-9]+$|Test\.(kt|java|cpp|cc|cxx|cs)$|tst_.*\.(cpp|qml)$|_test\.[a-z0-9]+$|eval-cases\.json$|test-skills\.(ps1|sh)$)'
+    $changedProdCode = @()
     if (-not $bypassedNoCode -and $wtFiles.Count -gt 0) {
         $codeExtSimple = '\.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|c|cpp|cc|cxx|h|hpp|hxx|qml|swift|rb|php|scala|dart|zig|ps1|psm1|sh)$'
         $changedProdCode = @($wtFiles | Where-Object { $_ -match $codeExtSimple -and $_ -notmatch $testPathPattern })
@@ -367,12 +394,75 @@ if ($buildSuccess -and $testSuccess -and $lintSuccess -and -not $SkipGuardrails)
         } catch {}
     }
 
+    # 3b-spec. Deterministic Spec-First Gate (FEAT-GOV-003 AC-3 & AC-5)
+    $wtRelSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($wf in $wtFiles) { [void]$wtRelSet.Add($wf.Replace('\', '/')) }
+    if ($guardrailsSuccess -and -not $bypassedNoCode -and $changedProdCode.Count -gt 0) {
+        $hasSpecCoverage = [bool]$Bugfix
+        $featuresDirGate = Join-Path $ProjectRoot "docs\features"
+        if (-not $hasSpecCoverage -and (Test-Path $featuresDirGate -PathType Container)) {
+            $featCandidates = Get-ChildItem -Path $featuresDirGate -Filter "FEAT-*.md" -File -ErrorAction SilentlyContinue
+            foreach ($fc in $featCandidates) {
+                $rawFc = Get-Content -Path $fc.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+                if ($SpecId) {
+                    if (($rawFc -notmatch "(?m)^id:\s*$([regex]::Escape($SpecId))\b") -and ($fc.Name -notlike "${SpecId}*")) { continue }
+                }
+                if ($rawFc -match '(?m)^status:\s*(APPROVED|IN_PROGRESS)\b') {
+                    $hasSpecCoverage = $true
+                    break
+                }
+                $relFc = $fc.FullName.Substring($ProjectRoot.Length).TrimStart('\', '/').Replace('\', '/')
+                if ($wtRelSet.Contains($relFc) -and ($rawFc -match '(?m)^status:\s*IMPLEMENTED\b')) {
+                    $headFc = if ($isGitRepo) { (& git -C $ProjectRoot show "HEAD:$relFc" 2>$null) -join "`n" } else { "" }
+                    if ([string]::IsNullOrWhiteSpace($headFc) -or ($headFc -notmatch '(?m)^status:\s*(IMPLEMENTED|VERIFIED|DEPRECATED)\b')) {
+                        $hasSpecCoverage = $true
+                        break
+                    }
+                }
+            }
+        }
+        if (-not $hasSpecCoverage) {
+            $reqFiles = [System.Collections.Generic.List[string]]::new()
+            $rootReqFile = Join-Path $ProjectRoot "REQUIREMENTS.md"
+            if (Test-Path $rootReqFile -PathType Leaf) { $reqFiles.Add($rootReqFile) }
+            $reqModDir = Join-Path $ProjectRoot "docs\requirements"
+            if (Test-Path $reqModDir -PathType Container) {
+                Get-ChildItem -Path $reqModDir -Recurse -Filter "*.md" -File -ErrorAction SilentlyContinue | ForEach-Object { $reqFiles.Add($_.FullName) }
+            }
+            foreach ($rf in $reqFiles) {
+                $reqRaw = Get-Content -Path $rf -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+                if (-not $reqRaw -or ($reqRaw -notmatch '\bREQ-[A-Za-z0-9_]+-\d+\b')) { continue }
+                if ($reqRaw -match '(?i)(Status\**:\s*`?IN_PROGRESS`?|\|\s*IN_PROGRESS\s*\|)') {
+                    $hasSpecCoverage = $true
+                    break
+                }
+                $relReq = $rf.Substring($ProjectRoot.Length).TrimStart('\', '/').Replace('\', '/')
+                if ($wtRelSet.Contains($relReq)) {
+                    $reqDiff = if ($isGitRepo) { (& git -C $ProjectRoot diff HEAD -- $relReq 2>$null) -join "`n" } else { "" }
+                    $addedReqLines = (($reqDiff -split "`r?`n") | Where-Object { $_ -match '^\+[^+]' }) -join "`n"
+                    $deltaText = if ([string]::IsNullOrWhiteSpace($addedReqLines)) { $reqRaw } else { $addedReqLines }
+                    if ($deltaText -match '(?i)\b(IN_PROGRESS|IMPLEMENTED)\b' -or ($deltaText -match '\bREQ-[A-Za-z0-9_]+-\d+\b' -and $deltaText -match '(?i)\bAPPROVED\b')) {
+                        $hasSpecCoverage = $true
+                        break
+                    }
+                }
+            }
+        }
+        if (-not $hasSpecCoverage) {
+            if ($governanceStrictness -in @("Legacy", "Prototype")) {
+                $warnings.Add("[SpecMissing] Executable production code modified ($($changedProdCode.Count) file(s)) without an active APPROVED/IN_PROGRESS FEAT-*.md, IN_PROGRESS/IMPLEMENTED REQ-* delta, or -Bugfix.")
+            } else {
+                $guardrailsSuccess = $false
+                $failedStep = "SpecFirstGate"
+                $failureLogs.Add("[SpecFirstGate] Governed repository ($governanceStrictness): executable production code modified ($($changedProdCode.Count) file(s)) without an active APPROVED/IN_PROGRESS FEAT-*.md, IN_PROGRESS/IMPLEMENTED REQ-* delta, or -Bugfix.")
+            }
+        }
+    }
+
     # 3c. AC-* Traceability Check (Scoped to IN_PROGRESS specs, working-tree-modified APPROVED specs, or explicit -SpecId)
     if ($guardrailsSuccess -and -not $bypassedNoCode) {
         $featuresDir = Join-Path $ProjectRoot "docs\features"
         if (Test-Path $featuresDir) {
-            $wtRelSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-            foreach ($wf in $wtFiles) { [void]$wtRelSet.Add($wf.Replace('\', '/')) }
             $activeSpecs = Get-ChildItem -Path $featuresDir -Filter "FEAT-*.md" -File -ErrorAction SilentlyContinue | Where-Object {
                 $rawSpec = Get-Content -Path $_.FullName -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
                 $relSpecPath = $_.FullName.Substring($ProjectRoot.Length).TrimStart('\', '/').Replace('\', '/')
@@ -434,6 +524,7 @@ if ($RecordTelemetry) {
 $result = [ordered]@{
     status = if ($overallPass) { "pass" } else { "fail" }
     failed_step = $failedStep
+    governance_strictness = $governanceStrictness
     duration_ms = $sw.ElapsedMilliseconds
     bypassed_code_gate = $bypassedNoCode
     errors = @(if (-not $overallPass) { $failureLogs.ToArray() })

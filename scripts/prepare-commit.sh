@@ -14,6 +14,8 @@ FIX_EOL=false
 FORMAT_FIX=false
 FORCE_NORMALIZE=false
 DIRECT_MODE=false
+BUGFIX=false
+SKIP_DOC_SYNC=false
 RECORD_TELEMETRY=false
 JSON_OUTPUT=false
 
@@ -42,6 +44,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --direct)
       DIRECT_MODE=true
+      shift
+      ;;
+    --bugfix)
+      BUGFIX=true
+      shift
+      ;;
+    --skip-doc-sync)
+      SKIP_DOC_SYNC=true
       shift
       ;;
     --record-telemetry)
@@ -550,6 +560,68 @@ EOF
   fi
 fi
 
+resolve_governance_strictness() {
+  local root="$1"
+  local cfg="${root}/.agent-lint.json"
+  if [[ -f "$cfg" ]]; then
+    local raw_val=""
+    if [[ -n "$PY_BIN" ]]; then
+      raw_val=$("$PY_BIN" -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print(str(d.get("governance_strictness","")).strip())' "$cfg" 2>/dev/null || true)
+    else
+      raw_val=$(grep -oE '"governance_strictness"[[:space:]]*:[[:space:]]*"[^"]*"' "$cfg" 2>/dev/null | head -n 1 | sed -E 's/.*"([^"]*)"$/\1/' || true)
+    fi
+    case "$(printf '%s' "$raw_val" | tr '[:upper:]' '[:lower:]')" in
+      enterprise) echo "Enterprise"; return ;;
+      standard)   echo "Standard"; return ;;
+      legacy)     echo "Legacy"; return ;;
+      prototype)  echo "Prototype"; return ;;
+    esac
+  fi
+  if [[ -d "${root}/docs/features" || -f "${root}/REQUIREMENTS.md" ]]; then
+    echo "Standard"
+  else
+    echo "Legacy"
+  fi
+}
+
+GOVERNANCE_STRICTNESS=$(resolve_governance_strictness "$REPO_ROOT")
+WARNINGS=()
+DOC_SYNC_REQUIRED=false
+DOC_SYNC_STATUS="pass"
+PROD_CODE_COUNT=0
+HAS_DOC_SYNC=false
+for f in "${HOST_FILES[@]:-}"; do
+  [[ -z "$f" ]] && continue
+  if [[ "$f" =~ \.(rs|cs|fs|ts|tsx|js|jsx|mjs|cjs|py|go|java|kt|kts|gradle|c|cpp|cc|cxx|h|hpp|hxx|qml|qrc|ui|swift|rb|php|scala|dart|zig|sql|ps1|psm1|psd1|sh|bash|bat|cmd)$ ]]; then
+    if [[ ! "$f" =~ (^|/)(tests?|androidTest|commonTest|jvmTest|desktopTest|androidUnitTest|androidInstrumentedTest|iosTest|jsTest|wasmJsTest|nativeTest|specs?|__tests__|evals)/ ]] && \
+       [[ ! "$f" =~ ((test|spec)\.[a-zA-Z0-9]+$|Test\.(kt|java|cpp|cc|cxx|cs)$|tst_.*\.(cpp|qml)$|_test\.[a-zA-Z0-9]+$|eval-cases\.json$|test-skills\.(ps1|sh)$) ]]; then
+      PROD_CODE_COUNT=$(( PROD_CODE_COUNT + 1 ))
+    fi
+  fi
+  shopt -s nocasematch
+  if [[ "$f" =~ ^(docs/features/FEAT-.*\.md|docs/ROADMAP\.md|REQUIREMENTS\.md|docs/requirements/.*\.md|ARCHITECTURE\.md|docs/architecture/.*\.md)$ ]]; then
+    HAS_DOC_SYNC=true
+  fi
+  shopt -u nocasematch
+done
+
+if [[ $PROD_CODE_COUNT -gt 0 ]]; then
+  if [[ "$BUGFIX" == "true" ]]; then
+    DOC_SYNC_STATUS="bypassed_bugfix"
+  elif [[ "$SKIP_DOC_SYNC" == "true" ]]; then
+    DOC_SYNC_STATUS="skipped"
+  elif [[ "$HAS_DOC_SYNC" != "true" ]]; then
+    if [[ "$GOVERNANCE_STRICTNESS" == "Legacy" || "$GOVERNANCE_STRICTNESS" == "Prototype" ]]; then
+      DOC_SYNC_STATUS="missing_warning"
+      WARNINGS+=("[DocSyncMissing] Executable production code modified (${PROD_CODE_COUNT} file(s)) without corresponding doc update (docs/features/FEAT-*.md, docs/ROADMAP.md, REQUIREMENTS.md, docs/requirements/, or ARCHITECTURE.md/docs/architecture/).")
+    else
+      DOC_SYNC_REQUIRED=true
+      DOC_SYNC_STATUS="required"
+      GUARDRAIL_ERRORS+=("[DocSyncRequired] Governed repository (${GOVERNANCE_STRICTNESS}): executable production code modified (${PROD_CODE_COUNT} file(s)) without updating docs/features/FEAT-*.md, docs/ROADMAP.md, REQUIREMENTS.md, docs/requirements/, or ARCHITECTURE.md/docs/architecture/. Update specs/docs or pass --bugfix / --skip-doc-sync.")
+    fi
+  fi
+fi
+
 STATUS="ready"
 if [[ ${#HOST_FILES[@]} -eq 0 && ${#REVERTED_WS_FILES[@]} -gt 0 ]]; then
   STATUS="clean"
@@ -559,12 +631,15 @@ elif [[ "$GUARDRAILS_STATUS" == "fail" || "$ARCH_STATUS" == "fail" || "$FORMAT_S
   STATUS="fail"
 elif [[ ${#WS_ONLY_FILES[@]} -gt 0 || ${#AMBIGUOUS_FILES[@]} -gt 0 || ${#CRLF_FILES[@]} -gt 0 ]]; then
   STATUS="needs_decision"
+elif [[ "$DOC_SYNC_REQUIRED" == "true" ]]; then
+  STATUS="doc_sync_required"
 fi
 
 case "$STATUS" in
   clean) NEXT_STEP="nothing_to_commit_whitespace_reverted" ;;
   no_changes) NEXT_STEP="nothing_to_commit" ;;
   needs_decision) NEXT_STEP="ask_user_normalization" ;;
+  doc_sync_required) NEXT_STEP="update_specs_or_architecture_docs" ;;
   fail) NEXT_STEP="resolve_format_or_guardrail_errors" ;;
   ready) NEXT_STEP=$([[ "$DIRECT_MODE" == "true" ]] && echo "execute_commit" || echo "present_commit_message") ;;
 esac
@@ -648,7 +723,8 @@ if [[ "$JSON_OUTPUT" == "true" ]]; then
   submod_json=$(json_array "${SUBMODULE_FILES[@]:-}")
   fmt_err_json=$(json_array "${FORMAT_ERRORS[@]:-}")
   err_json=$(json_array "${GUARDRAIL_ERRORS[@]:-}")
-  echo "{\"status\":\"$STATUS\",\"mode\":\"$MODE_NAME\",\"target_eol\":\"$DEFAULT_TARGET_EOL\",\"next_step\":\"$NEXT_STEP\",\"host_files\":$host_json,\"host_files_count\":${#HOST_FILES[@]},\"reverted_whitespace_files\":$rev_ws_json,\"reverted_whitespace_count\":${#REVERTED_WS_FILES[@]},\"normalized_files\":$norm_json,\"normalized_count\":${#NORMALIZED_FILES[@]},\"whitespace_only_files\":$ws_json,\"whitespace_only_count\":${#WS_ONLY_FILES[@]},\"eol_files\":$eol_json,\"eol_count\":${#CRLF_FILES[@]},\"crlf_files\":$eol_json,\"crlf_count\":${#CRLF_FILES[@]},\"ambiguous_files\":$ambig_json,\"ambiguous_count\":${#AMBIGUOUS_FILES[@]},\"submodule_files\":$submod_json,\"submodule_count\":${#SUBMODULE_FILES[@]},\"format_status\":\"$FORMAT_STATUS\",\"format_check\":{\"status\":\"$FORMAT_STATUS\",\"command\":\"$escaped_fmt_cmd\",\"can_auto_format\":$can_auto_fmt,\"errors\":$fmt_err_json},\"guardrails_status\":\"$GUARDRAILS_STATUS\",\"arch_status\":\"$ARCH_STATUS\",\"errors\":$err_json,\"suggested_commit_message\":\"$escaped_commit\"}"
+  warn_json=$(json_array "${WARNINGS[@]:-}")
+  echo "{\"status\":\"$STATUS\",\"mode\":\"$MODE_NAME\",\"target_eol\":\"$DEFAULT_TARGET_EOL\",\"next_step\":\"$NEXT_STEP\",\"host_files\":$host_json,\"host_files_count\":${#HOST_FILES[@]},\"reverted_whitespace_files\":$rev_ws_json,\"reverted_whitespace_count\":${#REVERTED_WS_FILES[@]},\"normalized_files\":$norm_json,\"normalized_count\":${#NORMALIZED_FILES[@]},\"whitespace_only_files\":$ws_json,\"whitespace_only_count\":${#WS_ONLY_FILES[@]},\"eol_files\":$eol_json,\"eol_count\":${#CRLF_FILES[@]},\"crlf_files\":$eol_json,\"crlf_count\":${#CRLF_FILES[@]},\"ambiguous_files\":$ambig_json,\"ambiguous_count\":${#AMBIGUOUS_FILES[@]},\"submodule_files\":$submod_json,\"submodule_count\":${#SUBMODULE_FILES[@]},\"format_status\":\"$FORMAT_STATUS\",\"format_check\":{\"status\":\"$FORMAT_STATUS\",\"command\":\"$escaped_fmt_cmd\",\"can_auto_format\":$can_auto_fmt,\"errors\":$fmt_err_json},\"guardrails_status\":\"$GUARDRAILS_STATUS\",\"arch_status\":\"$ARCH_STATUS\",\"governance_strictness\":\"$GOVERNANCE_STRICTNESS\",\"doc_sync_status\":\"$DOC_SYNC_STATUS\",\"errors\":$err_json,\"warnings\":$warn_json,\"suggested_commit_message\":\"$escaped_commit\"}"
 else
   echo "============================================="
   echo "Commit Preparation ($([[ "$DIRECT_MODE" == "true" ]] && echo "DIRECT" || echo "PREPARE")) [Target EOL: $DEFAULT_TARGET_EOL]"
@@ -662,17 +738,18 @@ else
   if [[ ${#SUBMODULE_FILES[@]} -gt 0 ]]; then echo "Submodule changes detected (must not be committed in host repo): $(join_csv "${SUBMODULE_FILES[@]}")"; fi
   if [[ "$FORMAT_STATUS" == "fail" ]]; then echo "Format check failed ($FORMAT_CMD): $(join_csv "${FORMAT_ERRORS[@]:-}")"; fi
   if [[ ${#GUARDRAIL_ERRORS[@]} -gt 0 ]]; then echo "Errors: $(join_csv "${GUARDRAIL_ERRORS[@]}")"; fi
+  if [[ ${#WARNINGS[@]} -gt 0 ]]; then for w in "${WARNINGS[@]}"; do echo "  [WARN] $w"; done; fi
   if [[ -n "$SUGGESTED_COMMIT" ]]; then echo "Suggested Commit: $SUGGESTED_COMMIT"; fi
 fi
 
 if [[ "$RECORD_TELEMETRY" == "true" && -f "${SCRIPT_DIR}/record-telemetry.sh" ]]; then
   TEL_STATUS="success"
-  if [[ "$STATUS" == "fail" || "$STATUS" == "needs_decision" ]]; then
+  if [[ "$STATUS" == "fail" || "$STATUS" == "needs_decision" || "$STATUS" == "doc_sync_required" ]]; then
     TEL_STATUS="failed"
   fi
   bash "${SCRIPT_DIR}/record-telemetry.sh" --phase "GitLifecycle" --event "phase_end" --status "$TEL_STATUS" >/dev/null 2>&1 || true
 fi
 
-if [[ "$STATUS" == "fail" || "$STATUS" == "needs_decision" ]]; then
+if [[ "$STATUS" == "fail" || "$STATUS" == "needs_decision" || "$STATUS" == "doc_sync_required" ]]; then
   exit 1
 fi

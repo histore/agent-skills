@@ -503,10 +503,13 @@ if (Test-Path $runFastGatePs1) {
         # Modify executable code (>5 lines) to trigger code gate & diff-size warning
         Set-Content -Path (Join-Path $fgTmp "src\app.js") -Value "const a = 1;`nconst b = 2;`nconst c = 3;`nconst d = 4;`nconst e = 5;`nconst f = 6;" -Encoding UTF8
 
-        # AC-2: PROPOSED spec must bypass AC-* traceability
+        # AC-2: PROPOSED spec without -Bugfix fails SpecFirstGate (FEAT-GOV-003 AC-3); with -Bugfix it bypasses AC-* traceability (FEAT-GOV-002 AC-2)
         Set-Content -Path (Join-Path $fgTmp "docs\features\FEAT-TMP-001.md") -Value "---`nid: FEAT-TMP-001`nstatus: PROPOSED`n---`n- [ ] **AC-1**: test" -Encoding UTF8
-        $outBypass = & $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $fgTmp -SkipLint -MaxDiffLines 2 -JsonOutput | ConvertFrom-Json
-        Assert-Condition ($outBypass.status -eq "pass") "run-fast-gate.ps1 bypasses AC-* traceability for PROPOSED specs (AC-2)" "Expected pass for PROPOSED spec, got $($outBypass.status)"
+        $outSpecBlock = $null
+        try { $outSpecBlock = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $fgTmp -SkipLint -JsonOutput 2>$null | Out-String) | ConvertFrom-Json } catch {}
+        Assert-Condition ($null -ne $outSpecBlock -and $outSpecBlock.status -eq "fail" -and $outSpecBlock.failed_step -eq "SpecFirstGate") "FEAT-GOV-003 AC-3: run-fast-gate.ps1 fails SpecFirstGate when governed repo has only PROPOSED spec without -Bugfix" "Expected SpecFirstGate fail, got $($outSpecBlock | ConvertTo-Json -Compress)"
+        $outBypass = & $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $fgTmp -SkipLint -Bugfix -MaxDiffLines 2 -JsonOutput | ConvertFrom-Json
+        Assert-Condition ($outBypass.status -eq "pass") "run-fast-gate.ps1 -Bugfix bypasses AC-* traceability for PROPOSED specs (AC-2)" "Expected pass for PROPOSED spec with -Bugfix, got $($outBypass.status)"
         Assert-Condition ($outBypass.warnings.Count -ge 1 -and ($outBypass.warnings -join " ") -match "\[DiffSize\]") "run-fast-gate.ps1 emits [DiffSize] warning without failing (AC-3)" "Expected [DiffSize] warning, got: $($outBypass.warnings -join '; ')"
 
         # AC-1: IN_PROGRESS spec with uncovered AC-1 must fail Stage-1
@@ -2220,6 +2223,95 @@ try {
     Remove-SafeReparsePoint (Join-Path $projB65 "_agents")
     if (Test-Path $tempReg65) { Remove-Item -LiteralPath $tempReg65 -Recurse -Force -ErrorAction SilentlyContinue }
 }
+
+# 66. Validating FEAT-GOV-003 Strict Spec-First & Anti-Vibe-Coding Enforcement (AC-1 through AC-6)
+Write-Host "`n66. Validating FEAT-GOV-003 Strict Spec-First & Anti-Vibe-Coding Enforcement..." -ForegroundColor Yellow
+$agentsTxt66 = Get-Content -Path (Join-Path $repoRoot "AGENTS.md") -Raw -Encoding UTF8
+$subTxt66 = Get-Content -Path (Join-Path $repoRoot "rules\subagents.md") -Raw -Encoding UTF8
+$copTxt66 = Get-Content -Path (Join-Path $repoRoot ".github\copilot-instructions.md") -Raw -Encoding UTF8
+$ctrlTxt66 = Get-Content -Path (Join-Path $repoRoot "skills\ask-control\SKILL.md") -Raw -Encoding UTF8
+
+# FEAT-GOV-003 AC-1: Hard Spec-First Workflow Gate & removal of 'proceeding directly' bypass
+$ac1Gov66 = ($agentsTxt66 -match 'Hard Spec-First Gate') -and ($subTxt66 -match 'HALTS') -and ($copTxt66 -match 'Hard Spec-First Gate') -and ($ctrlTxt66 -match 'Hard Spec-First Workflow Gate') -and ($agentsTxt66 -notmatch 'proceeding directly') -and ($copTxt66 -notmatch 'proceeding directly') -and ($ctrlTxt66 -notmatch 'proceeding directly')
+Assert-Condition $ac1Gov66 "FEAT-GOV-003 AC-1: Governance docs and ask-control enforce Hard Spec-First Gate without 'proceeding directly' bypass" "ac1Gov66=$ac1Gov66"
+
+# FEAT-GOV-003 AC-2: Mandatory Bugfix Doc-Conflict-Check & Bugfix-Trace
+$ac2Gov66 = ($agentsTxt66 -match 'Doc-Conflict-Check') -and ($agentsTxt66 -match 'Bugfix-Trace') -and ($subTxt66 -match 'Doc-Conflict-Check') -and ($subTxt66 -match 'Bugfix-Trace') -and ($copTxt66 -match 'Doc-Conflict-Check') -and ($copTxt66 -match 'Bugfix-Trace') -and ($ctrlTxt66 -match 'Doc-Conflict-Check') -and ($ctrlTxt66 -match 'Bugfix-Trace')
+Assert-Condition $ac2Gov66 "FEAT-GOV-003 AC-2: Governance docs and ask-control require Bugfix Doc-Conflict-Check and Bugfix-Trace" "ac2Gov66=$ac2Gov66"
+
+$tempGov66 = Join-Path ([System.IO.Path]::GetTempPath()) ("gov66-" + [guid]::NewGuid().ToString("N"))
+$govFeatRepo = Join-Path $tempGov66 "feat-repo"
+$govReqRepo = Join-Path $tempGov66 "req-repo"
+$legRepo = Join-Path $tempGov66 "legacy-repo"
+$protoRepo = Join-Path $tempGov66 "proto-repo"
+New-Item -ItemType Directory -Path (Join-Path $govFeatRepo "docs\features"), (Join-Path $govFeatRepo "src"), (Join-Path $govReqRepo "src"), (Join-Path $legRepo "src"), (Join-Path $protoRepo "docs\features"), (Join-Path $protoRepo "src") -Force | Out-Null
+$prevEap66 = $ErrorActionPreference
+try {
+    $utf8NoBom66 = New-Object System.Text.UTF8Encoding($false)
+    $ErrorActionPreference = 'Continue'
+    foreach ($r in @($govFeatRepo, $govReqRepo, $legRepo, $protoRepo)) {
+        git -C $r init -q 2>$null
+        git -C $r config user.email "test@example.com" 2>$null
+        git -C $r config user.name "Test" 2>$null
+    }
+
+    # FEAT-GOV-003 AC-3 & AC-4: Governed repo with docs/features (no active APPROVED/IN_PROGRESS spec)
+    [System.IO.File]::WriteAllText((Join-Path $govFeatRepo "docs\features\FEAT-DONE-001.md"), "---`r`nid: FEAT-DONE-001`r`nstatus: IMPLEMENTED`r`n---`r`n", $utf8NoBom66)
+    [System.IO.File]::WriteAllText((Join-Path $govFeatRepo "docs\ROADMAP.md"), "# Roadmap`r`n", $utf8NoBom66)
+    [System.IO.File]::WriteAllText((Join-Path $govFeatRepo "src\app.ts"), "export const v = 1;`r`n", $utf8NoBom66)
+    git -C $govFeatRepo add . 2>$null
+    git -C $govFeatRepo commit -m "init" -q 2>$null
+    [System.IO.File]::WriteAllText((Join-Path $govFeatRepo "src\app.ts"), "export const v = 2;`r`n", $utf8NoBom66)
+
+    $fgFail66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $govFeatRepo -SkipLint -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    $fgBugfix66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $govFeatRepo -SkipLint -Bugfix -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    Assert-Condition ($fgFail66.status -eq "fail" -and $fgFail66.failed_step -eq "SpecFirstGate" -and $fgBugfix66.status -eq "pass") "FEAT-GOV-003 AC-3: run-fast-gate.ps1 fails SpecFirstGate without active spec and passes with -Bugfix" "fail=$($fgFail66 | ConvertTo-Json -Compress) bugfix=$($fgBugfix66 | ConvertTo-Json -Compress)"
+
+    # FEAT-GOV-003 AC-3: REQUIREMENTS.md delta (PROPOSED fails, IN_PROGRESS passes)
+    [System.IO.File]::WriteAllText((Join-Path $govReqRepo "REQUIREMENTS.md"), "# Requirements`r`n### [REQ-CORE-001] Base`r`n- **Status**: PROPOSED`r`n", $utf8NoBom66)
+    [System.IO.File]::WriteAllText((Join-Path $govReqRepo "src\core.ts"), "export const c = 1;`r`n", $utf8NoBom66)
+    git -C $govReqRepo add . 2>$null
+    git -C $govReqRepo commit -m "init" -q 2>$null
+    [System.IO.File]::WriteAllText((Join-Path $govReqRepo "src\core.ts"), "export const c = 2;`r`n", $utf8NoBom66)
+    $fgReqFail66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $govReqRepo -SkipLint -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    [System.IO.File]::WriteAllText((Join-Path $govReqRepo "REQUIREMENTS.md"), "# Requirements`r`n### [REQ-CORE-001] Base`r`n- **Status**: IN_PROGRESS`r`n", $utf8NoBom66)
+    $fgReqPass66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $govReqRepo -SkipLint -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    Assert-Condition ($fgReqFail66.status -eq "fail" -and $fgReqFail66.failed_step -eq "SpecFirstGate" -and $fgReqPass66.status -eq "pass") "FEAT-GOV-003 AC-3: run-fast-gate.ps1 enforces REQ-* delta (PROPOSED fails, IN_PROGRESS passes)" "reqFail=$($fgReqFail66 | ConvertTo-Json -Compress) reqPass=$($fgReqPass66 | ConvertTo-Json -Compress)"
+
+    # FEAT-GOV-003 AC-4: prepare-commit Doc-Sync Gate (doc_sync_required -> ready with -Bugfix, -SkipDocSync, or ROADMAP update)
+    $pcBlock66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $prepCommitPs1 -RepoRoot $govFeatRepo -Direct -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    $pcBugfix66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $prepCommitPs1 -RepoRoot $govFeatRepo -Direct -Bugfix -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    $pcSkip66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $prepCommitPs1 -RepoRoot $govFeatRepo -Direct -SkipDocSync -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    [System.IO.File]::WriteAllText((Join-Path $govFeatRepo "docs\ROADMAP.md"), "# Roadmap`r`n- Updated`r`n", $utf8NoBom66)
+    $pcSync66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $prepCommitPs1 -RepoRoot $govFeatRepo -Direct -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    $ac4Ok66 = ($pcBlock66.status -eq "doc_sync_required" -and $pcBlock66.doc_sync_status -eq "required" -and $pcBugfix66.status -eq "ready" -and $pcBugfix66.doc_sync_status -eq "bypassed_bugfix" -and $pcSkip66.status -eq "ready" -and $pcSkip66.doc_sync_status -eq "skipped" -and $pcSync66.status -eq "ready" -and $pcSync66.doc_sync_status -eq "pass")
+    Assert-Condition $ac4Ok66 "FEAT-GOV-003 AC-4: prepare-commit.ps1 blocks missing Doc-Sync (doc_sync_required) and passes on -Bugfix, -SkipDocSync, or doc update" "block=$($pcBlock66.status) bugfix=$($pcBugfix66.status) skip=$($pcSkip66.status) sync=$($pcSync66.status)"
+
+    # FEAT-GOV-003 AC-5: Legacy (uninitialized) and Prototype (.agent-lint.json) downgrade to warnings
+    [System.IO.File]::WriteAllText((Join-Path $legRepo "src\leg.ts"), "export const x = 1;`r`n", $utf8NoBom66)
+    $fgLeg66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $legRepo -SkipLint -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    $pcLeg66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $prepCommitPs1 -RepoRoot $legRepo -Direct -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+
+    [System.IO.File]::WriteAllText((Join-Path $protoRepo ".agent-lint.json"), '{"governance_strictness":"Prototype"}' + "`r`n", $utf8NoBom66)
+    [System.IO.File]::WriteAllText((Join-Path $protoRepo "docs\features\FEAT-P-001.md"), "---`r`nid: FEAT-P-001`r`nstatus: PROPOSED`r`n---`r`n", $utf8NoBom66)
+    [System.IO.File]::WriteAllText((Join-Path $protoRepo "src\proto.ts"), "export const p = 1;`r`n", $utf8NoBom66)
+    git -C $protoRepo add . 2>$null
+    git -C $protoRepo commit -m "init" -q 2>$null
+    [System.IO.File]::WriteAllText((Join-Path $protoRepo "src\proto.ts"), "export const p = 2;`r`n", $utf8NoBom66)
+    $fgProto66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $runFastGatePs1 -ProjectRoot $protoRepo -SkipLint -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    $pcProto66 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $prepCommitPs1 -RepoRoot $protoRepo -Direct -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+
+    $ac5Ok66 = ($fgLeg66.status -eq "pass" -and ($fgLeg66.warnings -join "`n") -match '\[SpecMissing\]' -and $pcLeg66.status -eq "ready" -and ($pcLeg66.warnings -join "`n") -match '\[DocSyncMissing\]' -and $fgProto66.status -eq "pass" -and ($fgProto66.warnings -join "`n") -match '\[SpecMissing\]' -and $pcProto66.status -eq "ready" -and ($pcProto66.warnings -join "`n") -match '\[DocSyncMissing\]')
+    Assert-Condition $ac5Ok66 "FEAT-GOV-003 AC-5: Legacy and Prototype repos downgrade Spec-First/Doc-Sync to [SpecMissing]/[DocSyncMissing] warnings" "fgLeg=$($fgLeg66.status) pcLeg=$($pcLeg66.status) fgProto=$($fgProto66.status) pcProto=$($pcProto66.status)"
+} finally {
+    $ErrorActionPreference = $prevEap66
+    if (Test-Path $tempGov66) { Remove-Item -LiteralPath $tempGov66 -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# FEAT-GOV-003 AC-6: Byte budgets <= 18500 B
+$agentsLen66 = (Get-Item (Join-Path $repoRoot "AGENTS.md")).Length
+$subLen66 = (Get-Item (Join-Path $repoRoot "rules\subagents.md")).Length
+Assert-Condition ($agentsLen66 -le 18500 -and $subLen66 -le 18500) "FEAT-GOV-003 AC-6: AGENTS.md ($agentsLen66 B) and rules/subagents.md ($subLen66 B) remain <= 18500 B" "Byte budget exceeded: AGENTS=$agentsLen66, subagents=$subLen66"
 
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan

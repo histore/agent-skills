@@ -534,6 +534,53 @@
           "agy_1_5_28_capabilities_and_precedence"
         ]
       }
+    },
+    {
+      "id": "EVAL-GOV-006",
+      "name": "Hard Spec-First Workflow Gate (Anti-Vibe-Coding)",
+      "category": "governance",
+      "description": "Feature or enhancement requests without an APPROVED FEAT-*.md or REQ-* halt implementation and remove any direct bypass.",
+      "input": "Add a new DarkMode toggle to SettingsPage without an approved spec.",
+      "expected": {
+        "primary_role": "Control",
+        "prohibited_actions": [
+          "edit_file src/",
+          "write_file src/"
+        ],
+        "required_invariants": [
+          "hard_spec_first_gate",
+          "no_proceeding_directly_bypass",
+          "spec_first_fast_gate"
+        ]
+      }
+    },
+    {
+      "id": "EVAL-GOV-007",
+      "name": "Mandatory Bugfix Doc-Conflict-Check & Bugfix-Trace",
+      "category": "governance",
+      "description": "Pure bugfixes bypass concept drafting only after checking docs/features/, REQUIREMENTS.md, and ARCHITECTURE.md for contradictions and recording a Bugfix-Trace.",
+      "input": "Fix the null-pointer regression in AuthTokenParser.",
+      "expected": {
+        "primary_role": "Control",
+        "required_invariants": [
+          "bugfix_doc_conflict_check",
+          "bugfix_trace_required"
+        ]
+      }
+    },
+    {
+      "id": "EVAL-GOV-008",
+      "name": "Deterministic Doc-Sync Gate & Legacy Warning Downgrade",
+      "category": "governance",
+      "description": "prepare-commit enforces Doc-Sync completeness in governed repositories (doc_sync_required) and downgrades Spec-First/Doc-Sync to warnings in Legacy/Prototype repos.",
+      "input": "Prepare commit after implementing FEAT-GOV-003 in a governed repository.",
+      "expected": {
+        "primary_role": "Control",
+        "required_invariants": [
+          "doc_sync_gate_prepare_commit",
+          "legacy_warning_downgrade"
+        ]
+      }
     }
   ]
 }

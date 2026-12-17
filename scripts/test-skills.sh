@@ -548,11 +548,17 @@ if [ -f "$REPO_ROOT/scripts/run-fast-gate.ps1" ] && [ -f "$REPO_ROOT/scripts/run
     git -C "$FG_GOV_TMP" commit -m "init" -q 2>/dev/null || true
     printf 'const a = 1;\nconst b = 2;\nconst c = 3;\nconst d = 4;\nconst e = 5;\nconst f = 6;\n' > "$FG_GOV_TMP/src/app.js"
     printf -- '---\nid: FEAT-TMP-001\nstatus: PROPOSED\n---\n- [ ] **AC-1**: test\n' > "$FG_GOV_TMP/docs/features/FEAT-TMP-001.md"
-    FG_BYPASS=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$FG_GOV_TMP" --skip-lint --max-diff-lines 2 --json 2>/dev/null || true)
-    if echo "$FG_BYPASS" | grep -Eq '"status":[[:space:]]*"pass"'; then
-        assert_condition 0 "run-fast-gate.sh bypasses AC-* traceability for PROPOSED specs (AC-2)" "Expected pass for PROPOSED spec: $FG_BYPASS"
+    FG_SPEC_BLOCK=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$FG_GOV_TMP" --skip-lint --json 2>/dev/null || true)
+    if echo "$FG_SPEC_BLOCK" | grep -Eq '"status":[[:space:]]*"fail"' && echo "$FG_SPEC_BLOCK" | grep -Eq '"failed_step":[[:space:]]*"SpecFirstGate"'; then
+        assert_condition 0 "FEAT-GOV-003 AC-3: run-fast-gate.sh fails SpecFirstGate when governed repo has only PROPOSED spec without --bugfix" "Expected SpecFirstGate fail: $FG_SPEC_BLOCK"
     else
-        assert_condition 1 "run-fast-gate.sh bypasses AC-* traceability for PROPOSED specs (AC-2)" "Expected pass for PROPOSED spec: $FG_BYPASS"
+        assert_condition 1 "FEAT-GOV-003 AC-3: run-fast-gate.sh fails SpecFirstGate when governed repo has only PROPOSED spec without --bugfix" "Expected SpecFirstGate fail: $FG_SPEC_BLOCK"
+    fi
+    FG_BYPASS=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$FG_GOV_TMP" --skip-lint --bugfix --max-diff-lines 2 --json 2>/dev/null || true)
+    if echo "$FG_BYPASS" | grep -Eq '"status":[[:space:]]*"pass"'; then
+        assert_condition 0 "run-fast-gate.sh --bugfix bypasses AC-* traceability for PROPOSED specs (AC-2)" "Expected pass for PROPOSED spec with --bugfix: $FG_BYPASS"
+    else
+        assert_condition 1 "run-fast-gate.sh --bugfix bypasses AC-* traceability for PROPOSED specs (AC-2)" "Expected pass for PROPOSED spec with --bugfix: $FG_BYPASS"
     fi
     if echo "$FG_BYPASS" | grep -q '\[DiffSize\]'; then
         assert_condition 0 "run-fast-gate.sh emits [DiffSize] warning without failing (AC-3)" "Expected [DiffSize] warning: $FG_BYPASS"
@@ -2251,6 +2257,99 @@ else
     assert_condition 1 "FEAT-TOOL-006 AC-4: Missing project skips safely and --prune removes stale entries (no-op under --dry-run)" "MISS_PRUNE_65=$MISS_PRUNE_65"
 fi
 rm -rf "$TEMP_REG65"
+
+# 66. Validating FEAT-GOV-003 Strict Spec-First & Anti-Vibe-Coding Enforcement (AC-1 through AC-6)
+echo -e "\n\033[33m66. Validating FEAT-GOV-003 Strict Spec-First & Anti-Vibe-Coding Enforcement...\033[0m"
+if grep -q 'Hard Spec-First Gate' "$REPO_ROOT/AGENTS.md" && grep -q 'HALTS' "$REPO_ROOT/rules/subagents.md" && grep -q 'Hard Spec-First Gate' "$REPO_ROOT/.github/copilot-instructions.md" && grep -q 'Hard Spec-First Workflow Gate' "$CONTROL_FILE" && ! grep -q 'proceeding directly' "$REPO_ROOT/AGENTS.md" && ! grep -q 'proceeding directly' "$REPO_ROOT/.github/copilot-instructions.md" && ! grep -q 'proceeding directly' "$CONTROL_FILE"; then
+    assert_condition 0 "FEAT-GOV-003 AC-1: Governance docs and ask-control enforce Hard Spec-First Gate without 'proceeding directly' bypass" "AC-1 governance check failed"
+else
+    assert_condition 1 "FEAT-GOV-003 AC-1: Governance docs and ask-control enforce Hard Spec-First Gate without 'proceeding directly' bypass" "AC-1 governance check failed"
+fi
+
+if grep -q 'Doc-Conflict-Check' "$REPO_ROOT/AGENTS.md" && grep -q 'Bugfix-Trace' "$REPO_ROOT/AGENTS.md" && grep -q 'Doc-Conflict-Check' "$REPO_ROOT/rules/subagents.md" && grep -q 'Bugfix-Trace' "$REPO_ROOT/rules/subagents.md" && grep -q 'Doc-Conflict-Check' "$REPO_ROOT/.github/copilot-instructions.md" && grep -q 'Bugfix-Trace' "$REPO_ROOT/.github/copilot-instructions.md" && grep -q 'Doc-Conflict-Check' "$CONTROL_FILE" && grep -q 'Bugfix-Trace' "$CONTROL_FILE"; then
+    assert_condition 0 "FEAT-GOV-003 AC-2: Governance docs and ask-control require Bugfix Doc-Conflict-Check and Bugfix-Trace" "AC-2 check failed"
+else
+    assert_condition 1 "FEAT-GOV-003 AC-2: Governance docs and ask-control require Bugfix Doc-Conflict-Check and Bugfix-Trace" "AC-2 check failed"
+fi
+
+TEMP_GOV66=$(mktemp -d 2>/dev/null || mktemp -d -t 'gov66')
+GOV_FEAT66="$TEMP_GOV66/feat-repo"
+GOV_REQ66="$TEMP_GOV66/req-repo"
+LEG66="$TEMP_GOV66/legacy-repo"
+PROTO66="$TEMP_GOV66/proto-repo"
+mkdir -p "$GOV_FEAT66/docs/features" "$GOV_FEAT66/src" "$GOV_REQ66/src" "$LEG66/src" "$PROTO66/docs/features" "$PROTO66/src"
+for r66 in "$GOV_FEAT66" "$GOV_REQ66" "$LEG66" "$PROTO66"; do
+    git -C "$r66" init -q 2>/dev/null || true
+    git -C "$r66" config user.email "test@example.com"
+    git -C "$r66" config user.name "Test"
+done
+
+printf -- '---\nid: FEAT-DONE-001\nstatus: IMPLEMENTED\n---\n' > "$GOV_FEAT66/docs/features/FEAT-DONE-001.md"
+printf '# Roadmap\n' > "$GOV_FEAT66/docs/ROADMAP.md"
+printf 'export const v = 1;\n' > "$GOV_FEAT66/src/app.ts"
+git -C "$GOV_FEAT66" add . 2>/dev/null || true
+git -C "$GOV_FEAT66" commit -m "init" -q 2>/dev/null || true
+printf 'export const v = 2;\n' > "$GOV_FEAT66/src/app.ts"
+
+FG_FAIL66=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$GOV_FEAT66" --skip-lint --json 2>/dev/null || true)
+FG_BUGFIX66=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$GOV_FEAT66" --skip-lint --bugfix --json 2>/dev/null || true)
+if echo "$FG_FAIL66" | grep -Eq '"status":[[:space:]]*"fail"' && echo "$FG_FAIL66" | grep -Eq '"failed_step":[[:space:]]*"SpecFirstGate"' && echo "$FG_BUGFIX66" | grep -Eq '"status":[[:space:]]*"pass"'; then
+    assert_condition 0 "FEAT-GOV-003 AC-3: run-fast-gate.sh fails SpecFirstGate without active spec and passes with --bugfix" "fail=$FG_FAIL66 bugfix=$FG_BUGFIX66"
+else
+    assert_condition 1 "FEAT-GOV-003 AC-3: run-fast-gate.sh fails SpecFirstGate without active spec and passes with --bugfix" "fail=$FG_FAIL66 bugfix=$FG_BUGFIX66"
+fi
+
+printf '# Requirements\n### [REQ-CORE-001] Base\n- **Status**: PROPOSED\n' > "$GOV_REQ66/REQUIREMENTS.md"
+printf 'export const c = 1;\n' > "$GOV_REQ66/src/core.ts"
+git -C "$GOV_REQ66" add . 2>/dev/null || true
+git -C "$GOV_REQ66" commit -m "init" -q 2>/dev/null || true
+printf 'export const c = 2;\n' > "$GOV_REQ66/src/core.ts"
+FG_REQ_FAIL66=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$GOV_REQ66" --skip-lint --json 2>/dev/null || true)
+printf '# Requirements\n### [REQ-CORE-001] Base\n- **Status**: IN_PROGRESS\n' > "$GOV_REQ66/REQUIREMENTS.md"
+FG_REQ_PASS66=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$GOV_REQ66" --skip-lint --json 2>/dev/null || true)
+if echo "$FG_REQ_FAIL66" | grep -Eq '"failed_step":[[:space:]]*"SpecFirstGate"' && echo "$FG_REQ_PASS66" | grep -Eq '"status":[[:space:]]*"pass"'; then
+    assert_condition 0 "FEAT-GOV-003 AC-3: run-fast-gate.sh enforces REQ-* delta (PROPOSED fails, IN_PROGRESS passes)" "reqFail=$FG_REQ_FAIL66 reqPass=$FG_REQ_PASS66"
+else
+    assert_condition 1 "FEAT-GOV-003 AC-3: run-fast-gate.sh enforces REQ-* delta (PROPOSED fails, IN_PROGRESS passes)" "reqFail=$FG_REQ_FAIL66 reqPass=$FG_REQ_PASS66"
+fi
+
+PC_BLOCK66=$(bash "$REPO_ROOT/scripts/prepare-commit.sh" --repo-root "$GOV_FEAT66" --direct --json 2>/dev/null || true)
+PC_BUGFIX66=$(bash "$REPO_ROOT/scripts/prepare-commit.sh" --repo-root "$GOV_FEAT66" --direct --bugfix --json 2>/dev/null || true)
+PC_SKIP66=$(bash "$REPO_ROOT/scripts/prepare-commit.sh" --repo-root "$GOV_FEAT66" --direct --skip-doc-sync --json 2>/dev/null || true)
+printf '# Roadmap\n- Updated\n' > "$GOV_FEAT66/docs/ROADMAP.md"
+PC_SYNC66=$(bash "$REPO_ROOT/scripts/prepare-commit.sh" --repo-root "$GOV_FEAT66" --direct --json 2>/dev/null || true)
+if echo "$PC_BLOCK66" | grep -q '"status":"doc_sync_required"' && echo "$PC_BUGFIX66" | grep -q '"status":"ready"' && echo "$PC_SKIP66" | grep -q '"status":"ready"' && echo "$PC_SYNC66" | grep -q '"status":"ready"'; then
+    assert_condition 0 "FEAT-GOV-003 AC-4: prepare-commit.sh blocks missing Doc-Sync (doc_sync_required) and passes on --bugfix, --skip-doc-sync, or doc update" "AC-4 ok"
+else
+    assert_condition 1 "FEAT-GOV-003 AC-4: prepare-commit.sh blocks missing Doc-Sync (doc_sync_required) and passes on --bugfix, --skip-doc-sync, or doc update" "block=$PC_BLOCK66 bugfix=$PC_BUGFIX66 skip=$PC_SKIP66 sync=$PC_SYNC66"
+fi
+
+printf 'export const x = 1;\n' > "$LEG66/src/leg.ts"
+FG_LEG66=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$LEG66" --skip-lint --json 2>/dev/null || true)
+PC_LEG66=$(bash "$REPO_ROOT/scripts/prepare-commit.sh" --repo-root "$LEG66" --direct --json 2>/dev/null || true)
+
+printf '{"governance_strictness":"Prototype"}\n' > "$PROTO66/.agent-lint.json"
+printf -- '---\nid: FEAT-P-001\nstatus: PROPOSED\n---\n' > "$PROTO66/docs/features/FEAT-P-001.md"
+printf 'export const p = 1;\n' > "$PROTO66/src/proto.ts"
+git -C "$PROTO66" add . 2>/dev/null || true
+git -C "$PROTO66" commit -m "init" -q 2>/dev/null || true
+printf 'export const p = 2;\n' > "$PROTO66/src/proto.ts"
+FG_PROTO66=$(bash "$REPO_ROOT/scripts/run-fast-gate.sh" "$PROTO66" --skip-lint --json 2>/dev/null || true)
+PC_PROTO66=$(bash "$REPO_ROOT/scripts/prepare-commit.sh" --repo-root "$PROTO66" --direct --json 2>/dev/null || true)
+rm -rf "$TEMP_GOV66"
+if echo "$FG_LEG66" | grep -q '"status":"pass"' && echo "$FG_LEG66" | grep -q '\[SpecMissing\]' && echo "$PC_LEG66" | grep -q '"status":"ready"' && echo "$PC_LEG66" | grep -q '\[DocSyncMissing\]' && echo "$FG_PROTO66" | grep -q '"status":"pass"' && echo "$FG_PROTO66" | grep -q '\[SpecMissing\]' && echo "$PC_PROTO66" | grep -q '"status":"ready"' && echo "$PC_PROTO66" | grep -q '\[DocSyncMissing\]'; then
+    assert_condition 0 "FEAT-GOV-003 AC-5: Legacy and Prototype repos downgrade Spec-First/Doc-Sync to [SpecMissing]/[DocSyncMissing] warnings" "AC-5 ok"
+else
+    assert_condition 1 "FEAT-GOV-003 AC-5: Legacy and Prototype repos downgrade Spec-First/Doc-Sync to [SpecMissing]/[DocSyncMissing] warnings" "fgLeg=$FG_LEG66 pcLeg=$PC_LEG66 fgProto=$FG_PROTO66 pcProto=$PC_PROTO66"
+fi
+
+AGENTS_BYTES66=$(wc -c < "$REPO_ROOT/AGENTS.md" | tr -d ' ')
+SUB_BYTES66=$(wc -c < "$REPO_ROOT/rules/subagents.md" | tr -d ' ')
+if [ "$AGENTS_BYTES66" -le 18500 ] && [ "$SUB_BYTES66" -le 18500 ]; then
+    assert_condition 0 "FEAT-GOV-003 AC-6: AGENTS.md (${AGENTS_BYTES66} B) and rules/subagents.md (${SUB_BYTES66} B) remain <= 18500 B" "Byte budget exceeded"
+else
+    assert_condition 1 "FEAT-GOV-003 AC-6: AGENTS.md (${AGENTS_BYTES66} B) and rules/subagents.md (${SUB_BYTES66} B) remain <= 18500 B" "AGENTS=${AGENTS_BYTES66}, subagents=${SUB_BYTES66}"
+fi
 
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"

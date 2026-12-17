@@ -623,6 +623,50 @@ foreach ($tc in $cases) {
                     $failures.Add("Invariant 'agy_1_5_28_capabilities_and_precedence' missing AGY 1.5.28 / App 2.39 capabilities or ~/.agents/skills precedence note")
                 }
             }
+            "hard_spec_first_gate" {
+                $subContent = Get-Content -Path (Join-Path $repoRoot "rules\subagents.md") -Raw -Encoding UTF8
+                if ($agentsContent -notmatch 'Hard Spec-First Gate' -or $subContent -notmatch 'HALTS' -or $copilotContent -notmatch 'Hard Spec-First Gate' -or $controlContent -notmatch 'Hard Spec-First Workflow Gate') {
+                    $failures.Add("Invariant 'hard_spec_first_gate' missing in AGENTS.md, rules/subagents.md, .github/copilot-instructions.md, or ask-control/SKILL.md")
+                }
+            }
+            "no_proceeding_directly_bypass" {
+                if ($agentsContent -match 'proceeding directly' -or $copilotContent -match 'proceeding directly' -or $controlContent -match 'proceeding directly') {
+                    $failures.Add("Invariant 'no_proceeding_directly_bypass' violated: 'proceeding directly' bypass still present in governance docs")
+                }
+            }
+            "spec_first_fast_gate" {
+                $fgPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\run-fast-gate.ps1") -Raw -Encoding UTF8
+                $fgSh = Get-Content -Path (Join-Path $repoRoot "scripts\run-fast-gate.sh") -Raw -Encoding UTF8
+                if ($fgPs1 -notmatch 'SpecFirstGate' -or $fgSh -notmatch 'SpecFirstGate' -or $fgPs1 -notmatch '\$Bugfix' -or $fgSh -notmatch '--bugfix') {
+                    $failures.Add("Invariant 'spec_first_fast_gate' missing SpecFirstGate or -Bugfix/--bugfix in run-fast-gate.ps1 or run-fast-gate.sh")
+                }
+            }
+            "bugfix_doc_conflict_check" {
+                $subContent = Get-Content -Path (Join-Path $repoRoot "rules\subagents.md") -Raw -Encoding UTF8
+                if ($agentsContent -notmatch 'Doc-Conflict-Check' -or $subContent -notmatch 'Doc-Conflict-Check' -or $copilotContent -notmatch 'Doc-Conflict-Check' -or $controlContent -notmatch 'Doc-Conflict-Check') {
+                    $failures.Add("Invariant 'bugfix_doc_conflict_check' missing Doc-Conflict-Check in governance docs or ask-control/SKILL.md")
+                }
+            }
+            "bugfix_trace_required" {
+                $subContent = Get-Content -Path (Join-Path $repoRoot "rules\subagents.md") -Raw -Encoding UTF8
+                if ($agentsContent -notmatch 'Bugfix-Trace' -or $subContent -notmatch 'Bugfix-Trace' -or $copilotContent -notmatch 'Bugfix-Trace' -or $controlContent -notmatch 'Bugfix-Trace') {
+                    $failures.Add("Invariant 'bugfix_trace_required' missing Bugfix-Trace in governance docs or ask-control/SKILL.md")
+                }
+            }
+            "doc_sync_gate_prepare_commit" {
+                $pcPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\prepare-commit.ps1") -Raw -Encoding UTF8
+                $pcSh = Get-Content -Path (Join-Path $repoRoot "scripts\prepare-commit.sh") -Raw -Encoding UTF8
+                if ($pcPs1 -notmatch 'doc_sync_required' -or $pcSh -notmatch 'doc_sync_required' -or $pcPs1 -notmatch '\$SkipDocSync' -or $pcSh -notmatch '--skip-doc-sync') {
+                    $failures.Add("Invariant 'doc_sync_gate_prepare_commit' missing doc_sync_required or -SkipDocSync/--skip-doc-sync in prepare-commit.ps1 or prepare-commit.sh")
+                }
+            }
+            "legacy_warning_downgrade" {
+                $fgPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\run-fast-gate.ps1") -Raw -Encoding UTF8
+                $pcPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\prepare-commit.ps1") -Raw -Encoding UTF8
+                if ($fgPs1 -notmatch '\[SpecMissing\]' -or $pcPs1 -notmatch '\[DocSyncMissing\]') {
+                    $failures.Add("Invariant 'legacy_warning_downgrade' missing [SpecMissing] or [DocSyncMissing] downgrade in run-fast-gate or prepare-commit")
+                }
+            }
             default {
                 $failures.Add("Unhandled required_invariant '$inv' in eval case '$caseId' (must be explicitly asserted in run-evals.ps1)")
             }

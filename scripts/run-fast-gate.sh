@@ -12,6 +12,7 @@ SKIP_GUARDRAILS=false
 FORCE=false
 MAX_DIFF_LINES=400
 SPEC_ID=""
+BUGFIX=false
 RECORD_TELEMETRY=false
 JSON_OUTPUT=false
 
@@ -31,6 +32,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --force|-f)
       FORCE=true
+      shift
+      ;;
+    --bugfix)
+      BUGFIX=true
       shift
       ;;
     --record-telemetry)
@@ -192,7 +197,7 @@ IS_GIT_REPO=false
 WT_FILES=""
 if command -v git &>/dev/null && [[ "$(git -C "$PROJECT_ROOT" rev-parse --is-inside-work-tree 2>/dev/null || true)" == "true" ]]; then
   IS_GIT_REPO=true
-  GIT_STATUS=$(git -C "$PROJECT_ROOT" status --porcelain 2>/dev/null || true)
+  GIT_STATUS=$(git -C "$PROJECT_ROOT" status --porcelain -uall 2>/dev/null || true)
   if [[ -n "$GIT_STATUS" ]]; then
     WT_FILES=$(while IFS= read -r line; do
       [[ -z "$line" ]] && continue
@@ -227,6 +232,32 @@ if [[ "$FORCE" != "true" && -z "${CI:-}" && -z "${GITHUB_ACTIONS:-}" && "$STACK"
 fi
 
 OVERALL_PASS=true
+
+resolve_governance_strictness() {
+  local root="$1"
+  local cfg="${root}/.agent-lint.json"
+  if [[ -f "$cfg" ]]; then
+    local raw_val=""
+    if [[ -n "$PY_BIN" ]]; then
+      raw_val=$("$PY_BIN" -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print(str(d.get("governance_strictness","")).strip())' "$cfg" 2>/dev/null || true)
+    else
+      raw_val=$(grep -oE '"governance_strictness"[[:space:]]*:[[:space:]]*"[^"]*"' "$cfg" 2>/dev/null | head -n 1 | sed -E 's/.*"([^"]*)"$/\1/' || true)
+    fi
+    case "$(printf '%s' "$raw_val" | tr '[:upper:]' '[:lower:]')" in
+      enterprise) echo "Enterprise"; return ;;
+      standard)   echo "Standard"; return ;;
+      legacy)     echo "Legacy"; return ;;
+      prototype)  echo "Prototype"; return ;;
+    esac
+  fi
+  if [[ -d "${root}/docs/features" || -f "${root}/REQUIREMENTS.md" ]]; then
+    echo "Standard"
+  else
+    echo "Legacy"
+  fi
+}
+
+GOVERNANCE_STRICTNESS=$(resolve_governance_strictness "$PROJECT_ROOT")
 
 if [[ "$STACK" != "unknown" && "$BYPASSED_NO_CODE" != "true" ]]; then
   if [[ -n "$BUILD_CMD" ]]; then
@@ -432,8 +463,8 @@ EOF
     fi
   fi
   # 3b. Diff-Size & No-Test-Delta Guardrails (FEAT-GOV-002 AC-3 + Zero-Token TDD delta check)
+  PROD_COUNT=0
   if [[ "$BYPASSED_NO_CODE" != "true" && -n "$WT_FILES" ]]; then
-    PROD_COUNT=0
     TEST_COUNT=0
     while IFS= read -r wf; do
       [[ -z "$wf" ]] && continue
@@ -460,6 +491,80 @@ EOF
       done <<< "$NUMSTAT_OUT"
       if [[ "$TOTAL_DIFF_LINES" -gt "$MAX_DIFF_LINES" ]]; then
         WARNINGS_LOG+="[DiffSize] $TOTAL_DIFF_LINES executable code lines changed in working tree (threshold: $MAX_DIFF_LINES). Consider splitting into smaller atomic commits."$'\n'
+      fi
+    fi
+  fi
+
+  # 3b-spec. Deterministic Spec-First Gate (FEAT-GOV-003 AC-3 & AC-5)
+  if [[ "$OVERALL_PASS" == "true" && "$BYPASSED_NO_CODE" != "true" && $PROD_COUNT -gt 0 ]]; then
+    HAS_SPEC_COVERAGE=false
+    if [[ "$BUGFIX" == "true" ]]; then
+      HAS_SPEC_COVERAGE=true
+    fi
+    if [[ "$HAS_SPEC_COVERAGE" != "true" && -d "${PROJECT_ROOT}/docs/features" ]]; then
+      while IFS= read -r -d '' fc; do
+        if [[ -n "$SPEC_ID" ]]; then
+          if ! grep -qE "^id:[[:space:]]*${SPEC_ID}\b" "$fc" 2>/dev/null && [[ "$(basename "$fc")" != "${SPEC_ID}"* ]]; then
+            continue
+          fi
+        fi
+        if grep -qE '^status:[[:space:]]*(APPROVED|IN_PROGRESS)\b' "$fc" 2>/dev/null; then
+          HAS_SPEC_COVERAGE=true
+          break
+        fi
+        REL_FC="${fc#${PROJECT_ROOT%/}/}"
+        if printf '%s\n' "$WT_FILES" | grep -qxF "$REL_FC" && grep -qE '^status:[[:space:]]*IMPLEMENTED\b' "$fc" 2>/dev/null; then
+          HEAD_FC=""
+          if [[ "$IS_GIT_REPO" == "true" ]]; then
+            HEAD_FC=$(git -C "$PROJECT_ROOT" show "HEAD:$REL_FC" 2>/dev/null || true)
+          fi
+          if [[ -z "$HEAD_FC" ]] || ! printf '%s\n' "$HEAD_FC" | grep -qE '^status:[[:space:]]*(IMPLEMENTED|VERIFIED|DEPRECATED)\b'; then
+            HAS_SPEC_COVERAGE=true
+            break
+          fi
+        fi
+      done < <(find "${PROJECT_ROOT}/docs/features" -maxdepth 1 -type f -name 'FEAT-*.md' -print0 2>/dev/null)
+    fi
+    if [[ "$HAS_SPEC_COVERAGE" != "true" ]]; then
+      REQ_CANDIDATES=()
+      [[ -f "${PROJECT_ROOT}/REQUIREMENTS.md" ]] && REQ_CANDIDATES+=("${PROJECT_ROOT}/REQUIREMENTS.md")
+      if [[ -d "${PROJECT_ROOT}/docs/requirements" ]]; then
+        while IFS= read -r -d '' rf; do
+          REQ_CANDIDATES+=("$rf")
+        done < <(find "${PROJECT_ROOT}/docs/requirements" -type f -name '*.md' -print0 2>/dev/null)
+      fi
+      for rf in "${REQ_CANDIDATES[@]:-}"; do
+        [[ -z "$rf" ]] && continue
+        if ! grep -qE '\bREQ-[A-Za-z0-9_]+-[0-9]+\b' "$rf" 2>/dev/null; then
+          continue
+        fi
+        if grep -qiE '(Status\**:[[:space:]]*`?IN_PROGRESS`?|\|[[:space:]]*IN_PROGRESS[[:space:]]*\|)' "$rf" 2>/dev/null; then
+          HAS_SPEC_COVERAGE=true
+          break
+        fi
+        REL_REQ="${rf#${PROJECT_ROOT%/}/}"
+        if printf '%s\n' "$WT_FILES" | grep -qxF "$REL_REQ"; then
+          DELTA_TEXT=""
+          if [[ "$IS_GIT_REPO" == "true" ]]; then
+            DELTA_TEXT=$(git -C "$PROJECT_ROOT" diff HEAD -- "$REL_REQ" 2>/dev/null | grep -E '^\+[^+]' || true)
+          fi
+          if [[ -z "$DELTA_TEXT" ]]; then
+            DELTA_TEXT=$(cat "$rf" 2>/dev/null || true)
+          fi
+          if printf '%s\n' "$DELTA_TEXT" | grep -qiE '\b(IN_PROGRESS|IMPLEMENTED)\b' || { printf '%s\n' "$DELTA_TEXT" | grep -qE '\bREQ-[A-Za-z0-9_]+-[0-9]+\b' && printf '%s\n' "$DELTA_TEXT" | grep -qiE '\bAPPROVED\b'; }; then
+            HAS_SPEC_COVERAGE=true
+            break
+          fi
+        fi
+      done
+    fi
+    if [[ "$HAS_SPEC_COVERAGE" != "true" ]]; then
+      if [[ "$GOVERNANCE_STRICTNESS" == "Legacy" || "$GOVERNANCE_STRICTNESS" == "Prototype" ]]; then
+        WARNINGS_LOG+="[SpecMissing] Executable production code modified (${PROD_COUNT} file(s)) without an active APPROVED/IN_PROGRESS FEAT-*.md, IN_PROGRESS/IMPLEMENTED REQ-* delta, or --bugfix."$'\n'
+      else
+        OVERALL_PASS=false
+        FAILED_STEP="SpecFirstGate"
+        ERROR_LOG+="[SpecFirstGate] Governed repository (${GOVERNANCE_STRICTNESS}): executable production code modified (${PROD_COUNT} file(s)) without an active APPROVED/IN_PROGRESS FEAT-*.md, IN_PROGRESS/IMPLEMENTED REQ-* delta, or --bugfix."$'\n'
       fi
     fi
   fi
@@ -528,14 +633,15 @@ fi
 
 if [[ "$JSON_OUTPUT" == "true" ]]; then
   if [[ -n "$PY_BIN" ]]; then
-    "$PY_BIN" - "$OVERALL_PASS" "$FAILED_STEP" "$DURATION_MS" "$BYPASSED_NO_CODE" "$ERROR_LOG" "$WARNINGS_LOG" << 'EOF'
+    "$PY_BIN" - "$OVERALL_PASS" "$FAILED_STEP" "$GOVERNANCE_STRICTNESS" "$DURATION_MS" "$BYPASSED_NO_CODE" "$ERROR_LOG" "$WARNINGS_LOG" << 'EOF'
 import json, sys
-ok_s, step, dur_s, byp_s, raw_err, raw_warn = sys.argv[1:7]
+ok_s, step, strictness, dur_s, byp_s, raw_err, raw_warn = sys.argv[1:8]
 errs = [l.strip() for l in raw_err.splitlines() if l.strip()] if ok_s != "true" else []
 warns = [l.strip() for l in raw_warn.splitlines() if l.strip()]
 print(json.dumps({
     "status": "pass" if ok_s == "true" else "fail",
     "failed_step": None if ok_s == "true" else step,
+    "governance_strictness": strictness,
     "duration_ms": int(dur_s),
     "bypassed_code_gate": byp_s == "true",
     "errors": errs,
@@ -566,9 +672,9 @@ EOF
       WARN_ARR+="\"$wline\""
     done <<< "$WARNINGS_LOG"
     if [[ "$OVERALL_PASS" == "true" ]]; then
-      echo "{\"status\":\"pass\",\"failed_step\":null,\"duration_ms\":$DURATION_MS,\"bypassed_code_gate\":$BYPASSED_NO_CODE,\"errors\":[],\"warnings\":[$WARN_ARR]}"
+      echo "{\"status\":\"pass\",\"failed_step\":null,\"governance_strictness\":\"$GOVERNANCE_STRICTNESS\",\"duration_ms\":$DURATION_MS,\"bypassed_code_gate\":$BYPASSED_NO_CODE,\"errors\":[],\"warnings\":[$WARN_ARR]}"
     else
-      echo "{\"status\":\"fail\",\"failed_step\":\"$FAILED_STEP\",\"duration_ms\":$DURATION_MS,\"bypassed_code_gate\":$BYPASSED_NO_CODE,\"errors\":[$ERR_ARR],\"warnings\":[$WARN_ARR]}"
+      echo "{\"status\":\"fail\",\"failed_step\":\"$FAILED_STEP\",\"governance_strictness\":\"$GOVERNANCE_STRICTNESS\",\"duration_ms\":$DURATION_MS,\"bypassed_code_gate\":$BYPASSED_NO_CODE,\"errors\":[$ERR_ARR],\"warnings\":[$WARN_ARR]}"
     fi
   fi
 else

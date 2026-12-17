@@ -53,6 +53,12 @@ param(
     [switch]$Direct,
 
     [Parameter(Mandatory = $false)]
+    [switch]$Bugfix,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$SkipDocSync,
+
+    [Parameter(Mandatory = $false)]
     [switch]$RecordTelemetry,
 
     [Parameter(Mandatory = $false)]
@@ -496,7 +502,55 @@ if ((Test-Path $archScript) -and $hostFiles.Count -gt 0) {
     } catch {}
 }
 
-# 5. Determine overall status & next_step
+# 5. Deterministic Doc-Sync Gate & Overall Status (FEAT-GOV-003 AC-4 & AC-5)
+function Resolve-GovernanceStrictness {
+    param([string]$Root)
+    $lintCfgPath = Join-Path $Root ".agent-lint.json"
+    if (Test-Path $lintCfgPath -PathType Leaf) {
+        try {
+            $lintCfg = Get-Content -Path $lintCfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($lintCfg.governance_strictness) {
+                switch -Regex (([string]$lintCfg.governance_strictness).Trim()) {
+                    '^(?i)enterprise$' { return "Enterprise" }
+                    '^(?i)standard$'   { return "Standard" }
+                    '^(?i)legacy$'     { return "Legacy" }
+                    '^(?i)prototype$'  { return "Prototype" }
+                }
+            }
+        } catch {}
+    }
+    if ((Test-Path (Join-Path $Root "docs\features") -PathType Container) -or (Test-Path (Join-Path $Root "REQUIREMENTS.md") -PathType Leaf)) {
+        return "Standard"
+    }
+    return "Legacy"
+}
+
+$governanceStrictness = Resolve-GovernanceStrictness -Root $RepoRoot
+$warnings = [System.Collections.Generic.List[string]]::new()
+$docSyncRequired = $false
+$docSyncStatus = "pass"
+$testPathPattern = '(?i)((^|[\\/])(tests?|androidTest|commonTest|jvmTest|desktopTest|androidUnitTest|androidInstrumentedTest|iosTest|jsTest|wasmJsTest|nativeTest|specs?|__tests__|evals)[\\/]|(test|spec)\.[a-z0-9]+$|Test\.(kt|java|cpp|cc|cxx|cs)$|tst_.*\.(cpp|qml)$|_test\.[a-z0-9]+$|eval-cases\.json$|test-skills\.(ps1|sh)$)'
+$changedProdCode = @($hostFiles | Where-Object { $_ -match $codeExtRegex -and $_ -notmatch $testPathPattern })
+$docSyncPattern = '(?i)^(docs/features/FEAT-.*\.md|docs/ROADMAP\.md|REQUIREMENTS\.md|docs/requirements/.*\.md|ARCHITECTURE\.md|docs/architecture/.*\.md)$'
+$hasDocSync = (@($hostFiles | Where-Object { $_ -match $docSyncPattern }).Count -gt 0)
+
+if ($changedProdCode.Count -gt 0) {
+    if ($Bugfix) {
+        $docSyncStatus = "bypassed_bugfix"
+    } elseif ($SkipDocSync) {
+        $docSyncStatus = "skipped"
+    } elseif (-not $hasDocSync) {
+        if ($governanceStrictness -in @("Legacy", "Prototype")) {
+            $docSyncStatus = "missing_warning"
+            $warnings.Add("[DocSyncMissing] Executable production code modified ($($changedProdCode.Count) file(s)) without corresponding doc update (docs/features/FEAT-*.md, docs/ROADMAP.md, REQUIREMENTS.md, docs/requirements/, or ARCHITECTURE.md/docs/architecture/).")
+        } else {
+            $docSyncRequired = $true
+            $docSyncStatus = "required"
+            $guardrailErrors.Add("[DocSyncRequired] Governed repository ($governanceStrictness): executable production code modified ($($changedProdCode.Count) file(s)) without updating docs/features/FEAT-*.md, docs/ROADMAP.md, REQUIREMENTS.md, docs/requirements/, or ARCHITECTURE.md/docs/architecture/. Update specs/docs or pass -Bugfix / -SkipDocSync.")
+        }
+    }
+}
+
 $hasDecisionItems = ($whitespaceOnlyFiles.Count -gt 0) -or ($ambiguousFiles.Count -gt 0) -or ($crlfFiles.Count -gt 0)
 $hasHardFailures = ($guardrailsStatus -eq "fail") -or ($archStatus -eq "fail") -or ($formatStatus -eq "fail") -or ($submoduleFiles.Count -gt 0)
 
@@ -508,16 +562,19 @@ $overallStatus = if ($hostFiles.Count -eq 0 -and $revertedWhitespaceFiles.Count 
     "fail"
 } elseif ($hasDecisionItems) {
     "needs_decision"
+} elseif ($docSyncRequired) {
+    "doc_sync_required"
 } else {
     "ready"
 }
 
 $nextStep = switch ($overallStatus) {
-    "clean"          { "nothing_to_commit_whitespace_reverted" }
-    "no_changes"     { "nothing_to_commit" }
-    "needs_decision" { "ask_user_normalization" }
-    "fail"           { "resolve_format_or_guardrail_errors" }
-    "ready"          { if ($Direct) { "execute_commit" } else { "present_commit_message" } }
+    "clean"             { "nothing_to_commit_whitespace_reverted" }
+    "no_changes"        { "nothing_to_commit" }
+    "needs_decision"    { "ask_user_normalization" }
+    "doc_sync_required" { "update_specs_or_architecture_docs" }
+    "fail"              { "resolve_format_or_guardrail_errors" }
+    "ready"             { if ($Direct) { "execute_commit" } else { "present_commit_message" } }
 }
 
 # 6. Draft Conventional Commit message deterministically only when ready
@@ -569,7 +626,10 @@ $result = [ordered]@{
     }
     guardrails_status         = $guardrailsStatus
     arch_status               = $archStatus
+    governance_strictness     = $governanceStrictness
+    doc_sync_status           = $docSyncStatus
     errors                    = $guardrailErrors.ToArray()
+    warnings                  = $warnings.ToArray()
     suggested_commit_message  = $suggestedCommit
 }
 
@@ -581,7 +641,7 @@ if ($JsonOutput) {
     Write-Host "=============================================" -ForegroundColor Cyan
     Write-Host "Commit Preparation ($($result.mode.ToUpper())) [Target EOL: $targetEol]" -ForegroundColor Cyan
     Write-Host "=============================================" -ForegroundColor Cyan
-    Write-Host "Status: $overallStatus | Next Step: $nextStep" -ForegroundColor $(if ($overallStatus -in @("ready", "clean")) { "Green" } elseif ($overallStatus -eq "needs_decision") { "Yellow" } else { "Red" })
+    Write-Host "Status: $overallStatus | Next Step: $nextStep" -ForegroundColor $(if ($overallStatus -in @("ready", "clean")) { "Green" } elseif ($overallStatus -in @("needs_decision", "doc_sync_required")) { "Yellow" } else { "Red" })
     if ($revertedWhitespaceFiles.Count -gt 0) { Write-Host "Reverted whitespace-only files: $($revertedWhitespaceFiles -join ', ')" -ForegroundColor DarkGray }
     if ($normalizedFiles.Count -gt 0) { Write-Host "Normalized ${eolDirLabel}: $($normalizedFiles -join ', ')" -ForegroundColor DarkGray }
     if ($whitespaceOnlyFiles.Count -gt 0) { Write-Host "Whitespace-only diffs awaiting revert (-RevertWhitespaceOnly): $($whitespaceOnlyFiles -join ', ')" -ForegroundColor Yellow }
@@ -590,6 +650,7 @@ if ($JsonOutput) {
     if ($submoduleFiles.Count -gt 0) { Write-Host "Submodule changes detected (must not be committed in host repo): $($submoduleFiles -join ', ')" -ForegroundColor Red }
     if ($formatStatus -eq "fail") { Write-Host "Format check failed ($formatCommand): $($formatErrors -join ' | ')" -ForegroundColor Red }
     if ($guardrailErrors.Count -gt 0) { Write-Host "Errors: $($guardrailErrors -join ' | ')" -ForegroundColor Red }
+    foreach ($warn in $warnings) { Write-Host "  [WARN] $warn" -ForegroundColor Yellow }
     if ($suggestedCommit) { Write-Host "Suggested Commit: $suggestedCommit" -ForegroundColor White }
 }
 
@@ -603,6 +664,6 @@ if ($RecordTelemetry) {
     }
 }
 
-if ($overallStatus -eq "fail" -or $overallStatus -eq "needs_decision") {
+if ($overallStatus -eq "fail" -or $overallStatus -eq "needs_decision" -or $overallStatus -eq "doc_sync_required") {
     exit 1
 }

@@ -480,6 +480,37 @@ for c in cases:
             if (any(tok not in agents_content for tok in ('/boost', '/teamwork', 'update_steps', '--json-schema', 'usageIndicators', '~/.agents/skills')) or
                 '~/.agents/skills' not in sub_content):
                 failures.append("Invariant 'agy_1_5_28_capabilities_and_precedence' missing AGY 1.5.28 / App 2.39 capabilities or ~/.agents/skills precedence note")
+        elif inv == 'hard_spec_first_gate':
+            sub_content = open(os.path.join(repo_root, 'rules', 'subagents.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if ('Hard Spec-First Gate' not in agents_content or 'HALTS' not in sub_content or
+                'Hard Spec-First Gate' not in copilot_content or 'Hard Spec-First Workflow Gate' not in control_content):
+                failures.append("Invariant 'hard_spec_first_gate' missing in AGENTS.md, rules/subagents.md, .github/copilot-instructions.md, or ask-control/SKILL.md")
+        elif inv == 'no_proceeding_directly_bypass':
+            if any('proceeding directly' in txt for txt in (agents_content, copilot_content, control_content)):
+                failures.append("Invariant 'no_proceeding_directly_bypass' violated: 'proceeding directly' bypass still present in governance docs")
+        elif inv == 'spec_first_fast_gate':
+            fg_ps1 = open(os.path.join(repo_root, 'scripts', 'run-fast-gate.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            fg_sh = open(os.path.join(repo_root, 'scripts', 'run-fast-gate.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            if 'SpecFirstGate' not in fg_ps1 or 'SpecFirstGate' not in fg_sh or '$Bugfix' not in fg_ps1 or '--bugfix' not in fg_sh:
+                failures.append("Invariant 'spec_first_fast_gate' missing SpecFirstGate or -Bugfix/--bugfix in run-fast-gate.ps1 or run-fast-gate.sh")
+        elif inv == 'bugfix_doc_conflict_check':
+            sub_content = open(os.path.join(repo_root, 'rules', 'subagents.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if any('Doc-Conflict-Check' not in txt for txt in (agents_content, sub_content, copilot_content, control_content)):
+                failures.append("Invariant 'bugfix_doc_conflict_check' missing Doc-Conflict-Check in governance docs or ask-control/SKILL.md")
+        elif inv == 'bugfix_trace_required':
+            sub_content = open(os.path.join(repo_root, 'rules', 'subagents.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if any('Bugfix-Trace' not in txt for txt in (agents_content, sub_content, copilot_content, control_content)):
+                failures.append("Invariant 'bugfix_trace_required' missing Bugfix-Trace in governance docs or ask-control/SKILL.md")
+        elif inv == 'doc_sync_gate_prepare_commit':
+            pc_ps1 = open(os.path.join(repo_root, 'scripts', 'prepare-commit.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            pc_sh = open(os.path.join(repo_root, 'scripts', 'prepare-commit.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            if 'doc_sync_required' not in pc_ps1 or 'doc_sync_required' not in pc_sh or '$SkipDocSync' not in pc_ps1 or '--skip-doc-sync' not in pc_sh:
+                failures.append("Invariant 'doc_sync_gate_prepare_commit' missing doc_sync_required or -SkipDocSync/--skip-doc-sync in prepare-commit.ps1 or prepare-commit.sh")
+        elif inv == 'legacy_warning_downgrade':
+            fg_ps1 = open(os.path.join(repo_root, 'scripts', 'run-fast-gate.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            pc_ps1 = open(os.path.join(repo_root, 'scripts', 'prepare-commit.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            if '[SpecMissing]' not in fg_ps1 or '[DocSyncMissing]' not in pc_ps1:
+                failures.append("Invariant 'legacy_warning_downgrade' missing [SpecMissing] or [DocSyncMissing] downgrade in run-fast-gate or prepare-commit")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 
