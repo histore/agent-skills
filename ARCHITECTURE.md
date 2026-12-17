@@ -40,7 +40,7 @@ The toolkit is structured in strict accordance with Clean Architecture principle
                                 v
 +---------------------------------------------------------------+
 | Layer 4: Evaluation & Observability (evals/, telemetry)       |
-|   - 36 Synthetic Scenario Benchmarks (eval-cases.json)        |
+|   - 38 Synthetic Scenario Benchmarks (eval-cases.json)        |
 |   - Local Telemetry Logging & Reporting                       |
 +---------------------------------------------------------------+
 ```

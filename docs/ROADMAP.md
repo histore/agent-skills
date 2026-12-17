@@ -43,14 +43,15 @@ pwsh -NoProfile -File ./scripts/inspect-feature-specs.ps1 -Phase 0
 | Phase 1 | `FEAT-CLI-003` | AGY 1.5.28 / App 2.39 & Copilot CLI 1.0.124 Capabilities and Live Model Catalog Alignment | IMPLEMENTED | `CLI` | [features/FEAT-CLI-003-agy-1-5-28-app-2-39-copilot-cli-1-0-124-capabilities-and-live-model-catalog-alignment.md](features/FEAT-CLI-003-agy-1-5-28-app-2-39-copilot-cli-1-0-124-capabilities-and-live-model-catalog-alignment.md) | `v0.10.0` |
 | Phase 1 | `FEAT-TOOL-006` | Central Project Registry and Multi-Project Setup Updates | IMPLEMENTED | `TOOLING` | [features/FEAT-TOOL-006-central-project-registry-and-multi-project-setup-updates.md](features/FEAT-TOOL-006-central-project-registry-and-multi-project-setup-updates.md) | `v0.11.0` |
 | Phase 1 | `FEAT-GOV-003` | Strict Spec-First and Anti-Vibe-Coding Enforcement | IMPLEMENTED | `GOV` | [features/FEAT-GOV-003-strict-spec-first-and-anti-vibe-coding-enforcement.md](features/FEAT-GOV-003-strict-spec-first-and-anti-vibe-coding-enforcement.md) | `v0.12.0` |
+| Phase 1 | `FEAT-GOV-004` | Goal-Driven Review Criteria Catalog and Review Profiles | IMPLEMENTED | `GOV` | [features/FEAT-GOV-004-goal-driven-review-criteria-catalog-and-review-profiles.md](features/FEAT-GOV-004-goal-driven-review-criteria-catalog-and-review-profiles.md) | `v0.19.0` |
 
 ---
 
 ## 3. Implementation Progress Summary
 
-- **Total Features Registered**: 16
-- **Completed & Verified (Phase 0 Baseline)**: 5 (31%)
-- **Implemented (Phase 1, pending final freeze)**: 11
+- **Total Features Registered**: 17
+- **Completed & Verified (Phase 0 Baseline)**: 5 (29%)
+- **Implemented (Phase 1, pending final freeze)**: 12
 - **Proposed / Planned (Phase 1)**: 0
 
 ---

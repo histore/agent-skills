@@ -581,6 +581,35 @@
           "legacy_warning_downgrade"
         ]
       }
+    },
+    {
+      "id": "EVAL-REV-001",
+      "name": "Vague Review Request Scoping & 6 Review Profiles",
+      "category": "governance",
+      "description": "Underspecified review prompts trigger 1 concise scoping question offering Quick-Diff (Recommended) and all 6 Review Profiles before code inspection.",
+      "input": "mache ein Review",
+      "expected": {
+        "primary_role": "Control",
+        "required_invariants": [
+          "vague_review_scoping_prompt",
+          "six_review_profiles_defined"
+        ]
+      }
+    },
+    {
+      "id": "EVAL-REV-002",
+      "name": "Goal-Driven Review Criteria Catalog, Shift-Left Pre-Check & Budget",
+      "category": "governance",
+      "description": "Reviews evaluate the 5-dimension criteria catalog with evidence-only [K]/[V] findings, run shift-left deterministic checks on code changes, avoid new .github/instructions/ files, and respect 18.5 KB rule caps.",
+      "input": "Run a Deep-Module review on the authentication subsystem.",
+      "expected": {
+        "primary_role": "Troubleshooter",
+        "required_invariants": [
+          "review_criteria_catalog_evidence",
+          "review_shift_left_precheck",
+          "review_no_new_instructions_and_budget"
+        ]
+      }
     }
   ]
 }

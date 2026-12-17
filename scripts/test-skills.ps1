@@ -2313,6 +2313,37 @@ $agentsLen66 = (Get-Item (Join-Path $repoRoot "AGENTS.md")).Length
 $subLen66 = (Get-Item (Join-Path $repoRoot "rules\subagents.md")).Length
 Assert-Condition ($agentsLen66 -le 18500 -and $subLen66 -le 18500) "FEAT-GOV-003 AC-6: AGENTS.md ($agentsLen66 B) and rules/subagents.md ($subLen66 B) remain <= 18500 B" "Byte budget exceeded: AGENTS=$agentsLen66, subagents=$subLen66"
 
+# 67. Validating FEAT-GOV-004 Goal-Driven Review Criteria Catalog & Review Profiles (AC-1 through AC-5)
+Write-Host "`n67. Validating FEAT-GOV-004 Goal-Driven Review Criteria Catalog & Review Profiles..." -ForegroundColor Yellow
+$tsSkill67 = Get-Content -Path (Join-Path $repoRoot "skills\ask-troubleshooter\SKILL.md") -Raw -Encoding UTF8
+$tsAgent67 = Get-Content -Path (Join-Path $repoRoot ".github\agents\ask-troubleshooter.agent.md") -Raw -Encoding UTF8
+$ctrlSkill67 = Get-Content -Path (Join-Path $repoRoot "skills\ask-control\SKILL.md") -Raw -Encoding UTF8
+$copInstr67 = Get-Content -Path (Join-Path $repoRoot ".github\copilot-instructions.md") -Raw -Encoding UTF8
+
+# FEAT-GOV-004 AC-1: Vague review scoping via ask_question / prompt with Quick-Diff (Recommended)
+$ac1Ok67 = ($ctrlSkill67 -match 'ask_question') -and ($ctrlSkill67 -match 'Quick-Diff \(Recommended\)') -and ($copInstr67 -match 'Quick-Diff \(Recommended\)')
+Assert-Condition $ac1Ok67 "FEAT-GOV-004 AC-1: Underspecified review requests trigger concise scoping prompt with Quick-Diff (Recommended)" "ac1Ok67=$ac1Ok67"
+
+# FEAT-GOV-004 AC-2: 6 Review Profiles + 5-Dimension Criteria Catalog
+$profiles67 = @('Quick-Diff', 'Deep-Module', 'Security', 'Release-Readiness', 'Architecture-Only', 'Performance')
+$dims67 = @('Spec & Contract Fidelity', 'Correctness & Edge Cases', 'Concurrency & State', 'Security & Boundaries', 'Test Effectiveness')
+$profMissing67 = @($profiles67 | Where-Object { ($tsSkill67 -notmatch [regex]::Escape($_)) -or ($tsAgent67 -notmatch [regex]::Escape($_)) -or ($ctrlSkill67 -notmatch [regex]::Escape($_)) -or ($copInstr67 -notmatch [regex]::Escape($_)) })
+$dimMissing67 = @($dims67 | Where-Object { $tsSkill67 -notmatch [regex]::Escape($_) })
+Assert-Condition ($profMissing67.Count -eq 0 -and $dimMissing67.Count -eq 0) "FEAT-GOV-004 AC-2: All 6 Review Profiles and 5 Criteria Dimensions defined across skills and agent routing" "profMissing=$($profMissing67 -join ',') dimMissing=$($dimMissing67 -join ',')"
+
+# FEAT-GOV-004 AC-3: Automatic shift-left deterministic pre-check on modified code
+$ac3Ok67 = ($tsSkill67 -match 'Shift-Left Deterministic Pre-Check') -and ($ctrlSkill67 -match 'shift-left deterministic checks') -and ($copInstr67 -match 'shift-left checks') -and ($tsAgent67 -match 'shift-left deterministic checks')
+Assert-Condition $ac3Ok67 "FEAT-GOV-004 AC-3: Reviews run read-only shift-left deterministic checks first when code changes exist" "ac3Ok67=$ac3Ok67"
+
+# FEAT-GOV-004 AC-4: Evidence-only [K]/[V] findings and CONVERGED / BLOCKED stop states
+$ac4Ok67 = ($tsSkill67 -match 'REVIEW STATUS: CONVERGED') -and ($tsSkill67 -match 'REVIEW STATUS: BLOCKED') -and ($tsAgent67 -match 'REVIEW STATUS: CONVERGED') -and ($tsAgent67 -match 'BLOCKED') -and ($ctrlSkill67 -match 'REVIEW STATUS: CONVERGED') -and ($copInstr67 -match 'REVIEW STATUS: CONVERGED')
+Assert-Condition $ac4Ok67 "FEAT-GOV-004 AC-4: Evidence-only [K]/[V] findings and CONVERGED/BLOCKED stop states enforced" "ac4Ok67=$ac4Ok67"
+
+# FEAT-GOV-004 AC-5: No new .github/instructions/ file + <= 18500 B Frozen Prefix budgets
+$instrFiles67 = @(Get-ChildItem -Path (Join-Path $repoRoot ".github\instructions") -Filter "*.instructions.md" -File)
+$noRevInstr67 = -not (Test-Path (Join-Path $repoRoot ".github\instructions\review.instructions.md"))
+Assert-Condition ($noRevInstr67 -and $instrFiles67.Count -eq 5 -and $agentsLen66 -le 18500 -and $subLen66 -le 18500) "FEAT-GOV-004 AC-5: No new .github/instructions/ file created (count=$($instrFiles67.Count)) and Frozen Prefix budgets <= 18500 B" "noRev=$noRevInstr67 count=$($instrFiles67.Count) agents=$agentsLen66 sub=$subLen66"
+
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
 Write-Host "Test Suite Summary" -ForegroundColor Cyan

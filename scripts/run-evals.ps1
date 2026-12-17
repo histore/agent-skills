@@ -667,6 +667,43 @@ foreach ($tc in $cases) {
                     $failures.Add("Invariant 'legacy_warning_downgrade' missing [SpecMissing] or [DocSyncMissing] downgrade in run-fast-gate or prepare-commit")
                 }
             }
+            "vague_review_scoping_prompt" {
+                if ($controlContent -notmatch 'ask_question' -or $controlContent -notmatch 'Quick-Diff \(Recommended\)' -or $copilotContent -notmatch 'Quick-Diff \(Recommended\)') {
+                    $failures.Add("Invariant 'vague_review_scoping_prompt' missing ask_question or Quick-Diff (Recommended) scoping rule in ask-control or copilot-instructions.md")
+                }
+            }
+            "six_review_profiles_defined" {
+                $tsContent = Get-Content -Path (Join-Path $repoRoot "skills\ask-troubleshooter\SKILL.md") -Raw -Encoding UTF8
+                $tsAgent = Get-Content -Path (Join-Path $repoRoot ".github\agents\ask-troubleshooter.agent.md") -Raw -Encoding UTF8
+                $profiles = @('Quick-Diff', 'Deep-Module', 'Security', 'Release-Readiness', 'Architecture-Only', 'Performance')
+                $missing = @($profiles | Where-Object { ($tsContent -notmatch [regex]::Escape($_)) -or ($tsAgent -notmatch [regex]::Escape($_)) -or ($controlContent -notmatch [regex]::Escape($_)) -or ($copilotContent -notmatch [regex]::Escape($_)) })
+                if ($missing.Count -gt 0) {
+                    $failures.Add("Invariant 'six_review_profiles_defined' missing profile(s): $($missing -join ', ')")
+                }
+            }
+            "review_criteria_catalog_evidence" {
+                $tsContent = Get-Content -Path (Join-Path $repoRoot "skills\ask-troubleshooter\SKILL.md") -Raw -Encoding UTF8
+                $dims = @('Spec & Contract Fidelity', 'Correctness & Edge Cases', 'Concurrency & State', 'Security & Boundaries', 'Test Effectiveness')
+                $missingDims = @($dims | Where-Object { $tsContent -notmatch [regex]::Escape($_) })
+                if ($missingDims.Count -gt 0 -or $tsContent -notmatch 'REVIEW STATUS: CONVERGED' -or $tsContent -notmatch 'REVIEW STATUS: BLOCKED') {
+                    $failures.Add("Invariant 'review_criteria_catalog_evidence' missing criteria dimensions or CONVERGED/BLOCKED stop states in ask-troubleshooter/SKILL.md")
+                }
+            }
+            "review_shift_left_precheck" {
+                $tsContent = Get-Content -Path (Join-Path $repoRoot "skills\ask-troubleshooter\SKILL.md") -Raw -Encoding UTF8
+                if ($tsContent -notmatch 'Shift-Left Deterministic Pre-Check' -or $controlContent -notmatch 'shift-left deterministic checks' -or $copilotContent -notmatch 'shift-left checks') {
+                    $failures.Add("Invariant 'review_shift_left_precheck' missing automatic shift-left deterministic pre-check rule")
+                }
+            }
+            "review_no_new_instructions_and_budget" {
+                $instrFiles = Get-ChildItem -Path (Join-Path $repoRoot ".github\instructions") -Filter "*.instructions.md" -File -ErrorAction SilentlyContinue
+                $hasReviewInstr = Test-Path (Join-Path $repoRoot ".github\instructions\review.instructions.md")
+                $agentsBytes = (Get-Item $agentsFile).Length
+                $subBytes = (Get-Item (Join-Path $repoRoot "rules\subagents.md")).Length
+                if ($hasReviewInstr -or $instrFiles.Count -ne 5 -or $agentsBytes -gt 18500 -or $subBytes -gt 18500) {
+                    $failures.Add("Invariant 'review_no_new_instructions_and_budget' failed: hasReviewInstr=$hasReviewInstr instrCount=$($instrFiles.Count) agents=$agentsBytes sub=$subBytes")
+                }
+            }
             default {
                 $failures.Add("Unhandled required_invariant '$inv' in eval case '$caseId' (must be explicitly asserted in run-evals.ps1)")
             }

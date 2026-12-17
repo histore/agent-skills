@@ -77,6 +77,12 @@
                                                                              "id":  "FEAT-CLI-002",
                                                                              "hash":  "567c69732c4f3f85c06b451f190d86d10cc69c2351db276cbb6681d23a5c19b3"
                                                                          },
+    "docs/features/FEAT-GOV-004-goal-driven-review-criteria-catalog-and-review-profiles.md":  {
+                                                                                                  "phase":  "1",
+                                                                                                  "status":  "IMPLEMENTED",
+                                                                                                  "id":  "FEAT-GOV-004",
+                                                                                                  "hash":  "a8cff1cf994bc6ef0987aa918986885927402f8fcd6e7617ae43de0a0f12749f"
+                                                                                              },
     "docs/features/FEAT-ROLE-001-subagent-role-system.md":  {
                                                                 "phase":  "0",
                                                                 "status":  "VERIFIED",

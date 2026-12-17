@@ -2351,6 +2351,55 @@ else
     assert_condition 1 "FEAT-GOV-003 AC-6: AGENTS.md (${AGENTS_BYTES66} B) and rules/subagents.md (${SUB_BYTES66} B) remain <= 18500 B" "AGENTS=${AGENTS_BYTES66}, subagents=${SUB_BYTES66}"
 fi
 
+# 67. Validating FEAT-GOV-004 Goal-Driven Review Criteria Catalog & Review Profiles (AC-1 through AC-5)
+echo -e "\n\033[33m67. Validating FEAT-GOV-004 Goal-Driven Review Criteria Catalog & Review Profiles...\033[0m"
+TS_SKILL_67="$REPO_ROOT/skills/ask-troubleshooter/SKILL.md"
+TS_AGENT_67="$REPO_ROOT/.github/agents/ask-troubleshooter.agent.md"
+COP_INSTR_67="$REPO_ROOT/.github/copilot-instructions.md"
+
+if grep -q 'ask_question' "$CONTROL_FILE" && grep -q 'Quick-Diff (Recommended)' "$CONTROL_FILE" && grep -q 'Quick-Diff (Recommended)' "$COP_INSTR_67"; then
+    assert_condition 0 "FEAT-GOV-004 AC-1: Underspecified review requests trigger concise scoping prompt with Quick-Diff (Recommended)" "AC-1 scoping failed"
+else
+    assert_condition 1 "FEAT-GOV-004 AC-1: Underspecified review requests trigger concise scoping prompt with Quick-Diff (Recommended)" "AC-1 scoping failed"
+fi
+
+PROF_OK_67=true
+for p67 in Quick-Diff Deep-Module Security Release-Readiness Architecture-Only Performance; do
+    if ! grep -q "$p67" "$TS_SKILL_67" || ! grep -q "$p67" "$TS_AGENT_67" || ! grep -q "$p67" "$CONTROL_FILE" || ! grep -q "$p67" "$COP_INSTR_67"; then
+        PROF_OK_67=false
+    fi
+done
+DIM_OK_67=true
+for d67 in "Spec & Contract Fidelity" "Correctness & Edge Cases" "Concurrency & State" "Security & Boundaries" "Test Effectiveness"; do
+    if ! grep -q "$d67" "$TS_SKILL_67"; then
+        DIM_OK_67=false
+    fi
+done
+if [ "$PROF_OK_67" = true ] && [ "$DIM_OK_67" = true ]; then
+    assert_condition 0 "FEAT-GOV-004 AC-2: All 6 Review Profiles and 5 Criteria Dimensions defined across skills and agent routing" "AC-2 failed"
+else
+    assert_condition 1 "FEAT-GOV-004 AC-2: All 6 Review Profiles and 5 Criteria Dimensions defined across skills and agent routing" "prof=$PROF_OK_67 dim=$DIM_OK_67"
+fi
+
+if grep -q 'Shift-Left Deterministic Pre-Check' "$TS_SKILL_67" && grep -q 'shift-left deterministic checks' "$CONTROL_FILE" && grep -q 'shift-left checks' "$COP_INSTR_67" && grep -q 'shift-left deterministic checks' "$TS_AGENT_67"; then
+    assert_condition 0 "FEAT-GOV-004 AC-3: Reviews run read-only shift-left deterministic checks first when code changes exist" "AC-3 failed"
+else
+    assert_condition 1 "FEAT-GOV-004 AC-3: Reviews run read-only shift-left deterministic checks first when code changes exist" "AC-3 failed"
+fi
+
+if grep -q 'REVIEW STATUS: CONVERGED' "$TS_SKILL_67" && grep -q 'REVIEW STATUS: BLOCKED' "$TS_SKILL_67" && grep -q 'REVIEW STATUS: CONVERGED' "$TS_AGENT_67" && grep -q 'BLOCKED' "$TS_AGENT_67" && grep -q 'REVIEW STATUS: CONVERGED' "$CONTROL_FILE" && grep -q 'REVIEW STATUS: CONVERGED' "$COP_INSTR_67"; then
+    assert_condition 0 "FEAT-GOV-004 AC-4: Evidence-only [K]/[V] findings and CONVERGED/BLOCKED stop states enforced" "AC-4 failed"
+else
+    assert_condition 1 "FEAT-GOV-004 AC-4: Evidence-only [K]/[V] findings and CONVERGED/BLOCKED stop states enforced" "AC-4 failed"
+fi
+
+INSTR_CNT_67=$(find "$REPO_ROOT/.github/instructions" -maxdepth 1 -type f -name '*.instructions.md' | wc -l | tr -d ' ')
+if [ ! -f "$REPO_ROOT/.github/instructions/review.instructions.md" ] && [ "$INSTR_CNT_67" -eq 5 ] && [ "$AGENTS_BYTES66" -le 18500 ] && [ "$SUB_BYTES66" -le 18500 ]; then
+    assert_condition 0 "FEAT-GOV-004 AC-5: No new .github/instructions/ file created (count=${INSTR_CNT_67}) and Frozen Prefix budgets <= 18500 B" "AC-5 failed"
+else
+    assert_condition 1 "FEAT-GOV-004 AC-5: No new .github/instructions/ file created (count=${INSTR_CNT_67}) and Frozen Prefix budgets <= 18500 B" "count=${INSTR_CNT_67}"
+fi
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

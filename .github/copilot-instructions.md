@@ -50,7 +50,7 @@ Classify every incoming request before acting and modulate your thinking budget 
 
 ## 3. On-Demand Specialist Workflows (V2 Capability Packs via `.agents` & `/agent`)
 When encountering specialized tasks requiring deep domain expertise, invoke the custom agent profile via `/agent` (`.github/agents/*.agent.md` or `~/.copilot/agents/*.agent.md`) or consult the capability pack guides in `.agents/skills/` (user-level fallback: `~/.agents/skills/`) on demand:
-- **Diagnostics, bug RCA, code review, refactoring & profiling**: `.agents/skills/ask-troubleshooter/SKILL.md`
+- **Diagnostics, bug RCA, goal-driven reviews (6 Review Profiles + 5-dimension Criteria Catalog), refactoring & profiling**: `.agents/skills/ask-troubleshooter/SKILL.md` (when a review prompt like `"mache ein Review"` omits scope/goal, ask 1 concise scoping question with `Quick-Diff (Recommended)` ahead of `Deep-Module`, `Security`, `Release-Readiness`, `Architecture-Only`, `Performance`; run read-only shift-left checks first on code changes, route semantic review to `Gemini 4 Hydrogen (High)`, and emit evidence-only `[K]`/`[V]` findings ending in `REVIEW STATUS: CONVERGED` or `BLOCKED`)
 - **Git anomalies, merge/rebase conflicts & recovery (Zero Data Loss)**: `.agents/skills/ask-git-troubleshooter/SKILL.md`
 - **Contracts, living specs, API contracts, DB migrations, UI/UX tokens, a11y & i18n**: `.agents/skills/ask-contract-specialist/SKILL.md`
 - **Release management, CI/CD, SemVer calculation & security audits**: `.agents/skills/ask-release-manager/SKILL.md`

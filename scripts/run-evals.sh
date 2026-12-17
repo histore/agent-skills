@@ -511,6 +511,33 @@ for c in cases:
             pc_ps1 = open(os.path.join(repo_root, 'scripts', 'prepare-commit.ps1'), 'r', encoding='utf-8', errors='ignore').read()
             if '[SpecMissing]' not in fg_ps1 or '[DocSyncMissing]' not in pc_ps1:
                 failures.append("Invariant 'legacy_warning_downgrade' missing [SpecMissing] or [DocSyncMissing] downgrade in run-fast-gate or prepare-commit")
+        elif inv == 'vague_review_scoping_prompt':
+            if 'ask_question' not in control_content or 'Quick-Diff (Recommended)' not in control_content or 'Quick-Diff (Recommended)' not in copilot_content:
+                failures.append("Invariant 'vague_review_scoping_prompt' missing ask_question or Quick-Diff (Recommended) scoping rule in ask-control or copilot-instructions.md")
+        elif inv == 'six_review_profiles_defined':
+            ts_content = open(os.path.join(repo_root, 'skills', 'ask-troubleshooter', 'SKILL.md'), 'r', encoding='utf-8', errors='ignore').read()
+            ts_agent = open(os.path.join(repo_root, '.github', 'agents', 'ask-troubleshooter.agent.md'), 'r', encoding='utf-8', errors='ignore').read()
+            profiles = ('Quick-Diff', 'Deep-Module', 'Security', 'Release-Readiness', 'Architecture-Only', 'Performance')
+            missing = [p for p in profiles if p not in ts_content or p not in ts_agent or p not in control_content or p not in copilot_content]
+            if missing:
+                failures.append(f"Invariant 'six_review_profiles_defined' missing profile(s): {', '.join(missing)}")
+        elif inv == 'review_criteria_catalog_evidence':
+            ts_content = open(os.path.join(repo_root, 'skills', 'ask-troubleshooter', 'SKILL.md'), 'r', encoding='utf-8', errors='ignore').read()
+            dims = ('Spec & Contract Fidelity', 'Correctness & Edge Cases', 'Concurrency & State', 'Security & Boundaries', 'Test Effectiveness')
+            if any(d not in ts_content for d in dims) or 'REVIEW STATUS: CONVERGED' not in ts_content or 'REVIEW STATUS: BLOCKED' not in ts_content:
+                failures.append("Invariant 'review_criteria_catalog_evidence' missing criteria dimensions or CONVERGED/BLOCKED stop states in ask-troubleshooter/SKILL.md")
+        elif inv == 'review_shift_left_precheck':
+            ts_content = open(os.path.join(repo_root, 'skills', 'ask-troubleshooter', 'SKILL.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if 'Shift-Left Deterministic Pre-Check' not in ts_content or 'shift-left deterministic checks' not in control_content or 'shift-left checks' not in copilot_content:
+                failures.append("Invariant 'review_shift_left_precheck' missing automatic shift-left deterministic pre-check rule")
+        elif inv == 'review_no_new_instructions_and_budget':
+            instr_dir = os.path.join(repo_root, '.github', 'instructions')
+            instr_files = [f for f in os.listdir(instr_dir) if f.endswith('.instructions.md')] if os.path.isdir(instr_dir) else []
+            has_rev = os.path.exists(os.path.join(instr_dir, 'review.instructions.md'))
+            agents_b = os.path.getsize(agents_file)
+            sub_b = os.path.getsize(os.path.join(repo_root, 'rules', 'subagents.md'))
+            if has_rev or len(instr_files) != 5 or agents_b > 18500 or sub_b > 18500:
+                failures.append(f"Invariant 'review_no_new_instructions_and_budget' failed: has_rev={has_rev} count={len(instr_files)} agents={agents_b} sub={sub_b}")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 
