@@ -568,6 +568,22 @@ for c in cases:
             sub_b = os.path.getsize(os.path.join(repo_root, 'rules', 'subagents.md'))
             if 'Pre-Distillation Readiness Gate' not in agents_content or len(instr_files) != 5 or agents_b > 18500 or sub_b > 18500:
                 failures.append(f"Invariant 'agents_track_a_gate_and_budget' failed: hasGate={'Pre-Distillation Readiness Gate' in agents_content} count={len(instr_files)} agents={agents_b} sub={sub_b}")
+        elif inv == 'agy_1_6_0_cli_server_agentview':
+            mt_raw = open(model_tiers_path, 'r', encoding='utf-8', errors='ignore').read() if model_tiers_path and os.path.isfile(model_tiers_path) else ''
+            cw_raw = open(os.path.join(repo_root, 'COMMON_WORKFLOWS.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if '"agent_view"' not in mt_raw or '"shared_cli_server"' not in mt_raw or any(t not in cw_raw for t in ('agy agentview', 'agy server', '/detach', '--hub', 'agy /changelog --print')):
+                failures.append("Invariant 'agy_1_6_0_cli_server_agentview' missing AGY 1.6.0 capabilities in rules/model-tiers.json or COMMON_WORKFLOWS.md")
+        elif inv == 'copilot_cli_1_0_128_agent_plugins':
+            mt_raw = open(model_tiers_path, 'r', encoding='utf-8', errors='ignore').read() if model_tiers_path and os.path.isfile(model_tiers_path) else ''
+            cw_raw = open(os.path.join(repo_root, 'COMMON_WORKFLOWS.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if '"agent_plugins_1_1"' not in mt_raw or 'Copilot (CLI 1.0.128+' not in cw_raw or 'Agent Plugins 1.1' not in cw_raw:
+                failures.append("Invariant 'copilot_cli_1_0_128_agent_plugins' missing Copilot CLI 1.0.128 Agent Plugins 1.1 alignment")
+        elif inv == 'frozen_prefix_version_sync_and_budget':
+            sub_content = open(os.path.join(repo_root, 'rules', 'subagents.md'), 'r', encoding='utf-8', errors='ignore').read()
+            agents_b = os.path.getsize(agents_file)
+            sub_b = os.path.getsize(os.path.join(repo_root, 'rules', 'subagents.md'))
+            if '1.6.0+' not in agents_content or '1.0.128+' not in agents_content or '1.6.0+' not in sub_content or '1.0.128+' not in copilot_content or '1.6.0+' not in control_content or agents_b > 18500 or sub_b > 18500:
+                failures.append(f"Invariant 'frozen_prefix_version_sync_and_budget' failed: missing 1.6.0+/1.0.128+ markers or budget exceeded (agents={agents_b} sub={sub_b})")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 

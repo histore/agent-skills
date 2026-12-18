@@ -924,7 +924,8 @@ fi
 if [ -f "$SETUP_SH" ]; then
     # 43a. AGY-only project setup (--client agy / --skip-copilot -> _agents)
     TEMP_PROJ=$(mktemp -d 2>/dev/null || mktemp -d -t 'proj')
-    if bash "$SETUP_SH" --project "$TEMP_PROJ" --init-docs --skip-copilot >/dev/null 2>&1; then
+    TEMP_REG_43A_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'reg43a')
+    if bash "$SETUP_SH" --project "$TEMP_PROJ" --init-docs --skip-copilot --registry-path "$TEMP_REG_43A_DIR/projects.json" >/dev/null 2>&1; then
         if [ -f "$TEMP_PROJ/ARCHITECTURE.md" ] && [ -f "$TEMP_PROJ/docs/ROADMAP.md" ]; then
             assert_condition 0 "setup-agent-skills.sh --init-docs scaffolds ARCHITECTURE.md and docs/ROADMAP.md" "setup-agent-skills.sh --init-docs failed"
         else
@@ -935,12 +936,16 @@ if [ -f "$SETUP_SH" ]; then
         else
             assert_condition 1 "AGY-only project setup creates _agents without .agents" "AGY-only setup link mismatch"
         fi
+    else
+        assert_condition 1 "setup-agent-skills.sh --init-docs scaffolds ARCHITECTURE.md and docs/ROADMAP.md" "setup-agent-skills.sh exited non-zero"
+        assert_condition 1 "AGY-only project setup creates _agents without .agents" "setup-agent-skills.sh exited non-zero"
     fi
-    rm -rf "$TEMP_PROJ"
+    rm -rf "$TEMP_PROJ" "$TEMP_REG_43A_DIR"
 
     # 43b. Copilot-only project setup (--client copilot -> .agents + .github/copilot-instructions.md)
     TEMP_COPILOT_PROJ=$(mktemp -d 2>/dev/null || mktemp -d -t 'proj_copilot')
-    if bash "$SETUP_SH" --project "$TEMP_COPILOT_PROJ" --client copilot >/dev/null 2>&1; then
+    TEMP_REG_43B_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'reg43b')
+    if bash "$SETUP_SH" --project "$TEMP_COPILOT_PROJ" --client copilot --registry-path "$TEMP_REG_43B_DIR/projects.json" >/dev/null 2>&1; then
         if [ -f "$TEMP_COPILOT_PROJ/.agents/skills/ask-control/SKILL.md" ] && [ ! -e "$TEMP_COPILOT_PROJ/_agents" ]; then
             assert_condition 0 "Copilot-only project setup creates .agents (and not _agents)" "Copilot-only setup link mismatch"
         else
@@ -952,8 +957,11 @@ if [ -f "$SETUP_SH" ]; then
         else
             assert_condition 1 "Provisioned .github/copilot-instructions.md resolves via .agents/" "Copilot instructions do not resolve via .agents/"
         fi
+    else
+        assert_condition 1 "Copilot-only project setup creates .agents (and not _agents)" "setup-agent-skills.sh exited non-zero"
+        assert_condition 1 "Provisioned .github/copilot-instructions.md resolves via .agents/" "setup-agent-skills.sh exited non-zero"
     fi
-    rm -rf "$TEMP_COPILOT_PROJ"
+    rm -rf "$TEMP_COPILOT_PROJ" "$TEMP_REG_43B_DIR"
 
     # 43c. Global User-Level setup (--global -> ~/_agents for AGY and ~/.agents + Zero-Reload inlined instructions for Copilot)
     TEMP_HOME=$(mktemp -d 2>/dev/null || mktemp -d -t 'home')
@@ -974,11 +982,12 @@ if [ -f "$SETUP_SH" ]; then
 
     # 43d. Direct clone into <project>/.agents: parent project works cleanly (even with --force), self-targeting rejects .agents/.agents
     TEMP_DIRECT_PROJ=$(mktemp -d 2>/dev/null || mktemp -d -t 'direct_proj')
+    TEMP_REG_43D_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'reg43d')
     DIRECT_DOT_AGENTS="$TEMP_DIRECT_PROJ/.agents"
     mkdir -p "$DIRECT_DOT_AGENTS/scripts" "$DIRECT_DOT_AGENTS/.github"
     cp "$SETUP_SH" "$DIRECT_DOT_AGENTS/scripts/setup-agent-skills.sh"
     cp "$REPO_ROOT/.github/copilot-instructions.md" "$DIRECT_DOT_AGENTS/.github/copilot-instructions.md"
-    if bash "$DIRECT_DOT_AGENTS/scripts/setup-agent-skills.sh" --project "$TEMP_DIRECT_PROJ" --client copilot --force >/dev/null 2>&1 \
+    if bash "$DIRECT_DOT_AGENTS/scripts/setup-agent-skills.sh" --project "$TEMP_DIRECT_PROJ" --client copilot --force --registry-path "$TEMP_REG_43D_DIR/projects.json" >/dev/null 2>&1 \
         && [ -f "$TEMP_DIRECT_PROJ/.github/copilot-instructions.md" ] \
         && [ -f "$DIRECT_DOT_AGENTS/scripts/setup-agent-skills.sh" ] \
         && [ ! -e "$DIRECT_DOT_AGENTS/.agents" ]; then
@@ -986,13 +995,13 @@ if [ -f "$SETUP_SH" ]; then
     else
         assert_condition 1 "Direct clone to .agents integrates into parent project without creating .agents/.agents" "Direct clone to .agents integration failed"
     fi
-    if ! bash "$DIRECT_DOT_AGENTS/scripts/setup-agent-skills.sh" --project "$DIRECT_DOT_AGENTS" --client copilot >/dev/null 2>&1 \
+    if ! bash "$DIRECT_DOT_AGENTS/scripts/setup-agent-skills.sh" --project "$DIRECT_DOT_AGENTS" --client copilot --registry-path "$TEMP_REG_43D_DIR/projects.json" >/dev/null 2>&1 \
         && [ ! -e "$DIRECT_DOT_AGENTS/.agents" ]; then
         assert_condition 0 "setup-agent-skills.sh rejects --project pointing to .agents itself (prevents .agents/.agents)" "setup-agent-skills.sh allowed self-targeting .agents/.agents"
     else
         assert_condition 1 "setup-agent-skills.sh rejects --project pointing to .agents itself (prevents .agents/.agents)" "setup-agent-skills.sh allowed self-targeting .agents/.agents"
     fi
-    rm -rf "$TEMP_DIRECT_PROJ"
+    rm -rf "$TEMP_DIRECT_PROJ" "$TEMP_REG_43D_DIR"
 
     # 43e. Direct clone into ~/.agents with trailing slash in --user-home and --force preserves repo
     TEMP_DIRECT_HOME=$(mktemp -d 2>/dev/null || mktemp -d -t 'direct_home')
@@ -2546,6 +2555,31 @@ if [ ${#FM_VIOLATIONS_68[@]} -eq 0 ]; then
     assert_condition 0 "FEAT-GOV-005 AC-5: All SKILL.md and .agent.md YAML frontmatter scalars avoid unquoted ': '" "AC-5 ok"
 else
     assert_condition 1 "FEAT-GOV-005 AC-5: All SKILL.md and .agent.md YAML frontmatter scalars avoid unquoted ': '" "Violations: ${FM_VIOLATIONS_68[*]}"
+fi
+
+# 69. Validating FEAT-CLI-004 AGY 1.6.0 / App 2.40 & Copilot CLI 1.0.128 Alignment
+echo -e "\n\033[33m69. Validating FEAT-CLI-004 AGY 1.6.0 / App 2.40 & Copilot CLI 1.0.128 Alignment...\033[0m"
+if grep -Fq '"agent_view"' "$MODEL_TIERS_FILE" && grep -Fq '"shared_cli_server"' "$MODEL_TIERS_FILE" && grep -Fq '"embedded_web_ui_hub"' "$MODEL_TIERS_FILE" && grep -Fq '"cli_changelog_print"' "$MODEL_TIERS_FILE" && grep -Fq "AGY 1.6.0+ / App 2.40.0+" "$REPO_ROOT/COMMON_WORKFLOWS.md" && grep -Fq "agy agentview" "$REPO_ROOT/COMMON_WORKFLOWS.md" && grep -Fq "agy server" "$REPO_ROOT/COMMON_WORKFLOWS.md" && grep -Fq "/detach" "$REPO_ROOT/COMMON_WORKFLOWS.md" && grep -Fq -- "--hub" "$REPO_ROOT/COMMON_WORKFLOWS.md" && grep -Fq "agy /changelog --print" "$REPO_ROOT/COMMON_WORKFLOWS.md"; then
+    assert_condition 0 "FEAT-CLI-004 AC-1: AGY 1.6.0 / App 2.40 capabilities registered in SSOT and COMMON_WORKFLOWS.md" "AC-1 ok"
+else
+    assert_condition 1 "FEAT-CLI-004 AC-1: AGY 1.6.0 / App 2.40 capabilities registered in SSOT and COMMON_WORKFLOWS.md" "Missing AGY 1.6.0 capabilities"
+fi
+if grep -Fq '"agent_plugins_1_1"' "$MODEL_TIERS_FILE" && grep -Fq "Copilot (CLI 1.0.128+" "$REPO_ROOT/COMMON_WORKFLOWS.md" && grep -Fq "Agent Plugins 1.1" "$REPO_ROOT/COMMON_WORKFLOWS.md"; then
+    assert_condition 0 "FEAT-CLI-004 AC-2: Copilot CLI 1.0.128 Agent Plugins 1.1 capability registered in SSOT and COMMON_WORKFLOWS.md" "AC-2 ok"
+else
+    assert_condition 1 "FEAT-CLI-004 AC-2: Copilot CLI 1.0.128 Agent Plugins 1.1 capability registered in SSOT and COMMON_WORKFLOWS.md" "Missing Copilot 1.0.128 Agent Plugins 1.1"
+fi
+AGENTS_BYTES69=$(wc -c < "$REPO_ROOT/AGENTS.md" | tr -d ' ')
+SUB_BYTES69=$(wc -c < "$REPO_ROOT/rules/subagents.md" | tr -d ' ')
+if grep -Fq "1.6.0+" "$REPO_ROOT/AGENTS.md" && grep -Fq "2.40+" "$REPO_ROOT/AGENTS.md" && grep -Fq "1.0.128+" "$REPO_ROOT/AGENTS.md" && grep -Fq "1.6.0+" "$REPO_ROOT/rules/subagents.md" && grep -Fq "1.0.128+" "$REPO_ROOT/rules/subagents.md" && grep -Fq "1.0.128+" "$REPO_ROOT/.github/copilot-instructions.md" && grep -Fq "1.6.0+" "$CONTROL_FILE" && grep -Fq "1.0.128+" "$CONTROL_FILE" && [ "$AGENTS_BYTES69" -le 18500 ] && [ "$SUB_BYTES69" -le 18500 ]; then
+    assert_condition 0 "FEAT-CLI-004 AC-3: Byte-neutral version markers synced (AGENTS.md=${AGENTS_BYTES69}B, subagents.md=${SUB_BYTES69}B <= 18500B)" "AC-3 ok"
+else
+    assert_condition 1 "FEAT-CLI-004 AC-3: Byte-neutral version markers synced (AGENTS.md=${AGENTS_BYTES69}B, subagents.md=${SUB_BYTES69}B <= 18500B)" "agents=${AGENTS_BYTES69}B sub=${SUB_BYTES69}B"
+fi
+if grep -Fq '"EVAL-CLI-004"' "$REPO_ROOT/evals/eval-cases.json"; then
+    assert_condition 0 "FEAT-CLI-004 AC-4: evals/eval-cases.json registers EVAL-CLI-004" "AC-4 ok"
+else
+    assert_condition 1 "FEAT-CLI-004 AC-4: evals/eval-cases.json registers EVAL-CLI-004" "Missing EVAL-CLI-004"
 fi
 
 # Summary

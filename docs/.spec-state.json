@@ -29,6 +29,12 @@
                                                                        "id":  "FEAT-CLI-001",
                                                                        "hash":  "1ae1c7dc3fd7d5c4496900a7f0130b5b43f7ce7f671fefa5aca6cb3d9de17fba"
                                                                    },
+    "docs/features/FEAT-TOOL-001-zero-token-scripts.md":  {
+                                                              "phase":  "0",
+                                                              "status":  "VERIFIED",
+                                                              "id":  "FEAT-TOOL-001",
+                                                              "hash":  "1cf76ccf8ceeed17e8c24ca27f005b9eac56a325aabed95d84df98552fff9189"
+                                                          },
     "docs/features/FEAT-EFF-002-cache-aware-context-hygiene.md":  {
                                                                       "phase":  "1",
                                                                       "status":  "IMPLEMENTED",
@@ -95,12 +101,12 @@
                                                                 "id":  "FEAT-ROLE-001",
                                                                 "hash":  "07b3a5b3725326c895cb5cc5fb953c368efcf199ff193aeebf549bf96cd69ee0"
                                                             },
-    "docs/features/FEAT-TOOL-001-zero-token-scripts.md":  {
-                                                              "phase":  "0",
-                                                              "status":  "VERIFIED",
-                                                              "id":  "FEAT-TOOL-001",
-                                                              "hash":  "1cf76ccf8ceeed17e8c24ca27f005b9eac56a325aabed95d84df98552fff9189"
-                                                          },
+    "docs/features/FEAT-CLI-004-agy-1-6-0-app-2-40-and-copilot-cli-1-0-128-capabilities-alignment.md":  {
+                                                                                                            "phase":  "1",
+                                                                                                            "status":  "IMPLEMENTED",
+                                                                                                            "id":  "FEAT-CLI-004",
+                                                                                                            "hash":  "3b396d300907d2ff05b9bf33dff46fa3b147f688497d00d2e69eb4263f5643e4"
+                                                                                                        },
     "docs/features/FEAT-TOOL-003-cpp-qt-qml-guardrails.md":  {
                                                                  "phase":  "1",
                                                                  "status":  "IMPLEMENTED",

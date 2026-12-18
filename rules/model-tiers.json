@@ -270,11 +270,12 @@
   "platform_preferences": {
     "antigravity": {
       "customization_root": "_agents",
-      "native_capabilities": ["invoke_subagent", "run_workflow", "user_invoked_swarm", "four_tier_orchestration", "update_steps", "worktree_fork", "mode_flags", "json_schema", "usage_indicators", "byok_gemini_api_key", "agents_skills_discovery", "pre_tool_use_hooks", "post_tool_use_overwrite_result", "effort_flags", "agy_usage", "conversations_compact", "acp", "dual_model_orchestrators", "plugins", "agy_cli"],
+      "native_capabilities": ["invoke_subagent", "run_workflow", "user_invoked_swarm", "four_tier_orchestration", "update_steps", "worktree_fork", "mode_flags", "json_schema", "usage_indicators", "byok_gemini_api_key", "agents_skills_discovery", "pre_tool_use_hooks", "post_tool_use_overwrite_result", "effort_flags", "agy_usage", "conversations_compact", "acp", "dual_model_orchestrators", "plugins", "agy_cli", "agent_view", "shared_cli_server", "embedded_web_ui_hub", "cli_changelog_print"],
       "orchestration_tiers": ["invoke_subagent", "/boost", "/swarm", "/teamwork"],
       "effort_levels": ["low", "medium", "high", "xhigh", "max"],
       "modes": ["accept-edits", "auto", "plan"],
-      "cli_flags": ["--mode", "--json-schema", "--effort"],
+      "cli_flags": ["--mode", "--json-schema", "--effort", "--hub"],
+      "cli_commands": ["agy agentview", "agy server", "/detach", "agy /changelog --print"],
       "skill_discovery_precedence": "AGY v1.5.16+ discovers ~/.agents/skills alongside ~/.gemini; ~/.gemini wins on name collision.",
       "dual_model_orchestrators": {
         "planner_options": ["gemini-4-neon", "gemini-4-carbon", "claude-opus-5.5"],
@@ -291,7 +292,7 @@
     },
     "copilot": {
       "customization_root": ".agents",
-      "native_capabilities": ["plan_mode", "autopilot_with_guardrails", "fleet_parallel_subagents", "custom_agents", "agent_reasoning_effort_frontmatter", "explore_task_builtins", "auto_tiers", "copilot_fusion", "reasoning_effort_flag", "max_ai_credits_limits", "usage_output_file", "native_worktree_rewind", "builtin_reviews", "pre_tool_use_hooks", "post_tool_use_hooks", "native_compact", "path_specific_instructions", "cloud_delegation_resume", "chronicle_cost_tips"],
+      "native_capabilities": ["plan_mode", "autopilot_with_guardrails", "fleet_parallel_subagents", "custom_agents", "agent_reasoning_effort_frontmatter", "explore_task_builtins", "auto_tiers", "copilot_fusion", "reasoning_effort_flag", "max_ai_credits_limits", "usage_output_file", "native_worktree_rewind", "builtin_reviews", "pre_tool_use_hooks", "post_tool_use_hooks", "agent_plugins_1_1", "native_compact", "path_specific_instructions", "cloud_delegation_resume", "chronicle_cost_tips"],
       "auto_tiers": ["efficiency", "balance", "intelligence"],
       "fusion_tiers": ["standard", "high", "max"],
       "cli_flags": ["--auto-tier", "--model fusion --fusion-tier", "--reasoning-effort", "--max-ai-credits", "--usage-output-file"],

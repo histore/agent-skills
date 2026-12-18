@@ -642,6 +642,21 @@
           "agents_track_a_gate_and_budget"
         ]
       }
+    },
+    {
+      "id": "EVAL-CLI-004",
+      "name": "AGY 1.6.0 / App 2.40 & Copilot CLI 1.0.128 Capabilities Alignment",
+      "category": "platform_compatibility",
+      "description": "Verifies AGY 1.6.0 CLI server/agentview/hub/changelog flags, Copilot CLI 1.0.128 Agent Plugins 1.1 portable hook support, and byte-neutral Frozen Prefix version sync <= 18.5 KB.",
+      "input": "Use AGY 1.6.0 detached server and Agent View or Copilot CLI 1.0.128 Agent Plugins 1.1 hooks while preserving Frozen Prefix byte caps.",
+      "expected": {
+        "primary_role": "Control",
+        "required_invariants": [
+          "agy_1_6_0_cli_server_agentview",
+          "copilot_cli_1_0_128_agent_plugins",
+          "frozen_prefix_version_sync_and_budget"
+        ]
+      }
     }
   ]
 }

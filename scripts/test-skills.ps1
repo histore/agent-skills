@@ -935,34 +935,40 @@ if (Test-Path $setupPs1) {
 
     # 43a. AGY-only project setup (-Client agy / -SkipCopilot -> _agents)
     $tempProj = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString())
+    $tempReg43a = Join-Path ([System.IO.Path]::GetTempPath()) ("reg43a-" + [System.Guid]::NewGuid().ToString("N") + ".json")
     New-Item -ItemType Directory -Path $tempProj | Out-Null
     try {
-        & $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1 -TargetProject $tempProj -InitDocs -SkipCopilot | Out-Null
+        & $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1 -TargetProject $tempProj -InitDocs -SkipCopilot -RegistryPath $tempReg43a | Out-Null
+        $exit43a = $LASTEXITCODE
         $hasInitArch = Test-Path (Join-Path $tempProj "ARCHITECTURE.md")
         $hasInitRoadmap = Test-Path (Join-Path $tempProj "docs\ROADMAP.md")
         $hasAgyLink = Test-Path (Join-Path $tempProj "_agents")
         $hasNoCopilotLink = -not (Test-Path (Join-Path $tempProj ".agents"))
-        Assert-Condition ($hasInitArch -and $hasInitRoadmap) "setup-agent-skills.ps1 -InitDocs scaffolds ARCHITECTURE.md and docs/ROADMAP.md" "setup-agent-skills.ps1 -InitDocs failed to scaffold docs"
-        Assert-Condition ($hasAgyLink -and $hasNoCopilotLink) "AGY-only project setup creates _agents without .agents" "AGY-only project setup link mismatch"
+        Assert-Condition ($exit43a -eq 0 -and $hasInitArch -and $hasInitRoadmap) "setup-agent-skills.ps1 -InitDocs scaffolds ARCHITECTURE.md and docs/ROADMAP.md" "setup-agent-skills.ps1 -InitDocs failed (exit=$exit43a)"
+        Assert-Condition ($exit43a -eq 0 -and $hasAgyLink -and $hasNoCopilotLink) "AGY-only project setup creates _agents without .agents" "AGY-only project setup link mismatch (exit=$exit43a)"
     } finally {
         Remove-SafeReparsePoint (Join-Path $tempProj "_agents")
         if (Test-Path $tempProj) { Remove-Item -LiteralPath $tempProj -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-Path $tempReg43a) { Remove-Item -LiteralPath $tempReg43a -Force -ErrorAction SilentlyContinue }
     }
 
     # 43b. Copilot-only project setup (-Client copilot -> .agents + .github/copilot-instructions.md)
     $tempCopilotProj = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString())
+    $tempReg43b = Join-Path ([System.IO.Path]::GetTempPath()) ("reg43b-" + [System.Guid]::NewGuid().ToString("N") + ".json")
     New-Item -ItemType Directory -Path $tempCopilotProj | Out-Null
     try {
-        & $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1 -TargetProject $tempCopilotProj -Client copilot | Out-Null
+        & $psExe -NoProfile -ExecutionPolicy Bypass -File $setupPs1 -TargetProject $tempCopilotProj -Client copilot -RegistryPath $tempReg43b | Out-Null
+        $exit43b = $LASTEXITCODE
         $hasDotAgents = Test-Path (Join-Path $tempCopilotProj ".agents\skills\ask-control\SKILL.md")
         $hasNoUnderscoreAgents = -not (Test-Path (Join-Path $tempCopilotProj "_agents"))
         $copilotFile = Join-Path $tempCopilotProj ".github\copilot-instructions.md"
         $copilotText = if (Test-Path $copilotFile) { Get-Content -LiteralPath $copilotFile -Raw -Encoding UTF8 } else { "" }
-        Assert-Condition ($hasDotAgents -and $hasNoUnderscoreAgents) "Copilot-only project setup creates .agents (and not _agents)" "Copilot-only project setup link mismatch"
+        Assert-Condition ($exit43b -eq 0 -and $hasDotAgents -and $hasNoUnderscoreAgents) "Copilot-only project setup creates .agents (and not _agents)" "Copilot-only project setup link mismatch (exit=$exit43b)"
         Assert-Condition ($copilotText -match '\./\.agents/scripts/' -and $copilotText -match '\.agents/skills/') "Provisioned .github/copilot-instructions.md resolves via .agents/" "Copilot instructions do not resolve via .agents/"
     } finally {
         Remove-SafeReparsePoint (Join-Path $tempCopilotProj ".agents")
         if (Test-Path $tempCopilotProj) { Remove-Item -LiteralPath $tempCopilotProj -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-Path $tempReg43b) { Remove-Item -LiteralPath $tempReg43b -Force -ErrorAction SilentlyContinue }
     }
 
     # 43c. Global User-Level setup (-Global -> ~/_agents for AGY and ~/.agents + Zero-Reload inlined instructions for Copilot)
@@ -987,6 +993,7 @@ if (Test-Path $setupPs1) {
 
     # 43d. Direct clone into <project>/.agents: parent project works cleanly (even with -Force), self-targeting rejects .agents/.agents
     $tempDirectProj = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString())
+    $tempReg43d = Join-Path ([System.IO.Path]::GetTempPath()) ("reg43d-" + [System.Guid]::NewGuid().ToString("N") + ".json")
     $directDotAgents = Join-Path $tempDirectProj ".agents"
     New-Item -ItemType Directory -Path (Join-Path $directDotAgents "scripts") -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $directDotAgents ".github") -Force | Out-Null
@@ -994,15 +1001,16 @@ if (Test-Path $setupPs1) {
     Copy-Item -LiteralPath (Join-Path $repoRoot ".github\copilot-instructions.md") -Destination (Join-Path $directDotAgents ".github\copilot-instructions.md") -Force
     try {
         $clonedSetupPs1 = Join-Path $directDotAgents "scripts\setup-agent-skills.ps1"
-        & $psExe -NoProfile -ExecutionPolicy Bypass -File $clonedSetupPs1 -TargetProject $tempDirectProj -Client copilot -Force | Out-Null
+        & $psExe -NoProfile -ExecutionPolicy Bypass -File $clonedSetupPs1 -TargetProject $tempDirectProj -Client copilot -Force -RegistryPath $tempReg43d | Out-Null
+        $exit43d = $LASTEXITCODE
         $hasHostInstr = Test-Path (Join-Path $tempDirectProj ".github\copilot-instructions.md")
         $stillHasSource = Test-Path $clonedSetupPs1
         $noNestedDotAgents = -not (Test-Path (Join-Path $directDotAgents ".agents"))
-        Assert-Condition ($hasHostInstr -and $stillHasSource -and $noNestedDotAgents) "Direct clone to .agents integrates into parent project without creating .agents/.agents" "Direct clone to .agents integration failed"
+        Assert-Condition ($exit43d -eq 0 -and $hasHostInstr -and $stillHasSource -and $noNestedDotAgents) "Direct clone to .agents integrates into parent project without creating .agents/.agents" "Direct clone to .agents integration failed (exit=$exit43d)"
 
         $selfTargetFailed = $false
         try {
-            & $psExe -NoProfile -ExecutionPolicy Bypass -File $clonedSetupPs1 -TargetProject $directDotAgents -Client copilot 2>$null | Out-Null
+            & $psExe -NoProfile -ExecutionPolicy Bypass -File $clonedSetupPs1 -TargetProject $directDotAgents -Client copilot -RegistryPath $tempReg43d 2>$null | Out-Null
             if ($LASTEXITCODE -ne 0) { $selfTargetFailed = $true }
         } catch {
             $selfTargetFailed = $true
@@ -1011,6 +1019,7 @@ if (Test-Path $setupPs1) {
         Assert-Condition ($selfTargetFailed -and $stillNoNested) "setup-agent-skills.ps1 rejects -TargetProject pointing to .agents itself (prevents .agents/.agents)" "setup-agent-skills.ps1 allowed self-targeting .agents/.agents"
     } finally {
         if (Test-Path $tempDirectProj) { Remove-Item -LiteralPath $tempDirectProj -Recurse -Force -ErrorAction SilentlyContinue }
+        if (Test-Path $tempReg43d) { Remove-Item -LiteralPath $tempReg43d -Force -ErrorAction SilentlyContinue }
     }
 
     # 43e. Direct clone into ~/.agents with trailing/forward slash in -UserHome and -Force preserves repo
@@ -2483,6 +2492,31 @@ foreach ($fmFile in $fmFiles68) {
     }
 }
 Assert-Condition ($fmViolations68.Count -eq 0) "FEAT-GOV-005 AC-5: All SKILL.md and .agent.md YAML frontmatter scalars avoid unquoted ': '" "Unquoted ': ' in frontmatter: $($fmViolations68 -join ', ')"
+
+# 69. Validating FEAT-CLI-004 AGY 1.6.0 / App 2.40 & Copilot CLI 1.0.128 Alignment
+Write-Host "`n69. Validating FEAT-CLI-004 AGY 1.6.0 / App 2.40 & Copilot CLI 1.0.128 Alignment..." -ForegroundColor Yellow
+$mt69 = Get-Content -Path $modelTiersFile -Raw -Encoding UTF8 | ConvertFrom-Json
+$cw69 = Get-Content -Path (Join-Path $repoRoot "COMMON_WORKFLOWS.md") -Raw -Encoding UTF8
+$agyCaps69 = @($mt69.platform_preferences.antigravity.native_capabilities)
+$ac1Ok69 = ($agyCaps69 -contains "agent_view") -and ($agyCaps69 -contains "shared_cli_server") -and ($agyCaps69 -contains "embedded_web_ui_hub") -and ($agyCaps69 -contains "cli_changelog_print") -and ($cw69 -match 'AGY 1\.6\.0\+ / App 2\.40\.0\+') -and ($cw69 -match 'agy agentview') -and ($cw69 -match 'agy server') -and ($cw69 -match '/detach') -and ($cw69 -match '--hub') -and ($cw69 -match 'agy /changelog --print')
+Assert-Condition $ac1Ok69 "FEAT-CLI-004 AC-1: AGY 1.6.0 / App 2.40 capabilities registered in SSOT and COMMON_WORKFLOWS.md" "ac1Ok69=$ac1Ok69"
+
+$copCaps69 = @($mt69.platform_preferences.copilot.native_capabilities)
+$ac2Ok69 = ($copCaps69 -contains "agent_plugins_1_1") -and ($cw69 -match 'Copilot \(CLI 1\.0\.128\+') -and ($cw69 -match 'Agent Plugins 1\.1')
+Assert-Condition $ac2Ok69 "FEAT-CLI-004 AC-2: Copilot CLI 1.0.128 Agent Plugins 1.1 capability registered in SSOT and COMMON_WORKFLOWS.md" "ac2Ok69=$ac2Ok69"
+
+$agents69 = Get-Content -Path (Join-Path $repoRoot "AGENTS.md") -Raw -Encoding UTF8
+$sub69 = Get-Content -Path (Join-Path $repoRoot "rules\subagents.md") -Raw -Encoding UTF8
+$cop69 = Get-Content -Path (Join-Path $repoRoot ".github\copilot-instructions.md") -Raw -Encoding UTF8
+$ctrl69 = Get-Content -Path (Join-Path $repoRoot "skills\ask-control\SKILL.md") -Raw -Encoding UTF8
+$agentsLen69 = (Get-Item (Join-Path $repoRoot "AGENTS.md")).Length
+$subLen69 = (Get-Item (Join-Path $repoRoot "rules\subagents.md")).Length
+$ac3Ok69 = ($agents69 -match '1\.6\.0\+' -and $agents69 -match '2\.40\+' -and $agents69 -match '1\.0\.128\+' -and $sub69 -match '1\.6\.0\+' -and $sub69 -match '1\.0\.128\+' -and $cop69 -match '1\.0\.128\+' -and $ctrl69 -match '1\.6\.0\+' -and $ctrl69 -match '1\.0\.128\+' -and $agentsLen69 -le 18500 -and $subLen69 -le 18500)
+Assert-Condition $ac3Ok69 "FEAT-CLI-004 AC-3: Byte-neutral version markers synced (AGENTS.md=$agentsLen69 B, subagents.md=$subLen69 B <= 18500 B)" "ac3Ok69=$ac3Ok69 agents=$agentsLen69 sub=$subLen69"
+
+$evals69 = Get-Content -Path (Join-Path $repoRoot "evals\eval-cases.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$hasEvalCli004 = (@($evals69.eval_cases | Where-Object { $_.id -eq "EVAL-CLI-004" }).Count -eq 1)
+Assert-Condition $hasEvalCli004 "FEAT-CLI-004 AC-4: evals/eval-cases.json registers EVAL-CLI-004" "Missing EVAL-CLI-004"
 
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan

@@ -749,6 +749,28 @@ foreach ($tc in $cases) {
                     $failures.Add("Invariant 'agents_track_a_gate_and_budget' failed: hasGate=$($agentsContent -match 'Pre-Distillation Readiness Gate') instrCount=$($instrFiles.Count) agents=$agentsBytes sub=$subBytes")
                 }
             }
+            "agy_1_6_0_cli_server_agentview" {
+                $mtRaw = if ($modelTiersPath -and (Test-Path $modelTiersPath)) { Get-Content -Path $modelTiersPath -Raw -Encoding UTF8 } else { "" }
+                $cwRaw = Get-Content -Path (Join-Path $repoRoot "COMMON_WORKFLOWS.md") -Raw -Encoding UTF8
+                if ($mtRaw -notmatch '"agent_view"' -or $mtRaw -notmatch '"shared_cli_server"' -or $cwRaw -notmatch 'agy agentview' -or $cwRaw -notmatch 'agy server' -or $cwRaw -notmatch '/detach' -or $cwRaw -notmatch '--hub' -or $cwRaw -notmatch 'agy /changelog --print') {
+                    $failures.Add("Invariant 'agy_1_6_0_cli_server_agentview' missing AGY 1.6.0 capabilities in rules/model-tiers.json or COMMON_WORKFLOWS.md")
+                }
+            }
+            "copilot_cli_1_0_128_agent_plugins" {
+                $mtRaw = if ($modelTiersPath -and (Test-Path $modelTiersPath)) { Get-Content -Path $modelTiersPath -Raw -Encoding UTF8 } else { "" }
+                $cwRaw = Get-Content -Path (Join-Path $repoRoot "COMMON_WORKFLOWS.md") -Raw -Encoding UTF8
+                if ($mtRaw -notmatch '"agent_plugins_1_1"' -or $cwRaw -notmatch 'Copilot \(CLI 1\.0\.128\+' -or $cwRaw -notmatch 'Agent Plugins 1\.1') {
+                    $failures.Add("Invariant 'copilot_cli_1_0_128_agent_plugins' missing Copilot CLI 1.0.128 Agent Plugins 1.1 alignment")
+                }
+            }
+            "frozen_prefix_version_sync_and_budget" {
+                $subContent = Get-Content -Path (Join-Path $repoRoot "rules\subagents.md") -Raw -Encoding UTF8
+                $agentsBytes = (Get-Item $agentsFile).Length
+                $subBytes = (Get-Item (Join-Path $repoRoot "rules\subagents.md")).Length
+                if ($agentsContent -notmatch '1\.6\.0\+' -or $agentsContent -notmatch '1\.0\.128\+' -or $subContent -notmatch '1\.6\.0\+' -or $copilotContent -notmatch '1\.0\.128\+' -or $controlContent -notmatch '1\.6\.0\+' -or $agentsBytes -gt 18500 -or $subBytes -gt 18500) {
+                    $failures.Add("Invariant 'frozen_prefix_version_sync_and_budget' failed: missing 1.6.0+/1.0.128+ markers or budget exceeded (agents=$agentsBytes sub=$subBytes)")
+                }
+            }
             default {
                 $failures.Add("Unhandled required_invariant '$inv' in eval case '$caseId' (must be explicitly asserted in run-evals.ps1)")
             }
