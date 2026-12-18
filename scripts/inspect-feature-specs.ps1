@@ -565,15 +565,34 @@ Feature specification for <Feature Title>.
     $newContentEol = ($newContent -replace "`r?`n", $nl)
     [System.IO.File]::WriteAllText($targetFile, $newContentEol, [System.Text.UTF8Encoding]::new($false))
 
-    # Append to docs/ROADMAP.md if present
+    # Insert into docs/ROADMAP.md Feature Registry table if present
     $roadmapUpdated = $false
     if (Test-Path $roadmapFile) {
-        $relPath = "docs/features/$fileName"
-        $newRow = "| Phase $Phase | `$Id` | $Title | PROPOSED | `$Scope` | [$relPath]($relPath) | `$TargetRelease` |"
+        $relRoadmapPath = "features/$fileName"
+        $newRow = ('| Phase {0} | `{1}` | {2} | PROPOSED | `{3}` | [{4}]({4}) | `{5}` |' -f $Phase, $Id, $Title, $Scope, $relRoadmapPath, $TargetRelease)
         $rmContent = Get-Content -Path $roadmapFile -Raw -Encoding UTF8
         if ($rmContent -match '\| :--- \| :--- \|') {
-            $rmContent = $rmContent.TrimEnd() + $nl + $newRow + $nl
-            [System.IO.File]::WriteAllText($roadmapFile, ($rmContent -replace "`r?`n", $nl), [System.Text.UTF8Encoding]::new($false))
+            $rmLines = [System.Collections.Generic.List[string]]::new([string[]]($rmContent -split "`r?`n"))
+            while ($rmLines.Count -gt 0 -and $rmLines[$rmLines.Count - 1] -eq "") {
+                $rmLines.RemoveAt($rmLines.Count - 1)
+            }
+            $insertIdx = -1
+            for ($ri = 0; $ri -lt $rmLines.Count; $ri++) {
+                if ($rmLines[$ri] -match '^\s*\|[\s:]*---') {
+                    $insertIdx = $ri + 1
+                    while ($insertIdx -lt $rmLines.Count -and $rmLines[$insertIdx] -match '^\s*\|') {
+                        $insertIdx++
+                    }
+                    break
+                }
+            }
+            if ($insertIdx -ge 0) {
+                $rmLines.Insert($insertIdx, $newRow)
+            } else {
+                $rmLines.Add($newRow)
+            }
+            $updatedRoadmap = ($rmLines -join $nl) + $nl
+            [System.IO.File]::WriteAllText($roadmapFile, $updatedRoadmap, [System.Text.UTF8Encoding]::new($false))
             $roadmapUpdated = $true
         }
     }

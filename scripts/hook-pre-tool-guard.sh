@@ -145,7 +145,7 @@ written = "\n".join(written_parts)
 
 deny_reason = ""
 if cmd:
-    if re.search(r'(?i)\bgit\b[^\r\n;|&]*\bpush\b[^\r\n;|&]*((?<![-\w])--force(?![-\w])|(?<![-\w])-f(?![-\w]))', cmd) and not re.search(r'(?i)--force-with-lease', cmd):
+    if re.search(r'(?i)\bgit\b[^\r\n;|&]*\bpush\b[^\r\n;|&]*((?<![-\w])--force(?![-\w])|(?<![-\w])-f(?![-\w]))', cmd):
         deny_reason = "Destructive 'git push --force' is blocked by agent-skills PreToolUse guardrail. Use '--force-with-lease' only after explicit user confirmation."
     elif re.search(r'(?i)\bgit\b[^\r\n;|&]*\breset\b[^\r\n;|&]*--hard\b', cmd):
         deny_reason = "Destructive 'git reset --hard' is blocked by agent-skills PreToolUse guardrail. Create a safety snapshot via diagnose-git-state and confirm with the user first."
@@ -174,7 +174,7 @@ if [[ "$RESOLVED_FMT" == "auto" ]]; then
 fi
 
 DENY_REASON=""
-if echo "$RAW_PAYLOAD" | grep -Eqi '(^|[^[:alnum:]_])git[[:space:]].*push.*(--force|-f)([^[:alnum:]_-]|$)' && ! echo "$RAW_PAYLOAD" | grep -qi -- '--force-with-lease'; then
+if echo "$RAW_PAYLOAD" | grep -Eqi '(^|[^[:alnum:]_])git[[:space:]].*push.*((^|[^[:alnum:]_-])--force([^[:alnum:]_-]|$)|(^|[^[:alnum:]_-])-f([^[:alnum:]_-]|$))'; then
   DENY_REASON="Destructive 'git push --force' is blocked by agent-skills PreToolUse guardrail. Use '--force-with-lease' only after explicit user confirmation."
 elif echo "$RAW_PAYLOAD" | grep -Eqi '(^|[^[:alnum:]_])git[[:space:]].*reset.*--hard([^[:alnum:]_]|$)'; then
   DENY_REASON="Destructive 'git reset --hard' is blocked by agent-skills PreToolUse guardrail. Create a safety snapshot via diagnose-git-state and confirm with the user first."

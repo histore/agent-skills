@@ -1662,6 +1662,16 @@ try {
     $rLease = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pLease | ConvertFrom-Json
     Assert-Condition ($null -eq $rLease.permissionDecision) "hook-pre-tool-guard.ps1 allows Copilot 'git push --force-with-lease'" "Incorrectly blocked --force-with-lease"
 
+    $pChainForce = Join-Path $tempCliDir "cop-chain-force.json"
+    [System.IO.File]::WriteAllText($pChainForce, '{"toolName":"bash","toolArgs":{"command":"git push --force-with-lease && git push --force origin main"}}', $utf8NoBom55)
+    $rChainForce = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pChainForce | ConvertFrom-Json
+    Assert-Condition ($rChainForce.permissionDecision -eq 'deny') "hook-pre-tool-guard.ps1 denies chained 'git push --force-with-lease && git push --force'" "Chained --force bypassed guard"
+
+    $pBothForce = Join-Path $tempCliDir "cop-both-force.json"
+    [System.IO.File]::WriteAllText($pBothForce, '{"toolName":"bash","toolArgs":{"command":"git push --force-with-lease --force origin main"}}', $utf8NoBom55)
+    $rBothForce = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pBothForce | ConvertFrom-Json
+    Assert-Condition ($rBothForce.permissionDecision -eq 'deny') "hook-pre-tool-guard.ps1 denies 'git push --force-with-lease --force'" "Combined --force bypassed guard"
+
     $pSub = Join-Path $tempCliDir "agy-sub.json"
     [System.IO.File]::WriteAllText($pSub, '{"hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"git add _agents/AGENTS.md"}}}', $utf8NoBom55)
     $rSub = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pSub | ConvertFrom-Json
@@ -2379,7 +2389,7 @@ $prevEap68 = $ErrorActionPreference
 try {
     $utf8NoBom68 = New-Object System.Text.UTF8Encoding($false)
     $ErrorActionPreference = 'Continue'
-    [System.IO.File]::WriteAllText((Join-Path $tempGov68 "docs\ROADMAP.md"), "# Roadmap`r`n| Phase | Feature ID | Title | Status | Scope | Specification File | Target Release |`r`n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |`r`n", $utf8NoBom68)
+    [System.IO.File]::WriteAllText((Join-Path $tempGov68 "docs\ROADMAP.md"), "# Roadmap`r`n| Phase | Feature ID | Title | Status | Scope | Specification File | Target Release |`r`n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |`r`n`r`n---`r`n## Summary`r`n", $utf8NoBom68)
 
     # 3a. Missing concept -> not_found + exit 1
     $missRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -CheckConceptReadiness -ConceptId "CONCEPT-MISSING-999" -JsonOutput 2>$null | Out-String)
@@ -2463,6 +2473,13 @@ Actors and value defined; rejects `TBD` or `<placeholder>` in prose when quoted.
 
     $ac3Ok68 = ($missObj68.status -eq "not_found" -and $missExit68 -eq 1 -and $badObj68.status -eq "blocked" -and $badExit68 -eq 1 -and $badObj68.open_questions_count -ge 1 -and $badObj68.unchecked_readiness_count -ge 1 -and $badObj68.placeholder_count -ge 2 -and $newBlockedExit68 -eq 1 -and $noFeatCreated68 -and $okObj68.status -eq "ready" -and $okExit68 -eq 0 -and $okObj68.open_questions_count -eq 0 -and $okObj68.unchecked_readiness_count -eq 0 -and $okObj68.placeholder_count -eq 0 -and $newOkExit68 -eq 0 -and $newOkObj68.status -eq "created" -and $newCompatExit68 -eq 0 -and $newCompatObj68.status -eq "created")
     Assert-Condition $ac3Ok68 "FEAT-GOV-005 AC-3: inspect-feature-specs.ps1 -CheckConceptReadiness and -New -ConceptId enforce readiness deterministically" "miss=$($missObj68.status)/$missExit68 bad=$($badObj68.status)/$badExit68 q=$($badObj68.open_questions_count) u=$($badObj68.unchecked_readiness_count) p=$($badObj68.placeholder_count) noFeat=$noFeatCreated68 ok=$($okObj68.status)/$okExit68 newOk=$newOkExit68 compat=$newCompatExit68"
+
+    $rmFinal68 = Get-Content -Path (Join-Path $tempGov68 "docs\ROADMAP.md") -Raw -Encoding UTF8
+    $rmSummaryIdx68 = $rmFinal68.IndexOf("## Summary")
+    $rmFeatIdx68 = $rmFinal68.IndexOf('`FEAT-OK-001`')
+    $lintDocs68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\lint-docs.ps1") -RepoRoot $tempGov68 -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
+    $rmTableOk68 = ($rmFinal68 -notmatch '\$Id|\$Scope|\$TargetRelease') -and ($rmFeatIdx68 -gt 0) -and ($rmSummaryIdx68 -gt $rmFeatIdx68) -and ($rmFinal68 -match '\[features/FEAT-OK-001-ready-feature\.md\]\(features/FEAT-OK-001-ready-feature\.md\)') -and ($null -ne $lintDocs68 -and $lintDocs68.status -eq "pass")
+    Assert-Condition $rmTableOk68 "inspect-feature-specs.ps1 -New expands ROADMAP variables, inserts inside table, and preserves valid relative links" "rmFinal68=$rmFinal68"
 } finally {
     $ErrorActionPreference = $prevEap68
     if (Test-Path $tempGov68) { Remove-Item -LiteralPath $tempGov68 -Recurse -Force -ErrorAction SilentlyContinue }

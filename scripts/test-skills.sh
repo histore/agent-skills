@@ -1653,14 +1653,16 @@ fi
 TEMP_CLI_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'cli52')
 HOOK_FORCE=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push --force origin main"}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 HOOK_LEASE=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push --force-with-lease origin feat/test"}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+HOOK_CHAIN_FORCE=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push --force-with-lease && git push --force origin main"}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+HOOK_BOTH_FORCE=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push --force-with-lease --force origin main"}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 HOOK_SUB=$(printf '%s' '{"hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"git add .agents/AGENTS.md"}}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 HOOK_RUST=$(printf '%s' '{"hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"Path":"src/lib.rs","Replacement":"unsafe { ptr::read(p) }"}}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 HOOK_SAFE=$(printf '%s' '{"hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"Path":"src/lib.rs","Replacement":"pub fn ok() -> i32 { 42 }"}}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 
-if echo "$HOOK_FORCE" | grep -q '"permissionDecision":"deny"' && [ "$HOOK_LEASE" = "{}" ]; then
-    assert_condition 0 "hook-pre-tool-guard.sh denies Copilot git push --force and allows --force-with-lease" "Copilot git force guard failed: force=$HOOK_FORCE lease=$HOOK_LEASE"
+if echo "$HOOK_FORCE" | grep -q '"permissionDecision":"deny"' && [ "$HOOK_LEASE" = "{}" ] && echo "$HOOK_CHAIN_FORCE" | grep -q '"permissionDecision":"deny"' && echo "$HOOK_BOTH_FORCE" | grep -q '"permissionDecision":"deny"'; then
+    assert_condition 0 "hook-pre-tool-guard.sh denies Copilot git push --force (including chained/combined) and allows --force-with-lease" "Copilot git force guard ok"
 else
-    assert_condition 1 "hook-pre-tool-guard.sh denies Copilot git push --force and allows --force-with-lease" "Copilot git force guard failed: force=$HOOK_FORCE lease=$HOOK_LEASE"
+    assert_condition 1 "hook-pre-tool-guard.sh denies Copilot git push --force (including chained/combined) and allows --force-with-lease" "force=$HOOK_FORCE lease=$HOOK_LEASE chain=$HOOK_CHAIN_FORCE both=$HOOK_BOTH_FORCE"
 fi
 
 if echo "$HOOK_SUB" | grep -q '"decision":"deny"' && echo "$HOOK_RUST" | grep -q '"decision":"deny"' && echo "$HOOK_SAFE" | grep -q '"decision":"allow"'; then
@@ -2442,7 +2444,7 @@ fi
 
 TEMP_GOV68=$(mktemp -d 2>/dev/null || mktemp -d -t 'gov68')
 mkdir -p "$TEMP_GOV68/docs/concepts/drafts" "$TEMP_GOV68/docs/features"
-printf '# Roadmap\n| Phase | Feature ID | Title | Status | Scope | Specification File | Target Release |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n' > "$TEMP_GOV68/docs/ROADMAP.md"
+printf '# Roadmap\n| Phase | Feature ID | Title | Status | Scope | Specification File | Target Release |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n\n---\n## Summary\n' > "$TEMP_GOV68/docs/ROADMAP.md"
 
 SPEC_SH_68="$REPO_ROOT/scripts/inspect-feature-specs.sh"
 MISS_EXIT_68=0
@@ -2511,6 +2513,8 @@ NEW_COMPAT_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --new --id "FEA
 
 NO_FEAT_BAD_68=true
 [ -f "$TEMP_GOV68/docs/features/FEAT-BAD-001-blocked-feature.md" ] && NO_FEAT_BAD_68=false
+ROADMAP_FINAL_68=$(cat "$TEMP_GOV68/docs/ROADMAP.md" 2>/dev/null || true)
+LINT_DOCS_68=$(bash "$REPO_ROOT/scripts/lint-docs.sh" --repo-root "$TEMP_GOV68" --json 2>/dev/null || true)
 rm -rf "$TEMP_GOV68"
 
 if [ "$MISS_EXIT_68" -eq 1 ] && echo "$MISS_OUT_68" | grep -q '"status":"not_found"' && \
@@ -2522,6 +2526,14 @@ if [ "$MISS_EXIT_68" -eq 1 ] && echo "$MISS_OUT_68" | grep -q '"status":"not_fou
     assert_condition 0 "FEAT-GOV-005 AC-3: inspect-feature-specs.sh --check-concept-readiness and --new --concept-id enforce readiness deterministically" "AC-3 ok"
 else
     assert_condition 1 "FEAT-GOV-005 AC-3: inspect-feature-specs.sh --check-concept-readiness and --new --concept-id enforce readiness deterministically" "miss=$MISS_EXIT_68 bad=$BAD_EXIT_68 ok=$OK_EXIT_68 newOk=$NEW_OK_EXIT_68 compat=$NEW_COMPAT_EXIT_68"
+fi
+if printf '%s' "$ROADMAP_FINAL_68" | grep -Fq '[features/FEAT-OK-001-ready-feature.md](features/FEAT-OK-001-ready-feature.md)' && \
+   ! printf '%s' "$ROADMAP_FINAL_68" | grep -Fq 'docs/features/FEAT-OK-001' && \
+   [ "$(printf '%s' "$ROADMAP_FINAL_68" | awk '/FEAT-OK-001/{f=NR} /## Summary/{s=NR} END{print (f>0 && s>f) ? 1 : 0}')" = "1" ] && \
+   echo "$LINT_DOCS_68" | grep -q '"status":"pass"'; then
+    assert_condition 0 "inspect-feature-specs.sh --new inserts valid relative row inside ROADMAP table" "ROADMAP table insertion ok"
+else
+    assert_condition 1 "inspect-feature-specs.sh --new inserts valid relative row inside ROADMAP table" "ROADMAP_FINAL_68=$ROADMAP_FINAL_68 LINT_DOCS_68=$LINT_DOCS_68"
 fi
 
 COND_OK_68=true

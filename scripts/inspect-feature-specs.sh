@@ -551,9 +551,29 @@ EOF
 
     ROADMAP_UPDATED=false
     if [ -f "$ROADMAP_FILE" ] && grep -q '| :--- | :--- |' "$ROADMAP_FILE" 2>/dev/null; then
-        REL_PATH="docs/features/$FILE_NAME"
-        ROW="| Phase $PHASE | \`$FILTER_ID\` | $NEW_TITLE | PROPOSED | \`$NEW_SCOPE\` | [$REL_PATH]($REL_PATH) | \`$NEW_RELEASE\` |"
-        echo "$ROW" >> "$ROADMAP_FILE"
+        REL_ROADMAP_PATH="features/$FILE_NAME"
+        ROW="| Phase $PHASE | \`$FILTER_ID\` | $NEW_TITLE | PROPOSED | \`$NEW_SCOPE\` | [$REL_ROADMAP_PATH]($REL_ROADMAP_PATH) | \`$NEW_RELEASE\` |"
+        TMP_RM=$(mktemp)
+        awk -v row="$ROW" '
+            BEGIN { in_tbl=0; inserted=0 }
+            {
+                if (!inserted && !in_tbl && $0 ~ /^[[:space:]]*\|[[:space:]:]*---/) {
+                    in_tbl=1
+                    print $0
+                    next
+                }
+                if (in_tbl && !inserted && $0 !~ /^[[:space:]]*\|/) {
+                    print row
+                    inserted=1
+                }
+                print $0
+            }
+            END {
+                if (!inserted) {
+                    print row
+                }
+            }
+        ' "$ROADMAP_FILE" > "$TMP_RM" && mv "$TMP_RM" "$ROADMAP_FILE"
         ROADMAP_UPDATED=true
     fi
 
