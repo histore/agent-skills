@@ -2530,7 +2530,7 @@ fi
 if printf '%s' "$ROADMAP_FINAL_68" | grep -Fq '[features/FEAT-OK-001-ready-feature.md](features/FEAT-OK-001-ready-feature.md)' && \
    ! printf '%s' "$ROADMAP_FINAL_68" | grep -Fq 'docs/features/FEAT-OK-001' && \
    [ "$(printf '%s' "$ROADMAP_FINAL_68" | awk '/FEAT-OK-001/{f=NR} /## Summary/{s=NR} END{print (f>0 && s>f) ? 1 : 0}')" = "1" ] && \
-   echo "$LINT_DOCS_68" | grep -q '"status":"pass"'; then
+   echo "$LINT_DOCS_68" | grep -Eq '"status":[[:space:]]*"pass"'; then
     assert_condition 0 "inspect-feature-specs.sh --new inserts valid relative row inside ROADMAP table" "ROADMAP table insertion ok"
 else
     assert_condition 1 "inspect-feature-specs.sh --new inserts valid relative row inside ROADMAP table" "ROADMAP_FINAL_68=$ROADMAP_FINAL_68 LINT_DOCS_68=$LINT_DOCS_68"
