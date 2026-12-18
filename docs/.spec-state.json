@@ -11,12 +11,12 @@
                                                                    "id":  "FEAT-TOOL-004",
                                                                    "hash":  "72433ba602dc17e1e2945182275ae2ffe75f64063ef562f64cf8977b99c5adc4"
                                                                },
-    "docs/features/FEAT-EFF-001-next-gen-llm-efficiency.md":  {
-                                                                  "phase":  "0",
-                                                                  "status":  "VERIFIED",
-                                                                  "id":  "FEAT-EFF-001",
-                                                                  "hash":  "4124b07ccc607ba4f11b06fc98ca74965deadc9db2cca43f692a9e37b000d154"
-                                                              },
+    "docs/features/FEAT-GOV-005-concept-pre-distillation-readiness-gate.md":  {
+                                                                                  "phase":  "1",
+                                                                                  "status":  "IMPLEMENTED",
+                                                                                  "id":  "FEAT-GOV-005",
+                                                                                  "hash":  "0ab6570604735c41799a4fd0245ecb44a0e0c4f8c228b0d264987355c5cbe4f6"
+                                                                              },
     "docs/features/FEAT-GOV-002-pareto-autonomy-verification.md":  {
                                                                        "phase":  "1",
                                                                        "status":  "IMPLEMENTED",
@@ -47,12 +47,12 @@
                                                                        "id":  "FEAT-GOV-001",
                                                                        "hash":  "61ee082c20fedbe804fd32c3f9f757791552fa800df23bc164c1fb0af615cf3d"
                                                                    },
-    "docs/features/FEAT-TOOL-006-central-project-registry-and-multi-project-setup-updates.md":  {
-                                                                                                    "phase":  "Phase 1",
-                                                                                                    "status":  "IMPLEMENTED",
-                                                                                                    "id":  "FEAT-TOOL-006",
-                                                                                                    "hash":  "712f00b761353cec979eebdcf9d096b2247bceeed1c9a661771d9f9315dd1e6b"
-                                                                                                },
+    "docs/features/FEAT-EFF-001-next-gen-llm-efficiency.md":  {
+                                                                  "phase":  "0",
+                                                                  "status":  "VERIFIED",
+                                                                  "id":  "FEAT-EFF-001",
+                                                                  "hash":  "4124b07ccc607ba4f11b06fc98ca74965deadc9db2cca43f692a9e37b000d154"
+                                                              },
     "docs/features/FEAT-SPEC-001-living-modular-docs.md":  {
                                                                "phase":  "0",
                                                                "status":  "VERIFIED",
@@ -77,6 +77,12 @@
                                                                              "id":  "FEAT-CLI-002",
                                                                              "hash":  "567c69732c4f3f85c06b451f190d86d10cc69c2351db276cbb6681d23a5c19b3"
                                                                          },
+    "docs/features/FEAT-TOOL-006-central-project-registry-and-multi-project-setup-updates.md":  {
+                                                                                                    "phase":  "Phase 1",
+                                                                                                    "status":  "IMPLEMENTED",
+                                                                                                    "id":  "FEAT-TOOL-006",
+                                                                                                    "hash":  "712f00b761353cec979eebdcf9d096b2247bceeed1c9a661771d9f9315dd1e6b"
+                                                                                                },
     "docs/features/FEAT-GOV-004-goal-driven-review-criteria-catalog-and-review-profiles.md":  {
                                                                                                   "phase":  "1",
                                                                                                   "status":  "IMPLEMENTED",

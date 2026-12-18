@@ -44,14 +44,15 @@ pwsh -NoProfile -File ./scripts/inspect-feature-specs.ps1 -Phase 0
 | Phase 1 | `FEAT-TOOL-006` | Central Project Registry and Multi-Project Setup Updates | IMPLEMENTED | `TOOLING` | [features/FEAT-TOOL-006-central-project-registry-and-multi-project-setup-updates.md](features/FEAT-TOOL-006-central-project-registry-and-multi-project-setup-updates.md) | `v0.11.0` |
 | Phase 1 | `FEAT-GOV-003` | Strict Spec-First and Anti-Vibe-Coding Enforcement | IMPLEMENTED | `GOV` | [features/FEAT-GOV-003-strict-spec-first-and-anti-vibe-coding-enforcement.md](features/FEAT-GOV-003-strict-spec-first-and-anti-vibe-coding-enforcement.md) | `v0.12.0` |
 | Phase 1 | `FEAT-GOV-004` | Goal-Driven Review Criteria Catalog and Review Profiles | IMPLEMENTED | `GOV` | [features/FEAT-GOV-004-goal-driven-review-criteria-catalog-and-review-profiles.md](features/FEAT-GOV-004-goal-driven-review-criteria-catalog-and-review-profiles.md) | `v0.19.0` |
+| Phase 1 | `FEAT-GOV-005` | Concept Pre-Distillation Readiness Gate | IMPLEMENTED | `GOV` | [features/FEAT-GOV-005-concept-pre-distillation-readiness-gate.md](features/FEAT-GOV-005-concept-pre-distillation-readiness-gate.md) | `v0.20.0` |
 
 ---
 
 ## 3. Implementation Progress Summary
 
-- **Total Features Registered**: 17
-- **Completed & Verified (Phase 0 Baseline)**: 5 (29%)
-- **Implemented (Phase 1, pending final freeze)**: 12
+- **Total Features Registered**: 18
+- **Completed & Verified (Phase 0 Baseline)**: 5 (28%)
+- **Implemented (Phase 1, pending final freeze)**: 13
 - **Proposed / Planned (Phase 1)**: 0
 
 ---

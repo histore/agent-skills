@@ -2400,6 +2400,154 @@ else
     assert_condition 1 "FEAT-GOV-004 AC-5: No new .github/instructions/ file created (count=${INSTR_CNT_67}) and Frozen Prefix budgets <= 18500 B" "count=${INSTR_CNT_67}"
 fi
 
+# 68. Validating FEAT-GOV-005 Concept Pre-Distillation Readiness Gate (AC-1 through AC-5)
+echo -e "\n\033[33m68. Validating FEAT-GOV-005 Concept Pre-Distillation Readiness Gate...\033[0m"
+CTMPL_68="$REPO_ROOT/docs/templates/CONCEPT_TEMPLATE.md"
+CINSTR_68="$REPO_ROOT/.github/instructions/concepts.instructions.md"
+CS_SKILL_68="$REPO_ROOT/skills/ask-contract-specialist/SKILL.md"
+CS_AGENT_68="$REPO_ROOT/.github/agents/ask-contract-specialist.agent.md"
+
+AC1_OK_68=true
+for d68 in "Non-Goals / Out of Scope" "Pre-Distillation Readiness Checklist" "Actors & User Story" "Data / API / CLI Contracts" "Error, Boundary, Concurrency & State" "Dependencies, Phasing & Target Module" "Testable Preview ACs & Verification Strategy"; do
+    if ! grep -Fq "$d68" "$CTMPL_68" || ! grep -Fq "$d68" "$CINSTR_68"; then
+        AC1_OK_68=false
+    fi
+done
+if [ "$AC1_OK_68" = true ] && grep -Fq "Zero Open Questions & Zero Placeholders" "$CTMPL_68" && grep -Fq "multi-feature split optional" "$CINSTR_68"; then
+    assert_condition 0 "FEAT-GOV-005 AC-1: CONCEPT_TEMPLATE.md and concepts.instructions.md define Non-Goals and 7-dimension Readiness Checklist" "AC-1 failed"
+else
+    assert_condition 1 "FEAT-GOV-005 AC-1: CONCEPT_TEMPLATE.md and concepts.instructions.md define Non-Goals and 7-dimension Readiness Checklist" "AC-1 failed"
+fi
+
+AC2_OK_68=true
+for f68 in "$CS_SKILL_68" "$CS_AGENT_68" "$CONTROL_FILE" "$COP_INSTR_67" "$CINSTR_68"; do
+    if ! grep -Fq "Pre-Distillation Readiness Check" "$f68" || ! grep -Fq "Halt-and-Clarify" "$f68" || ! grep -Fq "Q-x" "$f68" || ! grep -Fq "unarchived" "$f68"; then
+        AC2_OK_68=false
+    fi
+done
+if [ "$AC2_OK_68" = true ]; then
+    assert_condition 0 "FEAT-GOV-005 AC-2: Halt-and-Clarify write-back ([ ] Q-x, unarchived, zero guessing) enforced across skills, agents, and instructions" "AC-2 failed"
+else
+    assert_condition 1 "FEAT-GOV-005 AC-2: Halt-and-Clarify write-back ([ ] Q-x, unarchived, zero guessing) enforced across skills, agents, and instructions" "AC-2 failed"
+fi
+
+TEMP_GOV68=$(mktemp -d 2>/dev/null || mktemp -d -t 'gov68')
+mkdir -p "$TEMP_GOV68/docs/concepts/drafts" "$TEMP_GOV68/docs/features"
+printf '# Roadmap\n| Phase | Feature ID | Title | Status | Scope | Specification File | Target Release |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n' > "$TEMP_GOV68/docs/ROADMAP.md"
+
+SPEC_SH_68="$REPO_ROOT/scripts/inspect-feature-specs.sh"
+MISS_EXIT_68=0
+MISS_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --check-concept-readiness --concept-id "CONCEPT-MISSING-999" --json 2>/dev/null) || MISS_EXIT_68=$?
+
+cat << 'EOF' > "$TEMP_GOV68/docs/concepts/drafts/CONCEPT-BAD-001-blocked.md"
+# Concept: Blocked
+```yaml
+---
+id: CONCEPT-BAD-001
+title: "Blocked Concept"
+status: DRAFT
+scope: "GOV"
+target_feature: "FEAT-BAD-001"
+author: "User / Agent"
+created: "2026-12-18"
+---
+```
+## 1. Problem Statement & Motivation
+Details are TBD and need <missing_actor>.
+## 5. Open Questions
+- [ ] **Q-1**: Unresolved question
+### Pre-Distillation Readiness Checklist
+- [ ] **1. Actors & User Story**: Pending
+EOF
+BAD_EXIT_68=0
+BAD_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --check-concept-readiness --concept-id "CONCEPT-BAD-001" --json 2>/dev/null) || BAD_EXIT_68=$?
+
+NEW_BAD_EXIT_68=0
+bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --new --id "FEAT-BAD-001" --title "Blocked Feature" --scope "GOV" --concept-id "CONCEPT-BAD-001" --json >/dev/null 2>&1 || NEW_BAD_EXIT_68=$?
+
+cat << 'EOF' > "$TEMP_GOV68/docs/concepts/drafts/CONCEPT-OK-001-ready.md"
+# Concept: Ready
+```yaml
+---
+id: CONCEPT-OK-001
+title: "Ready Concept"
+status: APPROVED
+scope: "GOV"
+target_feature: "FEAT-OK-001"
+author: "User / Agent"
+created: "2026-12-18"
+---
+```
+## 1. Problem Statement & Motivation
+Actors and value defined; rejects `TBD` or `<placeholder>` in prose when quoted.
+### Non-Goals / Out of Scope
+- Out of scope item.
+## 5. Open Questions
+- [x] **Q-1**: Decided.
+### Pre-Distillation Readiness Checklist
+- [x] **1. Actors & User Story**: Done
+- [x] **2. Non-Goals / Out of Scope**: Done
+- [x] **3. Data / API / CLI Contracts**: Done
+- [x] **4. Error, Boundary, Concurrency & State Rules**: Done
+- [x] **5. Dependencies, Phasing & Target Module**: Done
+- [x] **6. Testable Preview ACs & Verification Strategy**: Done
+- [x] **7. Zero Open Questions & Zero Placeholders**: Done
+EOF
+OK_EXIT_68=0
+OK_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --check-concept-readiness --concept-id "CONCEPT-OK-001" --json 2>/dev/null) || OK_EXIT_68=$?
+NEW_OK_EXIT_68=0
+NEW_OK_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --new --id "FEAT-OK-001" --title "Ready Feature" --scope "GOV" --concept-id "CONCEPT-OK-001" --json 2>/dev/null) || NEW_OK_EXIT_68=$?
+NEW_COMPAT_EXIT_68=0
+NEW_COMPAT_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --new --id "FEAT-COMPAT-001" --title "Compat Feature" --scope "GOV" --json 2>/dev/null) || NEW_COMPAT_EXIT_68=$?
+
+NO_FEAT_BAD_68=true
+[ -f "$TEMP_GOV68/docs/features/FEAT-BAD-001-blocked-feature.md" ] && NO_FEAT_BAD_68=false
+rm -rf "$TEMP_GOV68"
+
+if [ "$MISS_EXIT_68" -eq 1 ] && echo "$MISS_OUT_68" | grep -q '"status":"not_found"' && \
+   [ "$BAD_EXIT_68" -eq 1 ] && echo "$BAD_OUT_68" | grep -q '"status":"blocked"' && \
+   [ "$NEW_BAD_EXIT_68" -eq 1 ] && [ "$NO_FEAT_BAD_68" = true ] && \
+   [ "$OK_EXIT_68" -eq 0 ] && echo "$OK_OUT_68" | grep -q '"status":"ready"' && \
+   [ "$NEW_OK_EXIT_68" -eq 0 ] && echo "$NEW_OK_OUT_68" | grep -q '"status":"created"' && \
+   [ "$NEW_COMPAT_EXIT_68" -eq 0 ] && echo "$NEW_COMPAT_OUT_68" | grep -q '"status":"created"'; then
+    assert_condition 0 "FEAT-GOV-005 AC-3: inspect-feature-specs.sh --check-concept-readiness and --new --concept-id enforce readiness deterministically" "AC-3 ok"
+else
+    assert_condition 1 "FEAT-GOV-005 AC-3: inspect-feature-specs.sh --check-concept-readiness and --new --concept-id enforce readiness deterministically" "miss=$MISS_EXIT_68 bad=$BAD_EXIT_68 ok=$OK_EXIT_68 newOk=$NEW_OK_EXIT_68 compat=$NEW_COMPAT_EXIT_68"
+fi
+
+COND_OK_68=true
+for f68 in "$CS_SKILL_68" "$CS_AGENT_68" "$CONTROL_FILE" "$COP_INSTR_67"; do
+    if ! grep -Fq "Conditional Refinement Gate" "$f68" || ! grep -Fq "PROPOSED" "$f68" || ! grep -Fq "APPROVED" "$f68"; then
+        COND_OK_68=false
+    fi
+done
+if [ "$COND_OK_68" = true ] && grep -Fq "Pre-Distillation Readiness Gate" "$REPO_ROOT/AGENTS.md" && [ "$AGENTS_BYTES66" -le 18500 ] && [ "$SUB_BYTES66" -le 18500 ] && [ "$INSTR_CNT_67" -eq 5 ]; then
+    assert_condition 0 "FEAT-GOV-005 AC-4: Conditional Refinement Gate enforced and AGENTS.md/subagents.md <= 18500 B with 5 instruction files" "AC-4 ok"
+else
+    assert_condition 1 "FEAT-GOV-005 AC-4: Conditional Refinement Gate enforced and AGENTS.md/subagents.md <= 18500 B with 5 instruction files" "cond=$COND_OK_68 agents=$AGENTS_BYTES66 sub=$SUB_BYTES66 instr=$INSTR_CNT_67"
+fi
+
+FM_VIOLATIONS_68=()
+for fm_f68 in "$REPO_ROOT"/skills/*/SKILL.md "$REPO_ROOT"/.github/agents/*.agent.md; do
+    [ -f "$fm_f68" ] || continue
+    while IFS= read -r fm_line; do
+        fm_val="${fm_line#*:}"
+        fm_val="${fm_val#"${fm_val%%[![:space:]]*}"}"
+        fm_val="${fm_val%"${fm_val##*[![:space:]]}"}"
+        case "$fm_val" in
+            ""|\"*\"|\'*\'|\[*\]|\{*\}|\||\>) continue ;;
+        esac
+        if printf '%s' "$fm_val" | grep -Eq ':[[:space:]]'; then
+            FM_VIOLATIONS_68+=("$(basename "$fm_f68"):${fm_line%%:*}")
+        fi
+    done < <(awk 'NR==1{ sub(/\r$/,""); if($0=="---"){ in_fm=1; next } } in_fm==1{ sub(/\r$/,""); if($0=="---") exit; print }' "$fm_f68")
+done
+if [ ${#FM_VIOLATIONS_68[@]} -eq 0 ]; then
+    assert_condition 0 "FEAT-GOV-005 AC-5: All SKILL.md and .agent.md YAML frontmatter scalars avoid unquoted ': '" "AC-5 ok"
+else
+    assert_condition 1 "FEAT-GOV-005 AC-5: All SKILL.md and .agent.md YAML frontmatter scalars avoid unquoted ': '" "Violations: ${FM_VIOLATIONS_68[*]}"
+fi
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

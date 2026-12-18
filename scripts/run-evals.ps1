@@ -704,6 +704,51 @@ foreach ($tc in $cases) {
                     $failures.Add("Invariant 'review_no_new_instructions_and_budget' failed: hasReviewInstr=$hasReviewInstr instrCount=$($instrFiles.Count) agents=$agentsBytes sub=$subBytes")
                 }
             }
+            "concept_pre_distillation_seven_dimensions" {
+                $ct = Get-Content -Path (Join-Path $repoRoot "docs\templates\CONCEPT_TEMPLATE.md") -Raw -Encoding UTF8
+                $ci = Get-Content -Path (Join-Path $repoRoot ".github\instructions\concepts.instructions.md") -Raw -Encoding UTF8
+                $dims = @('Non-Goals / Out of Scope', 'Pre-Distillation Readiness Checklist', 'Actors & User Story', 'Data / API / CLI Contracts', 'Error, Boundary, Concurrency & State', 'Dependencies, Phasing & Target Module', 'Testable Preview ACs & Verification Strategy')
+                $miss = @($dims | Where-Object { ($ct -notmatch [regex]::Escape($_)) -or ($ci -notmatch [regex]::Escape($_)) })
+                if ($miss.Count -gt 0 -or $ct -notmatch 'Zero Open Questions & Zero Placeholders' -or $ci -notmatch 'zero open') {
+                    $failures.Add("Invariant 'concept_pre_distillation_seven_dimensions' missing dimensions in CONCEPT_TEMPLATE.md or concepts.instructions.md: $($miss -join ', ')")
+                }
+            }
+            "concept_halt_and_clarify_writeback" {
+                $ca = Get-Content -Path (Join-Path $repoRoot ".github\agents\ask-contract-specialist.agent.md") -Raw -Encoding UTF8
+                $ci = Get-Content -Path (Join-Path $repoRoot ".github\instructions\concepts.instructions.md") -Raw -Encoding UTF8
+                $targets = @($contractContent, $ca, $controlContent, $copilotContent, $ci)
+                $ok = (@($targets | Where-Object { ($_ -notmatch 'Pre-Distillation Readiness Check') -or ($_ -notmatch 'Halt-and-Clarify') -or ($_ -notmatch 'Q-x') -or ($_ -notmatch 'unarchived') }).Count -eq 0)
+                if (-not $ok) {
+                    $failures.Add("Invariant 'concept_halt_and_clarify_writeback' missing Pre-Distillation Readiness Check / Halt-and-Clarify / Q-x write-back rule across skills, agents, or instructions")
+                }
+            }
+            "concept_readiness_script_gate" {
+                $spPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\inspect-feature-specs.ps1") -Raw -Encoding UTF8
+                $spSh = Get-Content -Path (Join-Path $repoRoot "scripts\inspect-feature-specs.sh") -Raw -Encoding UTF8
+                $tokensPs1 = @('CheckConceptReadiness', 'ConceptId', 'open_questions_count', 'unchecked_readiness_count', 'placeholder_count', '"blocked"', '"ready"')
+                $tokensSh = @('--check-concept-readiness', '--concept-id', 'open_questions_count', 'unchecked_readiness_count', 'placeholder_count', '"blocked"', '"ready"')
+                $mPs1 = @($tokensPs1 | Where-Object { $spPs1 -notmatch [regex]::Escape($_) })
+                $mSh = @($tokensSh | Where-Object { $spSh -notmatch [regex]::Escape($_) })
+                if ($mPs1.Count -gt 0 -or $mSh.Count -gt 0) {
+                    $failures.Add("Invariant 'concept_readiness_script_gate' missing tokens in inspect-feature-specs.ps1 ($($mPs1 -join ',')) or .sh ($($mSh -join ','))")
+                }
+            }
+            "conditional_refinement_gate" {
+                $ca = Get-Content -Path (Join-Path $repoRoot ".github\agents\ask-contract-specialist.agent.md") -Raw -Encoding UTF8
+                $targets = @($contractContent, $ca, $controlContent, $copilotContent)
+                $ok = (@($targets | Where-Object { ($_ -notmatch 'Conditional Refinement Gate') -or ($_ -notmatch 'PROPOSED') -or ($_ -notmatch 'APPROVED') }).Count -eq 0)
+                if (-not $ok) {
+                    $failures.Add("Invariant 'conditional_refinement_gate' missing Conditional Refinement Gate across contract-specialist, control, or copilot-instructions")
+                }
+            }
+            "agents_track_a_gate_and_budget" {
+                $instrFiles = Get-ChildItem -Path (Join-Path $repoRoot ".github\instructions") -Filter "*.instructions.md" -File -ErrorAction SilentlyContinue
+                $agentsBytes = (Get-Item $agentsFile).Length
+                $subBytes = (Get-Item (Join-Path $repoRoot "rules\subagents.md")).Length
+                if ($agentsContent -notmatch 'Pre-Distillation Readiness Gate' -or $instrFiles.Count -ne 5 -or $agentsBytes -gt 18500 -or $subBytes -gt 18500) {
+                    $failures.Add("Invariant 'agents_track_a_gate_and_budget' failed: hasGate=$($agentsContent -match 'Pre-Distillation Readiness Gate') instrCount=$($instrFiles.Count) agents=$agentsBytes sub=$subBytes")
+                }
+            }
             default {
                 $failures.Add("Unhandled required_invariant '$inv' in eval case '$caseId' (must be explicitly asserted in run-evals.ps1)")
             }

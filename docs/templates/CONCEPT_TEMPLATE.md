@@ -19,7 +19,13 @@ created: "<YYYY-MM-DD>"
 
 ## 1. Problem Statement & Motivation
 - **Context & Need**: `<What problem does this solve? What is the current limitation or business need?>`
+- **Actors & User Value**: `<Who are the target actors/consumers, and what measurable outcome does this deliver?>`
 - **Desired Outcome**: `<What does success look like once this concept is realized?>`
+
+### Non-Goals / Out of Scope
+Explicitly bound the concept scope so distillation does not guess or over-scope:
+- `<Explicitly excluded functionality or boundary>`
+- `<Deferred integration or out-of-scope phase>`
 
 ---
 
@@ -41,10 +47,12 @@ Compare viable approaches before solidifying requirements:
 ---
 
 ## 3. High-Level Architecture & Clean Architecture Boundaries
-- **Target Layer**: Domain Core | Application Contracts | Adapters | Infrastructure
+- **Target Layer / Module**: `<Domain Core | Application Contracts | Adapters | Infrastructure — target module(s)>`
 - **Clean Architecture Invariants**: Core logic remains independent of external frameworks and drivers.
 - **Safety Invariants**: In Rust codebases, `unsafe` blocks are strictly forbidden.
-- **Data Flow & Components**: `<Key interfaces, interactions, and data contracts>`
+- **Data / API / CLI Contracts & Interfaces**: `<Key schemas, flags, DTOs, endpoints, or data contracts>`
+- **Error, Boundary, Concurrency & State Rules**: `<Failure modes, RFC 7807 / exit codes, edge cases, locking/async or state transitions>`
+- **Dependencies & Phasing Constraints**: `<Prerequisites, depended-on FEAT/REQ IDs, or external constraints>`
 
 ---
 
@@ -74,12 +82,23 @@ Items requiring user clarification or design decision before distillation:
 - [ ] **Q-2**: `<Trade-off decision requiring user confirmation>`
 - [ ] **Q-3**: `<Integration point or dependency constraint>`
 
+### Pre-Distillation Readiness Checklist
+All 7 dimensions must be checked (`[x]`) before Track A (`FEAT-*.md`) distillation or Track B implementation (multi-feature split fields optional for Track B):
+- [ ] **1. Actors & User Story**: Concrete actors/consumers, problem context, and desired outcome are defined.
+- [ ] **2. Non-Goals / Out of Scope**: Explicit scope boundaries and exclusions are documented.
+- [ ] **3. Data / API / CLI Contracts**: Schemas, interfaces, flags, payloads, and DTOs are concrete without guessing.
+- [ ] **4. Error, Boundary, Concurrency & State Rules**: Failure handling, edge cases, exit/HTTP codes, and state transitions are specified.
+- [ ] **5. Dependencies, Phasing & Target Module**: Prerequisites, target layer/module, and phased execution plan are resolved.
+- [ ] **6. Testable Preview ACs & Verification Strategy**: Given-When-Then preview ACs (happy path + error/boundary) and target test/eval suites are concrete.
+- [ ] **7. Zero Open Questions & Zero Placeholders**: All `[ ] Q-*` are resolved (`[x]`) and zero `TBD` or `<placeholder>` tokens remain outside code spans.
+
 ---
 
 ## 6. Distillation Target, Recommended Models & Acceptance Criteria Preview
 Preliminary preview of acceptance criteria to be extracted into `docs/features/FEAT-<SCOPE>-XXX.md`:
 - **Preview AC-1 (Happy Path)**: Given `<precondition>`, When `<trigger>`, Then `<result>`.
 - **Preview AC-2 (Boundary / Error Case)**: Given `<invalid input>`, When `<action>`, Then `<graceful error>`.
+- **Target Verification Strategy**: `<Target test suite, deterministic gates, and test types (unit / integration / eval)>`
 
 ### Recommended Execution Profile & Models (`rules/model-tiers.json` — Eco vs. Quality)
 - **Estimated Complexity Profile**: `<Profile A | Profile B | Profile C (prefer splitting into Profile B phases)>`

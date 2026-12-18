@@ -538,6 +538,36 @@ for c in cases:
             sub_b = os.path.getsize(os.path.join(repo_root, 'rules', 'subagents.md'))
             if has_rev or len(instr_files) != 5 or agents_b > 18500 or sub_b > 18500:
                 failures.append(f"Invariant 'review_no_new_instructions_and_budget' failed: has_rev={has_rev} count={len(instr_files)} agents={agents_b} sub={sub_b}")
+        elif inv == 'concept_pre_distillation_seven_dimensions':
+            ct = open(os.path.join(repo_root, 'docs', 'templates', 'CONCEPT_TEMPLATE.md'), 'r', encoding='utf-8', errors='ignore').read()
+            ci = open(os.path.join(repo_root, '.github', 'instructions', 'concepts.instructions.md'), 'r', encoding='utf-8', errors='ignore').read()
+            dims = ('Non-Goals / Out of Scope', 'Pre-Distillation Readiness Checklist', 'Actors & User Story', 'Data / API / CLI Contracts', 'Error, Boundary, Concurrency & State', 'Dependencies, Phasing & Target Module', 'Testable Preview ACs & Verification Strategy')
+            miss = [d for d in dims if d not in ct or d not in ci]
+            if miss or 'Zero Open Questions & Zero Placeholders' not in ct or 'zero open' not in ci:
+                failures.append(f"Invariant 'concept_pre_distillation_seven_dimensions' missing dimensions: {', '.join(miss)}")
+        elif inv == 'concept_halt_and_clarify_writeback':
+            ca = open(os.path.join(repo_root, '.github', 'agents', 'ask-contract-specialist.agent.md'), 'r', encoding='utf-8', errors='ignore').read()
+            ci = open(os.path.join(repo_root, '.github', 'instructions', 'concepts.instructions.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if any(('Pre-Distillation Readiness Check' not in txt or 'Halt-and-Clarify' not in txt or 'Q-x' not in txt or 'unarchived' not in txt) for txt in (contract_content, ca, control_content, copilot_content, ci)):
+                failures.append("Invariant 'concept_halt_and_clarify_writeback' missing Pre-Distillation Readiness Check / Halt-and-Clarify / Q-x write-back rule across skills, agents, or instructions")
+        elif inv == 'concept_readiness_script_gate':
+            sp_ps1 = open(os.path.join(repo_root, 'scripts', 'inspect-feature-specs.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            sp_sh = open(os.path.join(repo_root, 'scripts', 'inspect-feature-specs.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            m_ps1 = [t for t in ('CheckConceptReadiness', 'ConceptId', 'open_questions_count', 'unchecked_readiness_count', 'placeholder_count', '"blocked"', '"ready"') if t not in sp_ps1]
+            m_sh = [t for t in ('--check-concept-readiness', '--concept-id', 'open_questions_count', 'unchecked_readiness_count', 'placeholder_count', '"blocked"', '"ready"') if t not in sp_sh]
+            if m_ps1 or m_sh:
+                failures.append(f"Invariant 'concept_readiness_script_gate' missing tokens in inspect-feature-specs.ps1 ({','.join(m_ps1)}) or .sh ({','.join(m_sh)})")
+        elif inv == 'conditional_refinement_gate':
+            ca = open(os.path.join(repo_root, '.github', 'agents', 'ask-contract-specialist.agent.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if any(('Conditional Refinement Gate' not in txt or 'PROPOSED' not in txt or 'APPROVED' not in txt) for txt in (contract_content, ca, control_content, copilot_content)):
+                failures.append("Invariant 'conditional_refinement_gate' missing Conditional Refinement Gate across contract-specialist, control, or copilot-instructions")
+        elif inv == 'agents_track_a_gate_and_budget':
+            instr_dir = os.path.join(repo_root, '.github', 'instructions')
+            instr_files = [f for f in os.listdir(instr_dir) if f.endswith('.instructions.md')] if os.path.isdir(instr_dir) else []
+            agents_b = os.path.getsize(agents_file)
+            sub_b = os.path.getsize(os.path.join(repo_root, 'rules', 'subagents.md'))
+            if 'Pre-Distillation Readiness Gate' not in agents_content or len(instr_files) != 5 or agents_b > 18500 or sub_b > 18500:
+                failures.append(f"Invariant 'agents_track_a_gate_and_budget' failed: hasGate={'Pre-Distillation Readiness Gate' in agents_content} count={len(instr_files)} agents={agents_b} sub={sub_b}")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 

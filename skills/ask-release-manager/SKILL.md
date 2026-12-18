@@ -1,6 +1,6 @@
 ---
 name: ask-release-manager
-description: Release automation, DevOps, and security specialist: calculates SemVer bumps, maintains CHANGELOG.md, audits CI/CD workflows, verifies security CVEs and guardrails, and creates Git release tags.
+description: "Release automation, DevOps, and security specialist: calculates SemVer bumps, maintains CHANGELOG.md, audits CI/CD workflows, verifies security CVEs and guardrails, and creates Git release tags."
 argument-hint: "[release bump, tag, security audit or CI check]"
 ---
 

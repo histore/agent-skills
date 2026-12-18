@@ -13,6 +13,7 @@ NEW_RELEASE="v0.1.0"
 JSON_OUTPUT=0
 CHECK_DRIFT=0
 UPDATE_STATE=0
+CHECK_CONCEPT_READINESS=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -57,6 +58,10 @@ while [[ $# -gt 0 ]]; do
             ACTION="archive-concept"
             FILTER_ID="$2"
             shift 2
+            ;;
+        --check-concept-readiness|-CheckConceptReadiness)
+            CHECK_CONCEPT_READINESS=1
+            shift
             ;;
         --title|-Title|-t)
             if [[ $# -lt 2 ]]; then echo "Error: $1 requires a value" >&2; exit 1; fi
@@ -178,6 +183,192 @@ json_escape() {
     printf '%s' "$s"
 }
 
+check_concept_readiness() {
+    local cid_raw="$1"
+    local cid
+    cid=$(printf '%s' "$cid_raw" | sed -E 's/^[[:space:]]+|[[:space:]]+$//g')
+    if [ -n "$PY_BIN" ]; then
+        "$PY_BIN" - "$CONCEPTS_DRAFT_DIR" "$CONCEPTS_DIR_NAME" "$cid" "$JSON_OUTPUT" << 'PYEOF'
+import json, os, re, sys
+
+drafts_dir, concepts_dir_name, cid, json_str = sys.argv[1:5]
+json_out = json_str == "1"
+
+def emit(res):
+    if json_out:
+        print(json.dumps(res, separators=(",", ":")))
+    else:
+        print(f"Concept Readiness ({res['concept_id']}): {res['status'].upper()}")
+        if res["file"]:
+            print(f"  File: {res['file']}")
+        print(f"  Open Questions: {res['open_questions_count']} | Unchecked Readiness: {res['unchecked_readiness_count']} | Placeholders: {res['placeholder_count']}")
+        for iss in res["issues"]:
+            print(f"  - {iss}")
+
+if not cid or not os.path.isdir(drafts_dir):
+    emit({
+        "status": "not_found",
+        "concept_id": cid,
+        "file": "",
+        "open_questions_count": 0,
+        "unchecked_readiness_count": 0,
+        "placeholder_count": 0,
+        "issues": [f"Concept draft '{cid}' not found in docs/{concepts_dir_name}/drafts"],
+    })
+    sys.exit(1)
+
+drafts = sorted(f for f in os.listdir(drafts_dir) if f.endswith(".md") and os.path.isfile(os.path.join(drafts_dir, f)))
+matched_name = None
+id_re = re.compile(rf'^\s*id:\s*["\']?{re.escape(cid)}["\']?\s*$', re.M)
+for fname in drafts:
+    fpath = os.path.join(drafts_dir, fname)
+    with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+        if id_re.search(f.read()):
+            matched_name = fname
+            break
+if not matched_name:
+    for fname in drafts:
+        if cid in fname:
+            matched_name = fname
+            break
+
+if not matched_name:
+    emit({
+        "status": "not_found",
+        "concept_id": cid,
+        "file": "",
+        "open_questions_count": 0,
+        "unchecked_readiness_count": 0,
+        "placeholder_count": 0,
+        "issues": [f"Concept draft '{cid}' not found in docs/{concepts_dir_name}/drafts"],
+    })
+    sys.exit(1)
+
+rel_path = f"docs/{concepts_dir_name}/drafts/{matched_name}"
+with open(os.path.join(drafts_dir, matched_name), "r", encoding="utf-8", errors="ignore") as f:
+    lines = f.read().splitlines()
+
+has_non_goals = False
+has_readiness = False
+total_readiness_boxes = 0
+open_q_count = 0
+unchecked_readiness_count = 0
+placeholder_count = 0
+
+in_code = False
+is_yaml_fence = False
+in_readiness = False
+in_open_q = False
+allowed_html = {
+    "br", "hr", "p", "b", "i", "u", "em", "strong", "code", "pre",
+    "ul", "ol", "li", "details", "summary", "sup", "sub", "kbd", "a",
+    "img", "div", "span", "table", "tr", "td", "th", "h1", "h2", "h3", "h4", "blockquote"
+}
+
+fence_re = re.compile(r'^\s*(```|~~~)(.*)$')
+tbd_re = re.compile(r'\b(?:TBD|TODO)\b', re.I)
+angle_re = re.compile(r'(?<!\w)<(?![\s=!/])([A-Za-z][^<>=\r\n]{0,60})(?<!\s)>')
+
+for line in lines:
+    fm = fence_re.match(line)
+    if fm:
+        if not in_code:
+            in_code = True
+            is_yaml_fence = bool(re.match(r'^ya?ml$', fm.group(2).strip(), re.I))
+        else:
+            in_code = False
+            is_yaml_fence = False
+        continue
+
+    if in_code:
+        if is_yaml_fence:
+            if tbd_re.search(line) or re.search(r'<[A-Za-z][^<>=\r\n]{0,60}>', line):
+                placeholder_count += 1
+        continue
+
+    if re.match(r'^\s*---\s*$', line):
+        in_readiness = False
+        in_open_q = False
+        continue
+
+    if re.match(r'^\s*(?:#{1,4}\s+.*Non-Goals|[-*]\s+\*\*Non-Goals)', line, re.I):
+        has_non_goals = True
+    if re.match(r'^\s*#{1,4}\s+.*Pre-Distillation Readiness Checklist', line, re.I):
+        has_readiness = True
+        in_readiness = True
+        in_open_q = False
+        continue
+    if re.match(r'^\s*#{1,3}\s+(?:5\.\s*)?Open Questions', line, re.I):
+        in_open_q = True
+        in_readiness = False
+    elif re.match(r'^\s*#{1,2}\s+', line):
+        in_readiness = False
+        in_open_q = False
+
+    if in_readiness:
+        if re.match(r'^\s*[-*]\s+\[\s\]', line):
+            unchecked_readiness_count += 1
+            total_readiness_boxes += 1
+        elif re.match(r'^\s*[-*]\s+\[[xX]\]', line):
+            total_readiness_boxes += 1
+    elif re.match(r'^\s*[-*]\s+\[\s\]\s+\*{0,2}Q-\d+', line) or (in_open_q and re.match(r'^\s*[-*]\s+\[\s\]', line)):
+        open_q_count += 1
+
+    clean = re.sub(r'`[^`]*`', '', line)
+    placeholder_count += len(tbd_re.findall(clean))
+    for am in angle_re.finditer(clean):
+        inner = am.group(1).strip()
+        if re.match(r'^(https?://|mailto:)', inner, re.I):
+            continue
+        tag_word = inner.split()[0].lower()
+        if tag_word in allowed_html:
+            continue
+        placeholder_count += 1
+
+issues = []
+if not has_non_goals:
+    issues.append("Missing 'Non-Goals / Out of Scope' section")
+if not has_readiness:
+    issues.append("Missing 'Pre-Distillation Readiness Checklist' section")
+elif total_readiness_boxes == 0:
+    issues.append("Pre-Distillation Readiness Checklist contains no checklist items")
+if open_q_count > 0:
+    issues.append(f"Found {open_q_count} unchecked open question(s) ([ ] Q-*)")
+if unchecked_readiness_count > 0:
+    issues.append(f"Found {unchecked_readiness_count} unchecked item(s) in Pre-Distillation Readiness Checklist")
+if placeholder_count > 0:
+    issues.append(f"Found {placeholder_count} unresolved TBD/placeholder token(s) outside code spans")
+
+status_val = "blocked" if issues else "ready"
+res = {
+    "status": status_val,
+    "concept_id": cid,
+    "file": rel_path,
+    "open_questions_count": open_q_count,
+    "unchecked_readiness_count": unchecked_readiness_count,
+    "placeholder_count": placeholder_count,
+    "issues": issues,
+}
+emit(res)
+sys.exit(0 if status_val == "ready" else 1)
+PYEOF
+        return $?
+    else
+        echo '{"status":"not_found","concept_id":"'"$(json_escape "$cid")"'","file":"","open_questions_count":0,"unchecked_readiness_count":0,"placeholder_count":0,"issues":["python3 required for concept readiness check"]}'
+        return 1
+    fi
+}
+
+# Action: Concept Pre-Distillation Readiness Check (--check-concept-readiness)
+if [ "$CHECK_CONCEPT_READINESS" -eq 1 ]; then
+    TARGET_CID="$CONCEPT_ID"
+    if [ -z "$TARGET_CID" ] && [[ "$FILTER_ID" =~ ^CONCEPT- ]]; then
+        TARGET_CID="$FILTER_ID"
+    fi
+    check_concept_readiness "$TARGET_CID"
+    exit $?
+fi
+
 # Action: Scaffolding a new concept draft
 if [ "$ACTION" = "new-concept" ]; then
     if [ -n "$CONCEPT_ID" ]; then
@@ -288,6 +479,12 @@ fi
 
 # Action: Scaffolding a new feature
 if [ "$ACTION" = "new" ]; then
+    if [ -n "$CONCEPT_ID" ]; then
+        if ! check_concept_readiness "$CONCEPT_ID"; then
+            exit 1
+        fi
+    fi
+
     if [ -z "$FILTER_ID" ]; then
         echo "Error: -Id is required when creating a new feature specification." >&2
         exit 1

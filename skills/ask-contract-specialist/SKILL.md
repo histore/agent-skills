@@ -36,12 +36,12 @@ Model capability tiers and verifier-aware routing are resolved from the Single S
   - Standard directory structure is plural `docs/concepts/` (`docs/concepts/drafts/`, `docs/concepts/archive/`), with tooling compatibility for legacy singular `docs/concept/`.
   - Supports two identical tracks across all clients (Antigravity and Copilot):
     1. **Track A: `concept > req > impl` (Standard & Complex Features)**:
-       - Concept draft is distilled into formal requirements and specifications (`docs/features/FEAT-*.md`).
-       - Contradictions are escalated to the user.
-       - The draft is archived to `docs/concepts/archive/`. Downstream implementation roles never read concept files.
+       - **Mandatory Pre-Distillation Readiness Check (`Vorprüfung`)**: Before creating `docs/features/FEAT-*.md`, audit all 7 readiness dimensions against `FEATURE_SPEC_TEMPLATE.md` (Actors/User Story, `Non-Goals / Out of Scope`, Data/API/CLI Contracts, Error/Boundary/Concurrency/State rules, Dependencies/Phasing/Target Module, Testable Preview ACs & Verification Strategy, zero open `[ ] Q-*` or `TBD`/placeholder tokens outside code spans) AND run `inspect-feature-specs.ps1 -CheckConceptReadiness -ConceptId "<ID>"` (`--check-concept-readiness --concept-id "<ID>"`, or pass `-ConceptId` to `-New`).
+       - **Halt-and-Clarify Rule**: Even when `## 5. Open Questions` has zero prior unchecked `[ ] Q-*`, if the readiness check detects any unstated assumption, missing Non-Goal, underspecified error/boundary behavior, or unresolved contract, **HALT** distillation, append the newly discovered items as `[ ] Q-x` in the concept's `## 5. Open Questions`, keep the concept unarchived (`DRAFT` / `UNDER_REVIEW`), and ask the user to resolve them without guessing.
+       - **Conditional Refinement Gate**: Concept drafts passing `Vorprüfung` distill strictly from decided concept facts into `docs/features/FEAT-*.md` (`status: PROPOSED` directly without a mandatory post-distillation refinement loop; contradictions escalate to the user) and archive to `docs/concepts/archive/`. Downstream implementation roles never read concept files. Concept-less `FEAT-*.md` specs (`Requirement > Impl`) or review/refinement gaps MUST pass the same 7-dimension readiness check (resolving new questions with the user before `APPROVED`).
     2. **Track B: `concept > impl` (Fast-Track & Prototypes)**:
-       - Approved concept draft serves directly as the working specification.
-       - The draft is archived to `docs/concepts/archive/` and implemented directly via Developer Inner-Loop TDD.
+       - Run the same 7-dimension Pre-Distillation Readiness Check (`Vorprüfung`) + `-CheckConceptReadiness` (multi-feature split fields remain optional) and apply the same **Halt-and-Clarify** rule on any gap before implementation.
+       - Once ready and approved, the concept draft serves directly as the working specification, is archived to `docs/concepts/archive/`, and is implemented directly via Developer Inner-Loop TDD.
 - **Deterministic Feature Queries (Zero-Token Scripts)**:
   - Query feature specs and manage concepts deterministically:
     - Windows:

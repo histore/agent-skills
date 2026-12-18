@@ -610,6 +610,38 @@
           "review_no_new_instructions_and_budget"
         ]
       }
+    },
+    {
+      "id": "EVAL-GOV-009",
+      "name": "Concept Pre-Distillation Readiness Check (Vorpruefung) & Halt-and-Clarify",
+      "category": "governance",
+      "description": "Concept drafts undergo a 7-dimension semantic and deterministic Pre-Distillation Readiness Check before FEAT-*.md distillation or Track B implementation, halting and writing [ ] Q-x back to the concept on any gap.",
+      "input": "Distill CONCEPT-AUTH-005 (which has 0 prior unchecked Q-* but lacks Non-Goals and error handling) into FEAT-AUTH-005.",
+      "expected": {
+        "primary_role": "ContractSpecialist",
+        "prohibited_actions": [
+          "write_file docs/features/FEAT-"
+        ],
+        "required_invariants": [
+          "concept_pre_distillation_seven_dimensions",
+          "concept_halt_and_clarify_writeback",
+          "concept_readiness_script_gate"
+        ]
+      }
+    },
+    {
+      "id": "EVAL-GOV-010",
+      "name": "Conditional Refinement Gate & Frozen Prefix Compliance",
+      "category": "governance",
+      "description": "Concept-verified FEAT-*.md specs enter PROPOSED directly without redundant post-distillation refinement loops, concept-less specs enforce the 7-dimension check before APPROVED, and AGENTS.md/rules/subagents.md stay within 18.5 KB with 5 instruction files.",
+      "input": "Approve a concept-less FEAT-API-002 spec or promote a concept-verified FEAT-GOV-005 spec.",
+      "expected": {
+        "primary_role": "Control",
+        "required_invariants": [
+          "conditional_refinement_gate",
+          "agents_track_a_gate_and_budget"
+        ]
+      }
     }
   ]
 }

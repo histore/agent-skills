@@ -27,6 +27,10 @@
     Calculates SHA-256 hashes of feature specs to detect changes without parsing.
 .PARAMETER UpdateState
     When used with -CheckDrift, persists current hashes to docs/.spec-state.json.
+.PARAMETER ConceptId
+    Concept identifier (e.g. CONCEPT-GOV-004) used with -NewConcept, -CheckConceptReadiness, or -New.
+.PARAMETER CheckConceptReadiness
+    Validates that a concept draft passes the 7-dimension Pre-Distillation Readiness Gate before distillation.
 .PARAMETER JsonOutput
     Outputs results formatted as JSON.
 .EXAMPLE
@@ -76,6 +80,9 @@ param(
 
     [Parameter(Mandatory = $false)]
     [string]$ArchiveConcept,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$CheckConceptReadiness,
 
     [Parameter(Mandatory = $false)]
     [switch]$JsonOutput
@@ -160,6 +167,180 @@ function Get-FeatureMetadata {
         FilePath = $relPath
         FullPath = $FilePath
     }
+}
+
+function Test-ConceptReadiness {
+    param([string]$TargetConceptId)
+
+    $cidClean = if ($TargetConceptId) { $TargetConceptId.Trim() } else { "" }
+    if (-not $cidClean -or -not (Test-Path $conceptsDraftDir)) {
+        return [PSCustomObject]@{
+            status = "not_found"
+            concept_id = $cidClean
+            file = ""
+            open_questions_count = 0
+            unchecked_readiness_count = 0
+            placeholder_count = 0
+            issues = @("Concept draft '$cidClean' not found in docs/$conceptsDirName/drafts")
+        }
+    }
+
+    $allDrafts = @(Get-ChildItem -Path $conceptsDraftDir -Filter "*.md" -File | Sort-Object Name)
+    $matchedFile = $allDrafts | Where-Object {
+        (Get-Content -Path $_.FullName -Raw -Encoding UTF8) -match "(?m)^\s*id:\s*[`"']?$([regex]::Escape($cidClean))[`"']?\s*$"
+    } | Select-Object -First 1
+    if (-not $matchedFile) {
+        $matchedFile = $allDrafts | Where-Object { $_.Name -like "*$cidClean*" } | Select-Object -First 1
+    }
+
+    if (-not $matchedFile) {
+        return [PSCustomObject]@{
+            status = "not_found"
+            concept_id = $cidClean
+            file = ""
+            open_questions_count = 0
+            unchecked_readiness_count = 0
+            placeholder_count = 0
+            issues = @("Concept draft '$cidClean' not found in docs/$conceptsDirName/drafts")
+        }
+    }
+
+    $relConceptPath = "docs/$conceptsDirName/drafts/$($matchedFile.Name)"
+    $lines = @(Get-Content -Path $matchedFile.FullName -Encoding UTF8)
+
+    $hasNonGoals = $false
+    $hasReadinessChecklist = $false
+    $totalReadinessBoxes = 0
+    $openQuestionsCount = 0
+    $uncheckedReadinessCount = 0
+    $placeholderCount = 0
+
+    $inCodeBlock = $false
+    $isYamlFence = $false
+    $inReadiness = $false
+    $inOpenQuestions = $false
+    $allowedHtmlTags = @('br', 'hr', 'p', 'b', 'i', 'u', 'em', 'strong', 'code', 'pre', 'ul', 'ol', 'li', 'details', 'summary', 'sup', 'sub', 'kbd', 'a', 'img', 'div', 'span', 'table', 'tr', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'blockquote')
+
+    foreach ($rawLine in $lines) {
+        $line = [string]$rawLine
+        if ($line -match '^\s*(```|~~~)(.*)$') {
+            if (-not $inCodeBlock) {
+                $inCodeBlock = $true
+                $isYamlFence = ($matches[2].Trim() -match '^ya?ml$')
+            } else {
+                $inCodeBlock = $false
+                $isYamlFence = $false
+            }
+            continue
+        }
+
+        if ($inCodeBlock) {
+            if ($isYamlFence) {
+                if ($line -match '\b(TBD|TODO)\b' -or $line -match '<[A-Za-z][^<>=\r\n]{0,60}>') {
+                    $placeholderCount++
+                }
+            }
+            continue
+        }
+
+        if ($line -match '^\s*---\s*$') {
+            $inReadiness = $false
+            $inOpenQuestions = $false
+            continue
+        }
+
+        if ($line -match '(?i)^\s*(?:#{1,4}\s+.*Non-Goals|[-*]\s+\*\*Non-Goals)') {
+            $hasNonGoals = $true
+        }
+        if ($line -match '(?i)^\s*#{1,4}\s+.*Pre-Distillation Readiness Checklist') {
+            $hasReadinessChecklist = $true
+            $inReadiness = $true
+            $inOpenQuestions = $false
+            continue
+        }
+        if ($line -match '(?i)^\s*#{1,3}\s+(?:5\.\s*)?Open Questions') {
+            $inOpenQuestions = $true
+            $inReadiness = $false
+        } elseif ($line -match '^\s*#{1,2}\s+') {
+            $inReadiness = $false
+            $inOpenQuestions = $false
+        }
+
+        if ($inReadiness) {
+            if ($line -match '^\s*[-*]\s+\[\s\]') {
+                $uncheckedReadinessCount++
+                $totalReadinessBoxes++
+            } elseif ($line -match '^\s*[-*]\s+\[[xX]\]') {
+                $totalReadinessBoxes++
+            }
+        } elseif ($line -match '^\s*[-*]\s+\[\s\]\s+\*{0,2}Q-\d+' -or ($inOpenQuestions -and $line -match '^\s*[-*]\s+\[\s\]')) {
+            $openQuestionsCount++
+        }
+
+        # Strip inline code spans (`...`) so documented placeholder examples inside backticks are ignored
+        $cleanLine = [regex]::Replace($line, '`[^`]*`', '')
+        $tbdMatches = [regex]::Matches($cleanLine, '\b(?:TBD|TODO)\b', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        $placeholderCount += $tbdMatches.Count
+
+        $angleMatches = [regex]::Matches($cleanLine, '(?<![\w])<(?![\s=!/])([A-Za-z][^<>=\r\n]{0,60})(?<!\s)>')
+        foreach ($am in $angleMatches) {
+            $inner = $am.Groups[1].Value.Trim()
+            if ($inner -match '^(https?://|mailto:)') { continue }
+            $tagWord = ($inner -split '\s+')[0].ToLowerInvariant()
+            if ($allowedHtmlTags -contains $tagWord) { continue }
+            $placeholderCount++
+        }
+    }
+
+    $issues = [System.Collections.Generic.List[string]]::new()
+    if (-not $hasNonGoals) {
+        $issues.Add("Missing 'Non-Goals / Out of Scope' section")
+    }
+    if (-not $hasReadinessChecklist) {
+        $issues.Add("Missing 'Pre-Distillation Readiness Checklist' section")
+    } elseif ($totalReadinessBoxes -eq 0) {
+        $issues.Add("Pre-Distillation Readiness Checklist contains no checklist items")
+    }
+    if ($openQuestionsCount -gt 0) {
+        $issues.Add("Found $openQuestionsCount unchecked open question(s) ([ ] Q-*)")
+    }
+    if ($uncheckedReadinessCount -gt 0) {
+        $issues.Add("Found $uncheckedReadinessCount unchecked item(s) in Pre-Distillation Readiness Checklist")
+    }
+    if ($placeholderCount -gt 0) {
+        $issues.Add("Found $placeholderCount unresolved TBD/placeholder token(s) outside code spans")
+    }
+
+    $statusVal = if ($issues.Count -gt 0) { "blocked" } else { "ready" }
+    return [PSCustomObject]@{
+        status = $statusVal
+        concept_id = $cidClean
+        file = $relConceptPath
+        open_questions_count = $openQuestionsCount
+        unchecked_readiness_count = $uncheckedReadinessCount
+        placeholder_count = $placeholderCount
+        issues = @($issues.ToArray())
+    }
+}
+
+# 0c. Concept Pre-Distillation Readiness Check (-CheckConceptReadiness)
+if ($CheckConceptReadiness) {
+    $targetCid = if ($ConceptId) { $ConceptId } elseif ($Id -and $Id -match '^CONCEPT-') { $Id } else { "" }
+    $readinessResult = Test-ConceptReadiness -TargetConceptId $targetCid
+    if ($JsonOutput) {
+        $readinessResult | ConvertTo-Json -Depth 4 -Compress
+    } else {
+        $color = if ($readinessResult.status -eq "ready") { "Green" } else { "Red" }
+        Write-Host "Concept Readiness ($($readinessResult.concept_id)): $($readinessResult.status.ToUpperInvariant())" -ForegroundColor $color
+        if ($readinessResult.file) {
+            Write-Host "  File: $($readinessResult.file)" -ForegroundColor DarkGray
+        }
+        Write-Host "  Open Questions: $($readinessResult.open_questions_count) | Unchecked Readiness: $($readinessResult.unchecked_readiness_count) | Placeholders: $($readinessResult.placeholder_count)" -ForegroundColor DarkGray
+        foreach ($iss in $readinessResult.issues) {
+            Write-Host "  - $iss" -ForegroundColor Yellow
+        }
+    }
+    if ($readinessResult.status -eq "ready") { exit 0 } else { exit 1 }
 }
 
 # 0a. Concept Scaffolding Mode (-NewConcept)
@@ -296,6 +477,18 @@ if ($ArchiveConcept) {
 
 # 1. Scaffolding Mode (-New)
 if ($New) {
+    if ($ConceptId) {
+        $gateResult = Test-ConceptReadiness -TargetConceptId $ConceptId
+        if ($gateResult.status -ne "ready") {
+            if ($JsonOutput) {
+                $gateResult | ConvertTo-Json -Depth 4 -Compress
+            } else {
+                Write-Error "Pre-Distillation Readiness Gate blocked scaffolding from concept '$ConceptId': $($gateResult.issues -join '; ')"
+            }
+            exit 1
+        }
+    }
+
     if (-not $Id) {
         Write-Error "-Id is required when creating a new feature specification."
         exit 1

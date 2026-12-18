@@ -2344,6 +2344,146 @@ $instrFiles67 = @(Get-ChildItem -Path (Join-Path $repoRoot ".github\instructions
 $noRevInstr67 = -not (Test-Path (Join-Path $repoRoot ".github\instructions\review.instructions.md"))
 Assert-Condition ($noRevInstr67 -and $instrFiles67.Count -eq 5 -and $agentsLen66 -le 18500 -and $subLen66 -le 18500) "FEAT-GOV-004 AC-5: No new .github/instructions/ file created (count=$($instrFiles67.Count)) and Frozen Prefix budgets <= 18500 B" "noRev=$noRevInstr67 count=$($instrFiles67.Count) agents=$agentsLen66 sub=$subLen66"
 
+# 68. Validating FEAT-GOV-005 Concept Pre-Distillation Readiness Gate (AC-1 through AC-5)
+Write-Host "`n68. Validating FEAT-GOV-005 Concept Pre-Distillation Readiness Gate..." -ForegroundColor Yellow
+$conceptTmpl68 = Get-Content -Path (Join-Path $repoRoot "docs\templates\CONCEPT_TEMPLATE.md") -Raw -Encoding UTF8
+$conceptInstr68 = Get-Content -Path (Join-Path $repoRoot ".github\instructions\concepts.instructions.md") -Raw -Encoding UTF8
+$csSkill68 = Get-Content -Path (Join-Path $repoRoot "skills\ask-contract-specialist\SKILL.md") -Raw -Encoding UTF8
+$csAgent68 = Get-Content -Path (Join-Path $repoRoot ".github\agents\ask-contract-specialist.agent.md") -Raw -Encoding UTF8
+
+# FEAT-GOV-005 AC-1: 7-Dimension Concept Readiness & Template Upgrade
+$dims68 = @('Non-Goals / Out of Scope', 'Pre-Distillation Readiness Checklist', 'Actors & User Story', 'Data / API / CLI Contracts', 'Error, Boundary, Concurrency & State', 'Dependencies, Phasing & Target Module', 'Testable Preview ACs & Verification Strategy')
+$dimMiss68 = @($dims68 | Where-Object { ($conceptTmpl68 -notmatch [regex]::Escape($_)) -or ($conceptInstr68 -notmatch [regex]::Escape($_)) })
+$ac1Ok68 = ($dimMiss68.Count -eq 0 -and $conceptTmpl68 -match 'Zero Open Questions & Zero Placeholders' -and $conceptInstr68 -match 'multi-feature split optional')
+Assert-Condition $ac1Ok68 "FEAT-GOV-005 AC-1: CONCEPT_TEMPLATE.md and concepts.instructions.md define Non-Goals and 7-dimension Readiness Checklist" "dimMiss=$($dimMiss68 -join ',') ac1Ok68=$ac1Ok68"
+
+# FEAT-GOV-005 AC-2: Halt-and-Clarify on Discovered Gaps
+$haltTargets68 = @($csSkill68, $csAgent68, $ctrlSkill67, $copInstr67, $conceptInstr68)
+$ac2Ok68 = (@($haltTargets68 | Where-Object { ($_ -notmatch 'Pre-Distillation Readiness Check') -or ($_ -notmatch 'Halt-and-Clarify') -or ($_ -notmatch 'Q-x') -or ($_ -notmatch 'unarchived') }).Count -eq 0)
+Assert-Condition $ac2Ok68 "FEAT-GOV-005 AC-2: Halt-and-Clarify write-back ([ ] Q-x, unarchived, zero guessing) enforced across skills, agents, and instructions" "ac2Ok68=$ac2Ok68"
+
+# FEAT-GOV-005 AC-3: Deterministic Script Readiness Gate (inspect-feature-specs.ps1)
+$specScript68 = Join-Path $repoRoot "scripts\inspect-feature-specs.ps1"
+$tempGov68 = Join-Path ([System.IO.Path]::GetTempPath()) ("gov68-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path (Join-Path $tempGov68 "docs\concepts\drafts"), (Join-Path $tempGov68 "docs\features") -Force | Out-Null
+$prevEap68 = $ErrorActionPreference
+try {
+    $utf8NoBom68 = New-Object System.Text.UTF8Encoding($false)
+    $ErrorActionPreference = 'Continue'
+    [System.IO.File]::WriteAllText((Join-Path $tempGov68 "docs\ROADMAP.md"), "# Roadmap`r`n| Phase | Feature ID | Title | Status | Scope | Specification File | Target Release |`r`n| :--- | :--- | :--- | :--- | :--- | :--- | :--- |`r`n", $utf8NoBom68)
+
+    # 3a. Missing concept -> not_found + exit 1
+    $missRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -CheckConceptReadiness -ConceptId "CONCEPT-MISSING-999" -JsonOutput 2>$null | Out-String)
+    $missExit68 = $LASTEXITCODE
+    $missObj68 = $missRaw68 | ConvertFrom-Json
+
+    # 3b. Blocked concept (missing Non-Goals, unchecked Q-1, unchecked readiness, TBD & <placeholder> outside code spans)
+    $badConcept68 = @'
+# Concept: Blocked
+```yaml
+---
+id: CONCEPT-BAD-001
+title: "Blocked Concept"
+status: DRAFT
+scope: "GOV"
+target_feature: "FEAT-BAD-001"
+author: "User / Agent"
+created: "2026-12-18"
+---
+```
+## 1. Problem Statement & Motivation
+Details are TBD and need <missing_actor>.
+## 5. Open Questions
+- [ ] **Q-1**: Unresolved question
+### Pre-Distillation Readiness Checklist
+- [ ] **1. Actors & User Story**: Pending
+'@
+    [System.IO.File]::WriteAllText((Join-Path $tempGov68 "docs\concepts\drafts\CONCEPT-BAD-001-blocked.md"), ($badConcept68 -replace "`r?`n", "`r`n"), $utf8NoBom68)
+    $badRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -CheckConceptReadiness -ConceptId "CONCEPT-BAD-001" -JsonOutput 2>$null | Out-String)
+    $badExit68 = $LASTEXITCODE
+    $badObj68 = $badRaw68 | ConvertFrom-Json
+
+    # 3c. -New with blocked -ConceptId -> exit 1 & no FEAT created
+    $rmBefore68 = Get-Content -Path (Join-Path $tempGov68 "docs\ROADMAP.md") -Raw -Encoding UTF8
+    $newBlockedRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -New -Id "FEAT-BAD-001" -Title "Blocked Feature" -Scope "GOV" -ConceptId "CONCEPT-BAD-001" -JsonOutput 2>$null | Out-String)
+    $newBlockedExit68 = $LASTEXITCODE
+    $rmAfter68 = Get-Content -Path (Join-Path $tempGov68 "docs\ROADMAP.md") -Raw -Encoding UTF8
+    $noFeatCreated68 = (-not (Test-Path (Join-Path $tempGov68 "docs\features\FEAT-BAD-001-blocked-feature.md"))) -and ($rmBefore68 -eq $rmAfter68)
+
+    # 3d. Ready concept (with backtick `TBD` and `<placeholder>` inside code spans only)
+    $okConcept68 = @'
+# Concept: Ready
+```yaml
+---
+id: CONCEPT-OK-001
+title: "Ready Concept"
+status: APPROVED
+scope: "GOV"
+target_feature: "FEAT-OK-001"
+author: "User / Agent"
+created: "2026-12-18"
+---
+```
+## 1. Problem Statement & Motivation
+Actors and value defined; rejects `TBD` or `<placeholder>` in prose when quoted.
+### Non-Goals / Out of Scope
+- Out of scope item.
+## 5. Open Questions
+- [x] **Q-1**: Decided.
+### Pre-Distillation Readiness Checklist
+- [x] **1. Actors & User Story**: Done
+- [x] **2. Non-Goals / Out of Scope**: Done
+- [x] **3. Data / API / CLI Contracts**: Done
+- [x] **4. Error, Boundary, Concurrency & State Rules**: Done
+- [x] **5. Dependencies, Phasing & Target Module**: Done
+- [x] **6. Testable Preview ACs & Verification Strategy**: Done
+- [x] **7. Zero Open Questions & Zero Placeholders**: Done
+'@
+    [System.IO.File]::WriteAllText((Join-Path $tempGov68 "docs\concepts\drafts\CONCEPT-OK-001-ready.md"), ($okConcept68 -replace "`r?`n", "`r`n"), $utf8NoBom68)
+    $okRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -CheckConceptReadiness -ConceptId "CONCEPT-OK-001" -JsonOutput 2>$null | Out-String)
+    $okExit68 = $LASTEXITCODE
+    $okObj68 = $okRaw68 | ConvertFrom-Json
+
+    # 3e. -New with ready -ConceptId & backward-compatible -New without -ConceptId
+    $newOkRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -New -Id "FEAT-OK-001" -Title "Ready Feature" -Scope "GOV" -ConceptId "CONCEPT-OK-001" -JsonOutput 2>$null | Out-String)
+    $newOkExit68 = $LASTEXITCODE
+    $newOkObj68 = $newOkRaw68 | ConvertFrom-Json
+    $newCompatRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -New -Id "FEAT-COMPAT-001" -Title "Compat Feature" -Scope "GOV" -JsonOutput 2>$null | Out-String)
+    $newCompatExit68 = $LASTEXITCODE
+    $newCompatObj68 = $newCompatRaw68 | ConvertFrom-Json
+
+    $ac3Ok68 = ($missObj68.status -eq "not_found" -and $missExit68 -eq 1 -and $badObj68.status -eq "blocked" -and $badExit68 -eq 1 -and $badObj68.open_questions_count -ge 1 -and $badObj68.unchecked_readiness_count -ge 1 -and $badObj68.placeholder_count -ge 2 -and $newBlockedExit68 -eq 1 -and $noFeatCreated68 -and $okObj68.status -eq "ready" -and $okExit68 -eq 0 -and $okObj68.open_questions_count -eq 0 -and $okObj68.unchecked_readiness_count -eq 0 -and $okObj68.placeholder_count -eq 0 -and $newOkExit68 -eq 0 -and $newOkObj68.status -eq "created" -and $newCompatExit68 -eq 0 -and $newCompatObj68.status -eq "created")
+    Assert-Condition $ac3Ok68 "FEAT-GOV-005 AC-3: inspect-feature-specs.ps1 -CheckConceptReadiness and -New -ConceptId enforce readiness deterministically" "miss=$($missObj68.status)/$missExit68 bad=$($badObj68.status)/$badExit68 q=$($badObj68.open_questions_count) u=$($badObj68.unchecked_readiness_count) p=$($badObj68.placeholder_count) noFeat=$noFeatCreated68 ok=$($okObj68.status)/$okExit68 newOk=$newOkExit68 compat=$newCompatExit68"
+} finally {
+    $ErrorActionPreference = $prevEap68
+    if (Test-Path $tempGov68) { Remove-Item -LiteralPath $tempGov68 -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# FEAT-GOV-005 AC-4: Conditional Refinement Gate & Frozen Prefix Compliance
+$condTargets68 = @($csSkill68, $csAgent68, $ctrlSkill67, $copInstr67)
+$condOk68 = (@($condTargets68 | Where-Object { ($_ -notmatch 'Conditional Refinement Gate') -or ($_ -notmatch 'PROPOSED') -or ($_ -notmatch 'APPROVED') }).Count -eq 0)
+$agentsGateOk68 = ($agentsTxt66 -match 'Pre-Distillation Readiness Gate')
+Assert-Condition ($condOk68 -and $agentsGateOk68 -and $agentsLen66 -le 18500 -and $subLen66 -le 18500 -and $instrFiles67.Count -eq 5) "FEAT-GOV-005 AC-4: Conditional Refinement Gate enforced and AGENTS.md/subagents.md <= 18500 B with 5 instruction files" "condOk=$condOk68 agentsGate=$agentsGateOk68 agents=$agentsLen66 sub=$subLen66 instr=$($instrFiles67.Count)"
+
+# FEAT-GOV-005 AC-5: YAML Frontmatter Hygiene Regression (reject unquoted ': ' in scalar SKILL.md / .agent.md fields)
+$fmFiles68 = @(Get-ChildItem -Path (Join-Path $repoRoot "skills") -Filter "SKILL.md" -Recurse -File) + @(Get-ChildItem -Path (Join-Path $repoRoot ".github\agents") -Filter "*.agent.md" -File)
+$fmViolations68 = [System.Collections.Generic.List[string]]::new()
+foreach ($fmFile in $fmFiles68) {
+    $rawFm = Get-Content -Path $fmFile.FullName -Raw -Encoding UTF8
+    if ($rawFm -match '(?s)^---\r?\n(.*?)\r?\n---(?:\r?\n|$)') {
+        $fmLines = $Matches[1] -split "\r?\n"
+        foreach ($fl in $fmLines) {
+            if ($fl -match '^\s*([A-Za-z0-9_-]+):\s*(.+)$') {
+                $val = $Matches[2].Trim()
+                if (-not ($val -match '^(".*"|''.*''|\[.*\]|\{.*\}|\||>)$') -and ($val -match ':\s')) {
+                    $fmViolations68.Add("$($fmFile.Name): $($Matches[1])")
+                }
+            }
+        }
+    }
+}
+Assert-Condition ($fmViolations68.Count -eq 0) "FEAT-GOV-005 AC-5: All SKILL.md and .agent.md YAML frontmatter scalars avoid unquoted ': '" "Unquoted ': ' in frontmatter: $($fmViolations68 -join ', ')"
+
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
 Write-Host "Test Suite Summary" -ForegroundColor Cyan
