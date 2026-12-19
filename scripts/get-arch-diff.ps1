@@ -184,7 +184,7 @@ function Resolve-ArchDocConfig {
     }
 
     $stateFilePath = if ($CliStateFile) { 
-        [System.IO.Path]::GetFullPath((if ([System.IO.Path]::IsPathRooted($CliStateFile)) { $CliStateFile } else { Join-Path $repoRoot $CliStateFile })).Replace('\', '/')
+        [System.IO.Path]::GetFullPath($(if ([System.IO.Path]::IsPathRooted($CliStateFile)) { $CliStateFile } else { Join-Path $repoRoot $CliStateFile })).Replace('\', '/')
     } else { 
         (Join-Path $resolvedDocDir ".arch-sync.json").Replace('\', '/') 
     }
@@ -198,7 +198,20 @@ function Resolve-ArchDocConfig {
     }
 }
 
+function Get-PersistedDocDir {
+    param([string]$DocDirPath, [string]$RepoRootPath, [string]$StorageMode)
+    if ($StorageMode -eq "internal" -and $RepoRootPath) {
+        $normRoot = $RepoRootPath.Replace('\', '/').TrimEnd('/') + '/'
+        $normDoc = $DocDirPath.Replace('\', '/')
+        if ($normDoc.StartsWith($normRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $normDoc.Substring($normRoot.Length)
+        }
+    }
+    return $DocDirPath
+}
+
 $cfg = Resolve-ArchDocConfig -CliDocDir $DocDir -CliMode $Mode -CliStateFile $StateFile -RepoRootPath $repoRoot
+$persistedDocDir = Get-PersistedDocDir -DocDirPath $cfg.DocDir -RepoRootPath $cfg.RepoRoot -StorageMode $cfg.StorageMode
 $headCommit = Get-GitHeadCommit -RepoPath $cfg.RepoRoot
 
 # Handle checkpoint update request
@@ -216,7 +229,7 @@ if ($UpdateCheckpoint) {
         last_synced_commit = $headCommit
         last_synced_at     = $timestamp
         storage_mode       = $cfg.StorageMode
-        doc_dir            = $cfg.DocDir
+        doc_dir            = $persistedDocDir
     } | ConvertTo-Json -Depth 4
 
     # Ensure OS-native line endings (CRLF on Windows, LF on Linux/macOS)
@@ -296,7 +309,7 @@ Detailed component specifications are maintained incrementally under [modules/](
         last_synced_commit = $headCommit
         last_synced_at     = $timestamp
         storage_mode       = $cfg.StorageMode
-        doc_dir            = $cfg.DocDir
+        doc_dir            = $persistedDocDir
     } | ConvertTo-Json -Depth 4
 
     $nl = [System.Environment]::NewLine

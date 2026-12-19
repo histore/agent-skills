@@ -206,6 +206,21 @@ arch_json_esc() {
   s="${s//$'\n'/\\n}"
   printf '%s' "$s"
 }
+get_persisted_doc_dir() {
+  local doc_dir="$1"
+  local repo_root="$2"
+  local mode="$3"
+  if [[ "$mode" == "internal" && -n "$repo_root" ]]; then
+    local norm_root="${repo_root%/}/"
+    if [[ "$doc_dir" == "$norm_root"* ]]; then
+      printf '%s' "${doc_dir#"$norm_root"}"
+      return
+    fi
+  fi
+  printf '%s' "$doc_dir"
+}
+PERSISTED_DOC_DIR=$(get_persisted_doc_dir "$RESOLVED_DOC_DIR" "$REPO_ROOT" "$RESOLVED_MODE")
+ESC_PERSISTED_DOC_DIR=$(arch_json_esc "$PERSISTED_DOC_DIR")
 HEAD_COMMIT_JSON=$(if [[ -n "$HEAD_COMMIT" ]]; then echo "\"$HEAD_COMMIT\""; else echo "null"; fi)
 ESC_DOC_DIR=$(arch_json_esc "$RESOLVED_DOC_DIR")
 ESC_STATE_FILE=$(arch_json_esc "$STATE_FILE")
@@ -270,7 +285,7 @@ EOF
   "last_synced_commit": $LAST_COMMIT_VAL,
   "last_synced_at": "$TIMESTAMP",
   "storage_mode": "$RESOLVED_MODE",
-  "doc_dir": "$RESOLVED_DOC_DIR"
+  "doc_dir": "$ESC_PERSISTED_DOC_DIR"
 }
 EOF
   echo "[OK] Architecture structure initialized at $RESOLVED_DOC_DIR [Mode: $RESOLVED_MODE, Source: $RESOLVED_FROM] (Baseline: ${HEAD_COMMIT:-none})"
@@ -291,7 +306,7 @@ if [[ $UPDATE_CHECKPOINT -eq 1 ]]; then
   "last_synced_commit": "$HEAD_COMMIT",
   "last_synced_at": "$TIMESTAMP",
   "storage_mode": "$RESOLVED_MODE",
-  "doc_dir": "$RESOLVED_DOC_DIR"
+  "doc_dir": "$ESC_PERSISTED_DOC_DIR"
 }
 EOF
   echo "[OK] Architecture sync checkpoint updated to $HEAD_COMMIT ($TIMESTAMP) at $STATE_FILE"
