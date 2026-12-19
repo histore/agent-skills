@@ -1,7 +1,7 @@
 # System Architecture Baseline: Agent Skills Toolkit
 
 > **Status**: APPROVED  
-> **Last Synchronized**: 2026-12-02  
+> **Last Synchronized**: 2026-12-19  
 > **Governance Authority**: `AGENTS.md`  
 
 This document describes the architectural baseline of the **Agent Skills Toolkit**, providing specialized subagent roles, adaptive execution pipelines, deterministic zero-token helper scripts, and automated quality gates for Google Antigravity and GitHub Copilot.
@@ -60,7 +60,7 @@ The toolkit is structured in strict accordance with Clean Architecture principle
 ### 2.2 Role Catalog (6 Consolidated Capability Packs)
 - **Core Lifecycle**: `ask-control` (Unified Core Lifecycle Engineer & Orchestrator: Planning, Contracts, Inner-Loop TDD, Two-Stage Quality Gate, Lifecycle Git).
 - **On-Demand Specialist Capability Packs**:
-  - `ask-troubleshooter`: Systematic Diagnostics, Bug RCA, Reproduction Tests, Adversarial Code Review, Fowler Refactoring, Performance Profiling.
+  - `ask-troubleshooter`: Systematic Diagnostics, Bug RCA, Reproduction Tests, Goal-Driven Code Review (7 profiles including read-only `Doc-Parity`), Fowler Refactoring, Performance Profiling.
   - `ask-git-troubleshooter`: Git Safety, Merge/Rebase Conflict Resolution, Reflog Recovery, Safety Backups.
   - `ask-contract-specialist`: Living Feature Specifications, Concept Tracks, Requirements Governance, API Contracts, DB Migrations, Architecture Sync, i18n.
   - `ask-release-manager`: Release Automation, SemVer Bump Calculation, Changelog Generation, CI/CD Workflows, Security CVE Audits, Git Release Tags.
@@ -75,11 +75,12 @@ The toolkit is structured in strict accordance with Clean Architecture principle
 ### 2.4 Deterministic Zero-Token Script Toolkit & Dual-Client Hooks
 - 33 dual-platform script pairs (`.ps1` and `.sh`) that execute natively without consuming LLM tokens:
   - Fast-Gate & Tech Stack detection (`detect-tech-stack`, `run-fast-gate`)
-  - Architectural, contract & code linters (`lint-clean-architecture`, `lint-android-contracts`, `lint-cpp-qt-contracts`, `lint-docs`, `scan-guardrails`)
+  - Architectural, contract & code linters (`lint-clean-architecture`, `lint-android-contracts`, `lint-cpp-qt-contracts`, `lint-docs` incl. `-CheckParity` roadmap/registry parity, `scan-guardrails`)
   - Deterministic `PreToolUse` safety hooks (`hook-pre-tool-guard` with declarative templates in `hooks/copilot-guard.json` and `hooks/agy-guard.json`)
   - SemVer and release calculators (`calculate-semver`, `generate-changelog`)
-  - Living specs inspector & scaffolding (`inspect-feature-specs`)
+  - Living specs inspector & scaffolding (`inspect-feature-specs`, incl. `-CheckConceptReadiness` and missing `docs/ROADMAP.md` auto-init on `-New`)
   - Unified quality gates runner (`run-all-gates`)
+  - Complete 33-script contract catalog: [docs/architecture/modules/scripts.md](docs/architecture/modules/scripts.md)
 - Path-specific Copilot modular instructions in `.github/instructions/*.instructions.md` (`applyTo` globs) and native Copilot custom agent profiles in `.github/agents/*.agent.md` (`/agent`) keep the always-on prefix compact while exposing all 5 specialists natively.
 
 ---
