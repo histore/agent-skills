@@ -864,10 +864,10 @@ if [ -f "$REPO_ROOT/scripts/inspect-feature-specs.ps1" ] && [ -f "$REPO_ROOT/scr
     fi
     TEMP_SPEC_DIR=$(mktemp -d 2>/dev/null || mktemp -d -t 'specs')
     NEW_FEAT_SH=$(bash "$REPO_ROOT/scripts/inspect-feature-specs.sh" --repo-root "$TEMP_SPEC_DIR" --new --id "FEAT-CORE-001" --title "Domain / Auth & Core" --phase 1 --scope "CORE" --json 2>/dev/null || true)
-    if echo "$NEW_FEAT_SH" | grep -q '"status":"created"' && echo "$NEW_FEAT_SH" | grep -q '"roadmap_updated":false' && [ -f "$TEMP_SPEC_DIR/docs/features/FEAT-CORE-001-domain-auth-core.md" ]; then
-        assert_condition 0 "inspect-feature-specs.sh --new scaffolds feature safely (slashes in title, boolean JSON)" "inspect-feature-specs.sh --new failed: $NEW_FEAT_SH"
+    if echo "$NEW_FEAT_SH" | grep -q '"status":"created"' && echo "$NEW_FEAT_SH" | grep -q '"roadmap_created":true' && echo "$NEW_FEAT_SH" | grep -q '"roadmap_updated":true' && [ -f "$TEMP_SPEC_DIR/docs/ROADMAP.md" ] && [ -f "$TEMP_SPEC_DIR/docs/features/FEAT-CORE-001-domain-auth-core.md" ]; then
+        assert_condition 0 "inspect-feature-specs.sh --new scaffolds feature safely and auto-initializes docs/ROADMAP.md" "inspect-feature-specs.sh --new failed: $NEW_FEAT_SH"
     else
-        assert_condition 1 "inspect-feature-specs.sh --new scaffolds feature safely (slashes in title, boolean JSON)" "inspect-feature-specs.sh --new failed: $NEW_FEAT_SH"
+        assert_condition 1 "inspect-feature-specs.sh --new scaffolds feature safely and auto-initializes docs/ROADMAP.md" "inspect-feature-specs.sh --new failed: $NEW_FEAT_SH"
     fi
     NEW_CONCEPT_SH=$(bash "$REPO_ROOT/scripts/inspect-feature-specs.sh" --repo-root "$TEMP_SPEC_DIR" --new-concept --concept-id "CONCEPT-AUTH-001" --title "OAuth2 / PKCE & Login" --scope "AUTH" --json 2>/dev/null || true)
     if echo "$NEW_CONCEPT_SH" | grep -q '"id":"CONCEPT-AUTH-001"' && [ -f "$TEMP_SPEC_DIR/docs/concepts/drafts/CONCEPT-AUTH-001-oauth2-pkce-login.md" ]; then
