@@ -46,14 +46,15 @@ pwsh -NoProfile -File ./scripts/inspect-feature-specs.ps1 -Phase 0
 | Phase 1 | `FEAT-GOV-004` | Goal-Driven Review Criteria Catalog and Review Profiles | IMPLEMENTED | `GOV` | [features/FEAT-GOV-004-goal-driven-review-criteria-catalog-and-review-profiles.md](features/FEAT-GOV-004-goal-driven-review-criteria-catalog-and-review-profiles.md) | `v0.19.0` |
 | Phase 1 | `FEAT-GOV-005` | Concept Pre-Distillation Readiness Gate | IMPLEMENTED | `GOV` | [features/FEAT-GOV-005-concept-pre-distillation-readiness-gate.md](features/FEAT-GOV-005-concept-pre-distillation-readiness-gate.md) | `v0.20.0` |
 | Phase 1 | `FEAT-CLI-004` | AGY 1.6.0 / App 2.40 and Copilot CLI 1.0.128 Capabilities Alignment | IMPLEMENTED | `CLI` | [features/FEAT-CLI-004-agy-1-6-0-app-2-40-and-copilot-cli-1-0-128-capabilities-alignment.md](features/FEAT-CLI-004-agy-1-6-0-app-2-40-and-copilot-cli-1-0-128-capabilities-alignment.md) | `v0.21.0` |
+| Phase 1 | `FEAT-GOV-006` | Doc-Parity Review Profile and Historical Documentation Gap Audit | IMPLEMENTED | `GOV` | [features/FEAT-GOV-006-doc-parity-review-profile-and-historical-documentation-gap-audit.md](features/FEAT-GOV-006-doc-parity-review-profile-and-historical-documentation-gap-audit.md) | `v0.22.0` |
 
 ---
 
 ## 3. Implementation Progress Summary
 
-- **Total Features Registered**: 19
-- **Completed & Verified (Phase 0 Baseline)**: 5 (26%)
-- **Implemented (Phase 1, pending final freeze)**: 14
+- **Total Features Registered**: 20
+- **Completed & Verified (Phase 0 Baseline)**: 5 (25%)
+- **Implemented (Phase 1, pending final freeze)**: 15
 - **Proposed / Planned (Phase 1)**: 0
 
 ---

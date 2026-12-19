@@ -107,8 +107,10 @@ foreach ($file in $mdFiles) {
     }
 }
 
-# Optional Architecture Parity check
+# Optional Architecture & Roadmap Parity check
 $parityMismatches = [System.Collections.Generic.List[string]]::new()
+$roadmapMissing = $false
+$unregisteredFeatures = [System.Collections.Generic.List[string]]::new()
 if ($CheckParity) {
     $srcDir = Join-Path $RepoRoot "src"
     $archModDir = Join-Path $RepoRoot "docs\architecture\modules"
@@ -118,6 +120,30 @@ if ($CheckParity) {
             $expectedSpec = Join-Path $archModDir "$mod.md"
             if (-not (Test-Path $expectedSpec)) {
                 $parityMismatches.Add("Module 'src/$mod' missing spec in docs/architecture/modules/$mod.md")
+            }
+        }
+    }
+
+    # Deterministic Roadmap & Feature Registry parity check (no code-to-feature heuristics)
+    $featuresDir = Join-Path $RepoRoot "docs\features"
+    $roadmapFile = Join-Path $RepoRoot "docs\ROADMAP.md"
+    if (Test-Path $featuresDir) {
+        $featFiles = @(Get-ChildItem -Path $featuresDir -File -Filter "FEAT-*.md" | Sort-Object Name)
+        if ($featFiles.Count -gt 0) {
+            if (-not (Test-Path $roadmapFile)) {
+                $roadmapMissing = $true
+                $parityMismatches.Add("Missing docs/ROADMAP.md while $($featFiles.Count) feature spec(s) exist in docs/features/")
+                foreach ($ff in $featFiles) {
+                    $unregisteredFeatures.Add("docs/features/$($ff.Name)")
+                }
+            } else {
+                $roadmapText = Get-Content -Path $roadmapFile -Raw -Encoding UTF8
+                foreach ($ff in $featFiles) {
+                    if ($roadmapText -notmatch [regex]::Escape($ff.Name)) {
+                        $unregisteredFeatures.Add("docs/features/$($ff.Name)")
+                        $parityMismatches.Add("Feature spec 'docs/features/$($ff.Name)' is not registered in docs/ROADMAP.md")
+                    }
+                }
             }
         }
     }
@@ -133,6 +159,8 @@ $result = [ordered]@{
     broken_links               = $brokenLinks.ToArray()
     absolute_violations_count  = $absoluteViolations.Count
     absolute_violations        = $absoluteViolations.ToArray()
+    roadmap_missing            = $roadmapMissing
+    unregistered_features      = $unregisteredFeatures.ToArray()
     parity_mismatches          = $parityMismatches.ToArray()
 }
 

@@ -22,7 +22,8 @@ Model capability tiers and verifier-aware routing are resolved from the Single S
 ## Core Capabilities & Workflows
 
 ### 1. Living Modular Documentation & Concept Tracks
-- **Feature Specs Lifecycle**: Specifications reside in isolated, single-responsibility files (`docs/features/FEAT-<SCOPE>-XXX-<slug>.md`). Updates modify only the specific feature file and append a line to `docs/ROADMAP.md` (zero-full-diff guarantee).
+- **Feature Specs Lifecycle**: Specifications reside in isolated, single-responsibility files (`docs/features/FEAT-<SCOPE>-XXX-<slug>.md`). Updates modify only the specific feature file and append a line to `docs/ROADMAP.md` (zero-full-diff guarantee; `inspect-feature-specs -New` / `--new` auto-initializes a missing `docs/ROADMAP.md`).
+- **Doc-Parity Backfill Handoff (Never Auto-Approve Existing Code)**: When invoked after a read-only `Doc-Parity` review to close historical documentation gaps, author missing `docs/architecture/modules/<module>.md` or `docs/features/FEAT-<SCOPE>-XXX-<slug>.md` entries strictly with status **`PROPOSED`** (never auto-`APPROVED`), and log ambiguous or suspicious current behavior as open `[ ] Q-x` items for user confirmation so existing bugs are never codified as intended specs.
 - **Zero-Test Concept Guardrail**: Authoring concepts and feature specifications touches non-executable documentation only (`docs/concepts/`, `docs/features/`). Zero compiler, test-runner, or fast-gate invocations are permitted during contract and specification work.
 - **Concept Workflows & Mandatory Schema Enforceability**:
   - Drafts are authored in `docs/concepts/drafts/` (`inspect-feature-specs.ps1 -NewConcept`) and iterated interactively with the user.

@@ -771,6 +771,32 @@ foreach ($tc in $cases) {
                     $failures.Add("Invariant 'frozen_prefix_version_sync_and_budget' failed: missing 1.6.0+/1.0.128+ markers or budget exceeded (agents=$agentsBytes sub=$subBytes)")
                 }
             }
+            "doc_parity_dedicated_read_only_profile" {
+                $tbRaw = Get-Content -Path (Join-Path $repoRoot "skills\ask-troubleshooter\SKILL.md") -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+                if ($tbRaw -notmatch '7 Review Profiles' -or $tbRaw -notmatch '`Doc-Parity`' -or $controlContent -notmatch '7 Review Profiles' -or $controlContent -notmatch '`Doc-Parity`') {
+                    $failures.Add("Invariant 'doc_parity_dedicated_read_only_profile' missing 7 Review Profiles / Doc-Parity in ask-troubleshooter or ask-control")
+                }
+            }
+            "quick_diff_excludes_legacy_doc_noise" {
+                $tbRaw = Get-Content -Path (Join-Path $repoRoot "skills\ask-troubleshooter\SKILL.md") -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+                if ($tbRaw -notmatch 'excludes historical undocumented legacy modules' -or $controlContent -notmatch 'keep `Quick-Diff` free of legacy doc noise') {
+                    $failures.Add("Invariant 'quick_diff_excludes_legacy_doc_noise' missing Quick-Diff legacy exclusion rule")
+                }
+            }
+            "roadmap_parity_and_auto_init" {
+                $ldPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\lint-docs.ps1") -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+                $ldSh = Get-Content -Path (Join-Path $repoRoot "scripts\lint-docs.sh") -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+                $isPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\inspect-feature-specs.ps1") -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+                $isSh = Get-Content -Path (Join-Path $repoRoot "scripts\inspect-feature-specs.sh") -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
+                if ($ldPs1 -notmatch 'roadmap_missing' -or $ldSh -notmatch 'roadmap_missing' -or $isPs1 -notmatch 'roadmap_created' -or $isSh -notmatch 'roadmap_created') {
+                    $failures.Add("Invariant 'roadmap_parity_and_auto_init' missing roadmap_missing or roadmap_created parity across .ps1/.sh")
+                }
+            }
+            "proposed_only_remediation_handoff" {
+                if ($contractContent -notmatch 'Doc-Parity Backfill Handoff' -or $contractContent -notmatch 'PROPOSED' -or $controlContent -notmatch 'handoff to `ask-contract-specialist`') {
+                    $failures.Add("Invariant 'proposed_only_remediation_handoff' missing PROPOSED-only handoff contract")
+                }
+            }
             default {
                 $failures.Add("Unhandled required_invariant '$inv' in eval case '$caseId' (must be explicitly asserted in run-evals.ps1)")
             }

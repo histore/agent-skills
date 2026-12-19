@@ -101,6 +101,12 @@
                                                                 "id":  "FEAT-ROLE-001",
                                                                 "hash":  "07b3a5b3725326c895cb5cc5fb953c368efcf199ff193aeebf549bf96cd69ee0"
                                                             },
+    "docs/features/FEAT-GOV-006-doc-parity-review-profile-and-historical-documentation-gap-audit.md":  {
+                                                                                                           "phase":  "1",
+                                                                                                           "status":  "IMPLEMENTED",
+                                                                                                           "id":  "FEAT-GOV-006",
+                                                                                                           "hash":  "3ba30110c10612a0a50d9d92a1dd55e59794b394934244d2b9e8e804a9ac2515"
+                                                                                                       },
     "docs/features/FEAT-CLI-004-agy-1-6-0-app-2-40-and-copilot-cli-1-0-128-capabilities-alignment.md":  {
                                                                                                             "phase":  "1",
                                                                                                             "status":  "IMPLEMENTED",

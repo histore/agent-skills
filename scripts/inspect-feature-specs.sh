@@ -549,6 +549,38 @@ Specification for $NEW_TITLE.
 EOF
     fi
 
+    ROADMAP_CREATED=false
+    if [ ! -f "$ROADMAP_FILE" ]; then
+        mkdir -p "$(dirname "$ROADMAP_FILE")"
+        cat > "$ROADMAP_FILE" << 'RMEOF'
+# Project Roadmap & Living Feature Index (`docs/ROADMAP.md`)
+
+> **Role**: Central Hub, Phase Registry, and Lazy-Loading Gateway.
+> **Protocol**: Downstream agents and developers read this lightweight index first to identify relevant features. Individual feature specifications are loaded **lazily and on-demand**.
+
+---
+
+## 1. Execution Phases
+
+- **Phase 1: Foundation & Core Domain**: Minimal viable architecture and baseline features.
+
+---
+
+## 2. Feature Registry & Lifecycle Tracker
+
+| Phase | Feature ID | Title | Status | Scope | Specification File | Target Release |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+
+---
+
+## 3. Context Isolation & Lazy Loading Guidelines
+
+1. **Lazy Loading**: Read this `ROADMAP.md` table first to resolve the exact feature file needed for a task.
+2. **Atomic Updates**: Add a new isolated file in `docs/features/` and append one row to the table above.
+RMEOF
+        ROADMAP_CREATED=true
+    fi
+
     ROADMAP_UPDATED=false
     if [ -f "$ROADMAP_FILE" ] && grep -q '| :--- | :--- |' "$ROADMAP_FILE" 2>/dev/null; then
         REL_ROADMAP_PATH="features/$FILE_NAME"
@@ -578,9 +610,12 @@ EOF
     fi
 
     if [ "$JSON_OUTPUT" -eq 1 ]; then
-        echo "{\"status\":\"created\",\"id\":\"$(json_escape "$FILTER_ID")\",\"title\":\"$(json_escape "$NEW_TITLE")\",\"phase\":\"$(json_escape "$PHASE")\",\"file\":\"docs/features/$(json_escape "$FILE_NAME")\",\"roadmap_updated\":$ROADMAP_UPDATED}"
+        echo "{\"status\":\"created\",\"id\":\"$(json_escape "$FILTER_ID")\",\"title\":\"$(json_escape "$NEW_TITLE")\",\"phase\":\"$(json_escape "$PHASE")\",\"file\":\"docs/features/$(json_escape "$FILE_NAME")\",\"roadmap_created\":$ROADMAP_CREATED,\"roadmap_updated\":$ROADMAP_UPDATED}"
     else
         echo "Created feature specification: docs/features/$FILE_NAME"
+        if [ "$ROADMAP_CREATED" = true ]; then
+            echo "Initialized roadmap index: docs/ROADMAP.md"
+        fi
         if [ "$ROADMAP_UPDATED" = true ]; then
             echo "Appended feature entry to: docs/ROADMAP.md"
         fi

@@ -38,21 +38,22 @@ Model capability tiers and verifier-aware routing are resolved from the Single S
   - Ensure the test fails for the right reason prior to applying any code fixes.
   - In Rust codebases, all test fixtures and implementations must adhere to safe Rust without `unsafe` blocks.
 
-### 2. Adversarial Code Review (Goal-Driven Criteria Catalog, 6 Profiles & Convergence Protocol)
-- **Automatic Shift-Left Deterministic Pre-Check**: Whenever the target scope contains modified executable code in the working tree (including `Quick-Diff`), execute read-only deterministic checks (`run-fast-gate`, `scan-guardrails`, `lint-clean-architecture`, `lint-docs`) first so LLM review focuses strictly on semantics, contracts, and logic (omit test/build execution for pure read-only Q&A without code edits).
+### 2. Adversarial Code Review (Goal-Driven Criteria Catalog, 7 Profiles & Convergence Protocol)
+- **Automatic Shift-Left Deterministic Pre-Check**: Whenever the target scope contains modified executable code in the working tree (including `Quick-Diff`), execute read-only deterministic checks (`run-fast-gate`, `scan-guardrails`, `lint-clean-architecture`, `lint-docs`) first so LLM review focuses strictly on semantics, contracts, and logic (omit test/build execution for pure read-only Q&A without code edits; for `Doc-Parity`, run `lint-docs -CheckParity` / `--check-parity` read-only without build/test execution).
 - **5-Dimension Review Criteria Catalog**:
   1. **Spec & Contract Fidelity**: Acceptance criteria (`AC-*` / `REQ-*`), API/DB contracts, and `ARCHITECTURE.md` invariants without silent drift.
   2. **Correctness & Edge Cases**: Off-by-one boundaries, null/None/empty handling, operator precedence, unhandled enum/error branches.
   3. **Concurrency & State**: Shared mutable state races, missing `await`/cancellation propagation, deadlock/lock-inversion risks, transactional consistency.
   4. **Security & Boundaries**: Auth/Authz enforcement, input validation, secret leakage, Safe Rust (zero `unsafe`), inward Clean Architecture dependencies.
   5. **Test Effectiveness**: Verifiable Arrange-Act-Assert coverage of invariants and failure paths (rejecting tautological mocks or happy-path-only assertions).
-- **6 Review Profiles (Scope- & Goal-Targeted)**:
-  - **`Quick-Diff` (Default)**: Working-tree / PR diff -> Dimensions 1, 2, 4 (+ Shift-Left Pre-Check).
+- **7 Review Profiles (Scope- & Goal-Targeted)**:
+  - **`Quick-Diff` (Default)**: Working-tree / PR diff -> Dimensions 1, 2, 4 (+ Shift-Left Pre-Check; excludes historical undocumented legacy modules outside the diff).
   - **`Deep-Module`**: Full subsystem / module -> Dimensions 1–5 + hot-path allocation & lifecycle review.
   - **`Security`**: Trust boundaries, auth, input validation, secrets, `unsafe`/injection vectors -> Dimension 4 + error-path checks.
   - **`Release-Readiness`**: SemVer/changelog hygiene, Doc-Sync completeness, backward compatibility, migrations, full gates -> Dimensions 1, 4, 5.
   - **`Architecture-Only`**: Layer boundaries, dependency direction, contract decoupling, modular drift -> Dimensions 1, 4 (architecture subset).
   - **`Performance`**: Hot-path allocations, N+1 queries, blocking I/O, list virtualization, startup/resource disposal -> Dimension 3 + profiling scripts.
+  - **`Doc-Parity`**: Historical documentation-gap audit (read-only) -> Dimension 1 + `lint-docs -CheckParity` (`--check-parity`) for `src/` ↔ `docs/architecture/modules/*.md`, `docs/ROADMAP.md` existence (when `FEAT-*.md` exist), and `FEAT-*.md` registration. Classify critical/active undocumented modules as `[K]` and uncritical helpers as `[V]` (downgrade to informational warnings in `Legacy`/`Prototype` strictness). Never auto-edit during review; offer an explicit user handoff to `ask-contract-specialist` to draft missing specs as `PROPOSED`.
 - **Anti-Oscillation, Evidence-Only Output & Convergence Rules (No Hard Filters, Zero Churn)**:
   - **Evidence Gate (`[K]` / `[R]` / `[V]`)**: Every finding must cite exact `file:line` references, map to a catalog dimension, classify as `[K]` (Defect/Contract Breach/Concurrency/Security), `[R]` (Dead/Duplicate Code), or `[V]` (Measurable Perf/Resilience Improvement), and prove a concrete failure scenario (`Input/State -> Broken Invariant/Fault`). Reject stylistic rewordings or subjective renames that lack a behavioral or architectural fault.
   - **Monotonic Ratchet (Regression Lock)**: Anchor every confirmed `[K]` finding with a failing reproduction test (Phase RED) or deterministic linter rule before/during the fix so subsequent edits cannot reintroduce the defect.

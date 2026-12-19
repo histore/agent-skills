@@ -101,6 +101,8 @@ for file_path in md_files:
                     broken_links.append({'SourceFile': rel_source, 'Line': idx, 'Target': target, 'Resolved': resolved})
 
 parity_mismatches = []
+roadmap_missing = False
+unregistered_features = []
 if check_parity:
     src_dir = os.path.join(repo_root, 'src')
     arch_mod_dir = os.path.join(repo_root, 'docs', 'architecture', 'modules')
@@ -111,6 +113,24 @@ if check_parity:
                 expected_spec = os.path.join(arch_mod_dir, f'{entry}.md')
                 if not os.path.isfile(expected_spec):
                     parity_mismatches.append(f"Module 'src/{entry}' missing spec in docs/architecture/modules/{entry}.md")
+
+    # Deterministic Roadmap & Feature Registry parity check (no code-to-feature heuristics)
+    features_dir = os.path.join(repo_root, 'docs', 'features')
+    roadmap_file = os.path.join(repo_root, 'docs', 'ROADMAP.md')
+    if os.path.isdir(features_dir):
+        feat_files = sorted(f for f in os.listdir(features_dir) if f.startswith('FEAT-') and f.lower().endswith('.md') and os.path.isfile(os.path.join(features_dir, f)))
+        if feat_files:
+            if not os.path.isfile(roadmap_file):
+                roadmap_missing = True
+                parity_mismatches.append(f"Missing docs/ROADMAP.md while {len(feat_files)} feature spec(s) exist in docs/features/")
+                unregistered_features.extend(f"docs/features/{f}" for f in feat_files)
+            else:
+                with open(roadmap_file, 'r', encoding='utf-8', errors='ignore') as rfp:
+                    roadmap_text = rfp.read()
+                for f in feat_files:
+                    if f not in roadmap_text:
+                        unregistered_features.append(f"docs/features/{f}")
+                        parity_mismatches.append(f"Feature spec 'docs/features/{f}' is not registered in docs/ROADMAP.md")
 
 is_pass = len(broken_links) == 0 and len(absolute_violations) == 0 and len(parity_mismatches) == 0
 
@@ -123,6 +143,8 @@ if json_output:
         'broken_links': broken_links,
         'absolute_violations_count': len(absolute_violations),
         'absolute_violations': absolute_violations,
+        'roadmap_missing': roadmap_missing,
+        'unregistered_features': unregistered_features,
         'parity_mismatches': parity_mismatches
     }))
 else:

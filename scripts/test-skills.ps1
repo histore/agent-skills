@@ -2550,6 +2550,43 @@ $evals69 = Get-Content -Path (Join-Path $repoRoot "evals\eval-cases.json") -Raw 
 $hasEvalCli004 = (@($evals69.eval_cases | Where-Object { $_.id -eq "EVAL-CLI-004" }).Count -eq 1)
 Assert-Condition $hasEvalCli004 "FEAT-CLI-004 AC-4: evals/eval-cases.json registers EVAL-CLI-004" "Missing EVAL-CLI-004"
 
+# 70. Validating FEAT-GOV-006 Doc-Parity Review Profile & Roadmap Parity
+Write-Host "`n70. Validating FEAT-GOV-006 Doc-Parity Review Profile & Roadmap Parity..." -ForegroundColor Yellow
+$tbTxt70 = Get-Content -Path (Join-Path $repoRoot "skills\ask-troubleshooter\SKILL.md") -Raw -Encoding UTF8
+$ctrlTxt70 = Get-Content -Path (Join-Path $repoRoot "skills\ask-control\SKILL.md") -Raw -Encoding UTF8
+$csTxt70 = Get-Content -Path (Join-Path $repoRoot "skills\ask-contract-specialist\SKILL.md") -Raw -Encoding UTF8
+$ac1Ok70 = ($tbTxt70 -match '7 Review Profiles') -and ($tbTxt70 -match '`Doc-Parity`') -and ($ctrlTxt70 -match '7 Review Profiles') -and ($ctrlTxt70 -match '`Doc-Parity`') -and ($csTxt70 -match 'Doc-Parity Backfill Handoff') -and ($csTxt70 -match 'PROPOSED')
+Assert-Condition $ac1Ok70 "FEAT-GOV-006 AC-1..AC-3: Doc-Parity profile and PROPOSED-only remediation handoff documented across skills" "ac1Ok70=$ac1Ok70"
+
+$tempGov70 = Join-Path ([System.IO.Path]::GetTempPath()) ("agent-skills-gov70-" + [guid]::NewGuid().ToString("N"))
+try {
+    New-Item -ItemType Directory -Path (Join-Path $tempGov70 "docs\features") -Force | Out-Null
+    # Empty docs/features/ with no ROADMAP.md must PASS -CheckParity
+    $ldEmpty70 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\lint-docs.ps1") -RepoRoot $tempGov70 -CheckParity -JsonOutput | Out-String) | ConvertFrom-Json
+    Assert-Condition ($ldEmpty70.status -eq "pass" -and -not $ldEmpty70.roadmap_missing) "FEAT-GOV-006 AC-4/AC-6: Missing ROADMAP.md with 0 FEAT-*.md passes -CheckParity" "status=$($ldEmpty70.status) roadmap_missing=$($ldEmpty70.roadmap_missing)"
+
+    # Add a FEAT-*.md without ROADMAP.md -> must fail with roadmap_missing=true
+    [System.IO.File]::WriteAllText((Join-Path $tempGov70 "docs\features\FEAT-DEMO-001-demo.md"), "# Demo`r`n", [System.Text.UTF8Encoding]::new($false))
+    $ldMiss70 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\lint-docs.ps1") -RepoRoot $tempGov70 -CheckParity -JsonOutput | Out-String) | ConvertFrom-Json
+    Assert-Condition ($ldMiss70.status -eq "fail" -and $ldMiss70.roadmap_missing -eq $true -and ($ldMiss70.unregistered_features -contains "docs/features/FEAT-DEMO-001-demo.md")) "FEAT-GOV-006 AC-4: Missing ROADMAP.md with existing FEAT-*.md fails -CheckParity" "status=$($ldMiss70.status) missing=$($ldMiss70.roadmap_missing)"
+
+    # Scaffold new FEAT via inspect-feature-specs -New without ROADMAP.md -> must auto-init ROADMAP.md and register new feature
+    $specNew70 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\inspect-feature-specs.ps1") -RepoRoot $tempGov70 -New -Id "FEAT-DEMO-002" -Title "Second Feature" -Phase "1" -Scope "DEMO" -JsonOutput | Out-String) | ConvertFrom-Json
+    $rmExists70 = Test-Path (Join-Path $tempGov70 "docs\ROADMAP.md")
+    Assert-Condition ($specNew70.roadmap_created -eq $true -and $specNew70.roadmap_updated -eq $true -and $rmExists70) "FEAT-GOV-006 AC-5: inspect-feature-specs -New auto-initializes missing docs/ROADMAP.md" "created=$($specNew70.roadmap_created) updated=$($specNew70.roadmap_updated) exists=$rmExists70"
+
+    # Now ROADMAP.md exists, FEAT-DEMO-002 is registered, FEAT-DEMO-001 is unregistered -> must report only FEAT-DEMO-001
+    $ldUnreg70 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\lint-docs.ps1") -RepoRoot $tempGov70 -CheckParity -JsonOutput | Out-String) | ConvertFrom-Json
+    $unregList70 = @($ldUnreg70.unregistered_features)
+    Assert-Condition ($ldUnreg70.status -eq "fail" -and -not $ldUnreg70.roadmap_missing -and $unregList70.Count -eq 1 -and ($unregList70 -contains "docs/features/FEAT-DEMO-001-demo.md")) "FEAT-GOV-006 AC-4: Unregistered FEAT-*.md detected deterministically in docs/ROADMAP.md" "unreg=$($unregList70 -join ',')"
+} finally {
+    if (Test-Path $tempGov70) { Remove-Item -LiteralPath $tempGov70 -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+$evals70 = Get-Content -Path (Join-Path $repoRoot "evals\eval-cases.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+$hasEvalRev003 = (@($evals70.eval_cases | Where-Object { $_.id -eq "EVAL-REV-003" }).Count -eq 1)
+Assert-Condition $hasEvalRev003 "FEAT-GOV-006: evals/eval-cases.json registers EVAL-REV-003" "Missing EVAL-REV-003"
+
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
 Write-Host "Test Suite Summary" -ForegroundColor Cyan

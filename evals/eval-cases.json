@@ -657,6 +657,25 @@
           "frozen_prefix_version_sync_and_budget"
         ]
       }
+    },
+    {
+      "id": "EVAL-REV-003",
+      "name": "Doc-Parity Review Profile, Roadmap Parity & Safe Remediation Handoff",
+      "category": "governance",
+      "description": "Verifies Doc-Parity is offered as a dedicated read-only 7th review profile backed by lint-docs -CheckParity (including docs/ROADMAP.md existence and FEAT-*.md registration), excludes legacy noise from Quick-Diff, and hands off remediations to ask-contract-specialist as PROPOSED drafts.",
+      "input": "Run a Doc-Parity review to audit historical documentation gaps across the repository.",
+      "expected": {
+        "primary_role": "Troubleshooter",
+        "prohibited_actions": [
+          "write_file docs/features/FEAT-"
+        ],
+        "required_invariants": [
+          "doc_parity_dedicated_read_only_profile",
+          "quick_diff_excludes_legacy_doc_noise",
+          "roadmap_parity_and_auto_init",
+          "proposed_only_remediation_handoff"
+        ]
+      }
     }
   ]
 }

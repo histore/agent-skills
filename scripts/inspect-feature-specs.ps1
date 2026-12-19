@@ -565,7 +565,43 @@ Feature specification for <Feature Title>.
     $newContentEol = ($newContent -replace "`r?`n", $nl)
     [System.IO.File]::WriteAllText($targetFile, $newContentEol, [System.Text.UTF8Encoding]::new($false))
 
-    # Insert into docs/ROADMAP.md Feature Registry table if present
+    # Initialize docs/ROADMAP.md from clean template structure if missing, then insert feature row
+    $roadmapCreated = $false
+    if (-not (Test-Path $roadmapFile)) {
+        $roadmapDir = Split-Path -Parent $roadmapFile
+        if (-not (Test-Path $roadmapDir)) {
+            New-Item -ItemType Directory -Path $roadmapDir -Force | Out-Null
+        }
+        $minimalRoadmap = @(
+            "# Project Roadmap & Living Feature Index (``docs/ROADMAP.md``)",
+            "",
+            "> **Role**: Central Hub, Phase Registry, and Lazy-Loading Gateway.",
+            "> **Protocol**: Downstream agents and developers read this lightweight index first to identify relevant features. Individual feature specifications are loaded **lazily and on-demand**.",
+            "",
+            "---",
+            "",
+            "## 1. Execution Phases",
+            "",
+            "- **Phase 1: Foundation & Core Domain**: Minimal viable architecture and baseline features.",
+            "",
+            "---",
+            "",
+            "## 2. Feature Registry & Lifecycle Tracker",
+            "",
+            "| Phase | Feature ID | Title | Status | Scope | Specification File | Target Release |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+            "",
+            "---",
+            "",
+            "## 3. Context Isolation & Lazy Loading Guidelines",
+            "",
+            "1. **Lazy Loading**: Read this ``ROADMAP.md`` table first to resolve the exact feature file needed for a task.",
+            "2. **Atomic Updates**: Add a new isolated file in ``docs/features/`` and append one row to the table above."
+        ) -join $nl
+        [System.IO.File]::WriteAllText($roadmapFile, $minimalRoadmap + $nl, [System.Text.UTF8Encoding]::new($false))
+        $roadmapCreated = $true
+    }
+
     $roadmapUpdated = $false
     if (Test-Path $roadmapFile) {
         $relRoadmapPath = "features/$fileName"
@@ -603,6 +639,7 @@ Feature specification for <Feature Title>.
         title = $Title
         phase = $Phase
         file = "docs/features/$fileName"
+        roadmap_created = $roadmapCreated
         roadmap_updated = $roadmapUpdated
     }
 
@@ -610,6 +647,9 @@ Feature specification for <Feature Title>.
         $result | ConvertTo-Json -Compress
     } else {
         Write-Host "Created feature specification: docs/features/$fileName" -ForegroundColor Green
+        if ($roadmapCreated) {
+            Write-Host "Initialized roadmap index: docs/ROADMAP.md" -ForegroundColor DarkGray
+        }
         if ($roadmapUpdated) {
             Write-Host "Appended feature entry to: docs/ROADMAP.md" -ForegroundColor DarkGray
         }

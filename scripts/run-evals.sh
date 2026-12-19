@@ -584,6 +584,24 @@ for c in cases:
             sub_b = os.path.getsize(os.path.join(repo_root, 'rules', 'subagents.md'))
             if '1.6.0+' not in agents_content or '1.0.128+' not in agents_content or '1.6.0+' not in sub_content or '1.0.128+' not in copilot_content or '1.6.0+' not in control_content or agents_b > 18500 or sub_b > 18500:
                 failures.append(f"Invariant 'frozen_prefix_version_sync_and_budget' failed: missing 1.6.0+/1.0.128+ markers or budget exceeded (agents={agents_b} sub={sub_b})")
+        elif inv == 'doc_parity_dedicated_read_only_profile':
+            tb_raw = open(os.path.join(repo_root, 'skills', 'ask-troubleshooter', 'SKILL.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if '7 Review Profiles' not in tb_raw or '`Doc-Parity`' not in tb_raw or '7 Review Profiles' not in control_content or '`Doc-Parity`' not in control_content:
+                failures.append("Invariant 'doc_parity_dedicated_read_only_profile' missing 7 Review Profiles / Doc-Parity in ask-troubleshooter or ask-control")
+        elif inv == 'quick_diff_excludes_legacy_doc_noise':
+            tb_raw = open(os.path.join(repo_root, 'skills', 'ask-troubleshooter', 'SKILL.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if 'excludes historical undocumented legacy modules' not in tb_raw or 'keep `Quick-Diff` free of legacy doc noise' not in control_content:
+                failures.append("Invariant 'quick_diff_excludes_legacy_doc_noise' missing Quick-Diff legacy exclusion rule")
+        elif inv == 'roadmap_parity_and_auto_init':
+            ld_ps1 = open(os.path.join(repo_root, 'scripts', 'lint-docs.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            ld_sh = open(os.path.join(repo_root, 'scripts', 'lint-docs.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            is_ps1 = open(os.path.join(repo_root, 'scripts', 'inspect-feature-specs.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            is_sh = open(os.path.join(repo_root, 'scripts', 'inspect-feature-specs.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            if 'roadmap_missing' not in ld_ps1 or 'roadmap_missing' not in ld_sh or 'roadmap_created' not in is_ps1 or 'roadmap_created' not in is_sh:
+                failures.append("Invariant 'roadmap_parity_and_auto_init' missing roadmap_missing or roadmap_created parity across .ps1/.sh")
+        elif inv == 'proposed_only_remediation_handoff':
+            if 'Doc-Parity Backfill Handoff' not in contract_content or 'PROPOSED' not in contract_content or 'handoff to `ask-contract-specialist`' not in control_content:
+                failures.append("Invariant 'proposed_only_remediation_handoff' missing PROPOSED-only handoff contract")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 
