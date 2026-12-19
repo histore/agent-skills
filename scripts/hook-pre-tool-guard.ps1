@@ -150,7 +150,7 @@ $denyReason = ''
 
 # 1. Destructive Git Guard
 if (-not [string]::IsNullOrWhiteSpace($commandText)) {
-    if ($commandText -match '(?i)\bgit\b[^\r\n;|&]*\bpush\b[^\r\n;|&]*((?<![-\w])--force(?![-\w])|(?<![-\w])-f(?![-\w]))') {
+    if ($commandText -match '(?i)\bgit\b[^\r\n;|&]*\bpush\b[^\r\n;|&]*((?<![-\w])--force(?![-\w])|(?<![-\w])-[a-zA-Z]*f[a-zA-Z]*(?![-\w]))') {
         $denyReason = "Destructive 'git push --force' is blocked by agent-skills PreToolUse guardrail. Use '--force-with-lease' only after explicit user confirmation."
     } elseif ($commandText -match '(?i)\bgit\b[^\r\n;|&]*\breset\b[^\r\n;|&]*--hard\b') {
         $denyReason = "Destructive 'git reset --hard' is blocked by agent-skills PreToolUse guardrail. Create a safety snapshot via diagnose-git-state and confirm with the user first."

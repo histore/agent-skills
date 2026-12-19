@@ -1672,6 +1672,21 @@ try {
     $rBothForce = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pBothForce | ConvertFrom-Json
     Assert-Condition ($rBothForce.permissionDecision -eq 'deny') "hook-pre-tool-guard.ps1 denies 'git push --force-with-lease --force'" "Combined --force bypassed guard"
 
+    $pFuForce = Join-Path $tempCliDir "cop-fu-force.json"
+    [System.IO.File]::WriteAllText($pFuForce, '{"toolName":"bash","toolArgs":{"command":"git push -fu origin main"}}', $utf8NoBom55)
+    $rFuForce = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pFuForce | ConvertFrom-Json
+    Assert-Condition ($rFuForce.permissionDecision -eq 'deny') "hook-pre-tool-guard.ps1 denies combined short flag 'git push -fu'" "Combined -fu bypassed guard"
+
+    $pUfForce = Join-Path $tempCliDir "cop-uf-force.json"
+    [System.IO.File]::WriteAllText($pUfForce, '{"toolName":"bash","toolArgs":{"command":"git push -uf origin main"}}', $utf8NoBom55)
+    $rUfForce = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pUfForce | ConvertFrom-Json
+    Assert-Condition ($rUfForce.permissionDecision -eq 'deny') "hook-pre-tool-guard.ps1 denies combined short flag 'git push -uf'" "Combined -uf bypassed guard"
+
+    $pFollowTags = Join-Path $tempCliDir "cop-follow-tags.json"
+    [System.IO.File]::WriteAllText($pFollowTags, '{"toolName":"bash","toolArgs":{"command":"git push --follow-tags origin feat-foo"}}', $utf8NoBom55)
+    $rFollowTags = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pFollowTags | ConvertFrom-Json
+    Assert-Condition ($null -eq $rFollowTags.permissionDecision) "hook-pre-tool-guard.ps1 allows 'git push --follow-tags origin feat-foo'" "Incorrectly blocked --follow-tags or branch containing -f"
+
     $pSub = Join-Path $tempCliDir "agy-sub.json"
     [System.IO.File]::WriteAllText($pSub, '{"hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"git add _agents/AGENTS.md"}}}', $utf8NoBom55)
     $rSub = & $psExe -NoProfile -ExecutionPolicy Bypass -File $hookPs1Path -PayloadFile $pSub | ConvertFrom-Json

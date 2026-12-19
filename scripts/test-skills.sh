@@ -1655,14 +1655,17 @@ HOOK_FORCE=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push --f
 HOOK_LEASE=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push --force-with-lease origin feat/test"}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 HOOK_CHAIN_FORCE=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push --force-with-lease && git push --force origin main"}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 HOOK_BOTH_FORCE=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push --force-with-lease --force origin main"}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+HOOK_FU_FORCE=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push -fu origin main"}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+HOOK_UF_FORCE=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push -uf origin main"}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
+HOOK_FOLLOW_TAGS=$(printf '%s' '{"toolName":"bash","toolArgs":{"command":"git push --follow-tags origin feat-foo"}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 HOOK_SUB=$(printf '%s' '{"hookEventName":"PreToolUse","toolCall":{"name":"run_command","args":{"CommandLine":"git add .agents/AGENTS.md"}}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 HOOK_RUST=$(printf '%s' '{"hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"Path":"src/lib.rs","Replacement":"unsafe { ptr::read(p) }"}}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 HOOK_SAFE=$(printf '%s' '{"hookEventName":"PreToolUse","toolCall":{"name":"edit_file","args":{"Path":"src/lib.rs","Replacement":"pub fn ok() -> i32 { 42 }"}}}' | bash "$REPO_ROOT/scripts/hook-pre-tool-guard.sh" 2>/dev/null || true)
 
-if echo "$HOOK_FORCE" | grep -q '"permissionDecision":"deny"' && [ "$HOOK_LEASE" = "{}" ] && echo "$HOOK_CHAIN_FORCE" | grep -q '"permissionDecision":"deny"' && echo "$HOOK_BOTH_FORCE" | grep -q '"permissionDecision":"deny"'; then
-    assert_condition 0 "hook-pre-tool-guard.sh denies Copilot git push --force (including chained/combined) and allows --force-with-lease" "Copilot git force guard ok"
+if echo "$HOOK_FORCE" | grep -q '"permissionDecision":"deny"' && [ "$HOOK_LEASE" = "{}" ] && echo "$HOOK_CHAIN_FORCE" | grep -q '"permissionDecision":"deny"' && echo "$HOOK_BOTH_FORCE" | grep -q '"permissionDecision":"deny"' && echo "$HOOK_FU_FORCE" | grep -q '"permissionDecision":"deny"' && echo "$HOOK_UF_FORCE" | grep -q '"permissionDecision":"deny"' && [ "$HOOK_FOLLOW_TAGS" = "{}" ]; then
+    assert_condition 0 "hook-pre-tool-guard.sh denies Copilot git push --force (including chained/combined/-fu/-uf) and allows --force-with-lease/--follow-tags" "Copilot git force guard ok"
 else
-    assert_condition 1 "hook-pre-tool-guard.sh denies Copilot git push --force (including chained/combined) and allows --force-with-lease" "force=$HOOK_FORCE lease=$HOOK_LEASE chain=$HOOK_CHAIN_FORCE both=$HOOK_BOTH_FORCE"
+    assert_condition 1 "hook-pre-tool-guard.sh denies Copilot git push --force (including chained/combined/-fu/-uf) and allows --force-with-lease/--follow-tags" "force=$HOOK_FORCE lease=$HOOK_LEASE chain=$HOOK_CHAIN_FORCE both=$HOOK_BOTH_FORCE fu=$HOOK_FU_FORCE uf=$HOOK_UF_FORCE follow=$HOOK_FOLLOW_TAGS"
 fi
 
 if echo "$HOOK_SUB" | grep -q '"decision":"deny"' && echo "$HOOK_RUST" | grep -q '"decision":"deny"' && echo "$HOOK_SAFE" | grep -q '"decision":"allow"'; then
