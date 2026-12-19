@@ -80,7 +80,7 @@ Explicitly bound the feature scope to prevent scope creep:
 ## 7. Traceability & Verification
 - **Target Test Suite**: `scripts/test-skills.ps1` / `scripts/test-skills.sh`, `scripts/lint-docs.ps1` / `scripts/lint-docs.sh`, `scripts/run-evals.ps1` / `scripts/run-evals.sh`
 - **Test Types**: Deterministic script tests (temp repo fixtures for missing/unregistered `docs/ROADMAP.md` and auto-init), skill contract assertions, eval cases
-- **Associated Commits / PRs**: Pending implementation
+- **Associated Commits / PRs**: `29699e1`, `86b40d7`, `43ea42c`, `4352cd8`
 
 ---
 

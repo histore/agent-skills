@@ -4,9 +4,9 @@
 ---
 id: FEAT-TOOL-005
 title: "Decoupled C/C++ and QML Support"
-phase: Phase 1
+phase: 1
 status: IMPLEMENTED # PROPOSED | APPROVED | IN_PROGRESS | IMPLEMENTED | VERIFIED | DEPRECATED
-target_release: "v0.1.0"
+target_release: "v0.8.1"
 scope: "TOOL" # e.g. AUTH, CORE, UI, API, STORAGE
 depends_on: [FEAT-TOOL-003, FEAT-TOOL-004]
 ---

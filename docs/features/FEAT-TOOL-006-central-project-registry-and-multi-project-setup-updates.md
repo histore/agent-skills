@@ -4,7 +4,7 @@
 ---
 id: FEAT-TOOL-006
 title: "Central Project Registry and Multi-Project Setup Updates"
-phase: Phase 1
+phase: 1
 status: IMPLEMENTED # PROPOSED | APPROVED | IN_PROGRESS | IMPLEMENTED | VERIFIED | DEPRECATED
 target_release: "v0.11.0"
 scope: "TOOL" # e.g. AUTH, CORE, UI, API, STORAGE

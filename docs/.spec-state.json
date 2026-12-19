@@ -42,10 +42,10 @@
                                                                       "hash":  "0f3436a5f6081324069040b8b347516c2c39104dda297df37c04710cfa7c8be0"
                                                                   },
     "docs/features/FEAT-TOOL-005-decoupled-c-c-and-qml-support.md":  {
-                                                                         "phase":  "Phase 1",
+                                                                         "phase":  "1",
                                                                          "status":  "IMPLEMENTED",
                                                                          "id":  "FEAT-TOOL-005",
-                                                                         "hash":  "6a3517dda8b150f5b7f807df9ec4f3be961b6255bc8aff91d1590c27140b2e47"
+                                                                         "hash":  "967912ac145f052f491390ce7d1cabf18a1b4c8a5b88ceb5d08de64caaa0dab2"
                                                                      },
     "docs/features/FEAT-GOV-001-governance-and-orchestration.md":  {
                                                                        "phase":  "0",
@@ -84,10 +84,10 @@
                                                                              "hash":  "567c69732c4f3f85c06b451f190d86d10cc69c2351db276cbb6681d23a5c19b3"
                                                                          },
     "docs/features/FEAT-TOOL-006-central-project-registry-and-multi-project-setup-updates.md":  {
-                                                                                                    "phase":  "Phase 1",
+                                                                                                    "phase":  "1",
                                                                                                     "status":  "IMPLEMENTED",
                                                                                                     "id":  "FEAT-TOOL-006",
-                                                                                                    "hash":  "712f00b761353cec979eebdcf9d096b2247bceeed1c9a661771d9f9315dd1e6b"
+                                                                                                    "hash":  "d0f2e54305bc2249dbbe487d7e3bbc9426c42468472ea84e7488ac6ba4bf1786"
                                                                                                 },
     "docs/features/FEAT-GOV-004-goal-driven-review-criteria-catalog-and-review-profiles.md":  {
                                                                                                   "phase":  "1",
@@ -105,7 +105,7 @@
                                                                                                            "phase":  "1",
                                                                                                            "status":  "IMPLEMENTED",
                                                                                                            "id":  "FEAT-GOV-006",
-                                                                                                           "hash":  "8d438c7aa77118c79afc55f344d03d5476775cb7271401530fd4ccbe001005e2"
+                                                                                                           "hash":  "30d7dbc7b7d784fe79a91940244c03b12f8661b2914e909724f55248a7596404"
                                                                                                        },
     "docs/features/FEAT-CLI-004-agy-1-6-0-app-2-40-and-copilot-cli-1-0-128-capabilities-alignment.md":  {
                                                                                                             "phase":  "1",
