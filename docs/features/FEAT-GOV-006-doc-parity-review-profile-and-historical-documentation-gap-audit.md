@@ -6,7 +6,7 @@ id: FEAT-GOV-006
 title: "Doc-Parity Review Profile and Historical Documentation Gap Audit"
 phase: 1
 status: IMPLEMENTED # PROPOSED | APPROVED | IN_PROGRESS | IMPLEMENTED | VERIFIED | DEPRECATED
-target_release: "v0.22.0"
+target_release: "v0.21.0"
 scope: "GOV" # e.g. AUTH, CORE, UI, API, STORAGE
 depends_on: [FEAT-GOV-003, FEAT-GOV-004]
 source_concept: "../concepts/archive/CONCEPT-GOV-005-doc-parity-review-profile-and-historical-documentation-gap-audit.md"
