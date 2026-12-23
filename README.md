@@ -95,7 +95,7 @@ For new features, architectural changes, and non-trivial enhancements, `agent-sk
    - **Track A (`concept > req > impl`, Default for Standard/Complex Features)**: Distill the approved concept into an isolated `FEAT-*.md` specification with Given-When-Then acceptance criteria, register it in `docs/ROADMAP.md`, and archive the draft to `docs/concepts/archive/` (`-ArchiveConcept`).
    - **Track B (`concept > impl`, Fast-Track Prototypes)**: Archive the approved draft immediately and proceed directly to implementation without creating a `FEAT-*.md`.
 3. **Stage 3 — Implementation (`impl`)**:
-   Hand the single target `FEAT-*.md` (or archived Track B concept) to `ask-control` (or GitHub Copilot). Downstream implementation roles (`Architekt`, `Developer`, `Verifikation`) read **only** that single spec—never old concept drafts—and execute Inner-Loop TDD, Stage-1 Fast-Gate (`run-fast-gate`), Stage-2 review, and atomic Git commit (`prepare-commit`).
+   Hand the single target `FEAT-*.md` (or archived Track B concept) to `ask-control` (or GitHub Copilot). Downstream implementation roles (`Architect`, `Developer`, `Verification`) read **only** that single spec—never old concept drafts—and execute Inner-Loop TDD, Stage-1 Fast-Gate (`run-fast-gate`), Stage-2 review, and atomic Git commit (`prepare-commit`).
 
 For copy-paste prompt patterns across Google Antigravity and GitHub Copilot, see [COMMON_WORKFLOWS.md](COMMON_WORKFLOWS.md#5-concept-ideation-refinement--distillation).
 
@@ -109,7 +109,7 @@ This repository supports cross-platform execution across **Google Antigravity**,
 
 ### Execution Strategy & Modes
 1. **Compound Phased Execution (Default & Recommended)**:
-   - The primary agent executes role phases sequentially within a single persistent session (Control -> Requirement -> Architekt -> Developer -> Verifikation).
+   - The primary agent executes role phases sequentially within a single persistent session (Control -> Requirement -> Architect -> Developer -> Verification).
    - **KV-Cache Continuity**: Retaining the conversation history unlocks 75–90% prompt caching discounts across turns, dramatically slashing latency and token expenditure.
    - **Calibrated Thinking Budgets**: Inner-Loop implementation and test execution clamp reasoning budgets to `minimal` (`ECO` / Flash Split-Phase) because compiler diagnostics and test suites act as deterministic ground truth.
    - **Terminal Hygiene**: Scripts and testrunners run quietly (`dotnet test --verbosity quiet`, `cargo test -q`, PowerShell `-NoProfile`) to eliminate terminal spam.
@@ -343,7 +343,7 @@ Enables all 6 capability packs, model tier mappings, and the `ask-control` orche
 
 ### GitHub Copilot (VS Code & CLI — `.agents`)
 
-GitHub Copilot defaults to **Compound Phased Execution** (`Control` -> `Developer` -> `Verifikation` -> `CommitManager`) for KV-cache efficiency, while Copilot CLI also supports native `/plan`, `/autopilot`, `/fleet` subagents, `Explore`/`Task` built-ins, custom agents (`/agent` via `.github/agents/*.agent.md`), `/delegate` (`&`, `/resume`), `/compact`, path-specific `.github/instructions/*.instructions.md`, and deterministic `preToolUse` hooks (`.github/hooks/`). It integrates strictly via **`.agents`** at both user level (`~/.agents`) and project level (`./.agents`).
+GitHub Copilot defaults to **Compound Phased Execution** (`Control` -> `Developer` -> `Verification` -> `CommitManager`) for KV-cache efficiency, while Copilot CLI also supports native `/plan`, `/autopilot`, `/fleet` subagents, `Explore`/`Task` built-ins, custom agents (`/agent` via `.github/agents/*.agent.md`), `/delegate` (`&`, `/resume`), `/compact`, path-specific `.github/instructions/*.instructions.md`, and deterministic `preToolUse` hooks (`.github/hooks/`). It integrates strictly via **`.agents`** at both user level (`~/.agents`) and project level (`./.agents`).
 
 > [!TIP]
 > **Copilot Efficiency, Path-Specific Rules & Avoiding Double Injection**:

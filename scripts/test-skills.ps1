@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Automated validator and test suite for agent-skills repository.
 .DESCRIPTION
@@ -2495,6 +2495,158 @@ Actors and value defined; rejects `TBD` or `<placeholder>` in prose when quoted.
     $lintDocs68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\lint-docs.ps1") -RepoRoot $tempGov68 -JsonOutput 2>$null | Out-String) | ConvertFrom-Json
     $rmTableOk68 = ($rmFinal68 -notmatch '\$Id|\$Scope|\$TargetRelease') -and ($rmFeatIdx68 -gt 0) -and ($rmSummaryIdx68 -gt $rmFeatIdx68) -and ($rmFinal68 -match '\[features/FEAT-OK-001-ready-feature\.md\]\(features/FEAT-OK-001-ready-feature\.md\)') -and ($null -ne $lintDocs68 -and $lintDocs68.status -eq "pass")
     Assert-Condition $rmTableOk68 "inspect-feature-specs.ps1 -New expands ROADMAP variables, inserts inside table, and preserves valid relative links" "rmFinal68=$rmFinal68"
+
+    # 3f. Hardened concept readiness checks (broken link, abs path, <7 checklist items, ARCHIVED, Open Points, FEAT-GOV-XXX)
+    $hardBadConcept68 = @'
+# Concept: Hardened Blocked
+```yaml
+---
+id: CONCEPT-HARD-001
+title: "Hardened Blocked Concept"
+status: ARCHIVED
+scope: "GOV"
+target_feature: "FEAT-GOV-XXX"
+author: "User / Agent"
+created: "2026-12-23"
+---
+```
+## 1. Problem Statement & Motivation
+See [missing](../other/missing.md) and [abs](C:\temp\file.md). Still TO CLARIFY.
+### Non-Goals / Out of Scope
+- Excluded.
+## 5. Open Points
+- [ ] Unresolved open point
+### Pre-Distillation Readiness Checklist
+- [x] **1. Actors & User Story**: Done
+'@
+    [System.IO.File]::WriteAllText((Join-Path $tempGov68 "docs\concepts\drafts\CONCEPT-HARD-001-blocked.md"), ($hardBadConcept68 -replace "`r?`n", "`r`n"), $utf8NoBom68)
+    $hardBadRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -CheckConceptReadiness -ConceptId "CONCEPT-HARD-001" -JsonOutput 2>$null | Out-String)
+    $hardBadExit68 = $LASTEXITCODE
+    $hardBadObj68 = $hardBadRaw68 | ConvertFrom-Json
+    $hardBadIssuesStr68 = ($hardBadObj68.issues -join ' | ')
+    $hardBadOk68 = ($hardBadExit68 -eq 1 -and $hardBadObj68.status -eq "blocked" -and $hardBadObj68.open_questions_count -ge 1 -and $hardBadObj68.broken_links_count -ge 1 -and $hardBadObj68.absolute_violations_count -ge 1 -and $hardBadIssuesStr68 -match 'ARCHIVED' -and $hardBadIssuesStr68 -match 'all 7 dimensions')
+    Assert-Condition $hardBadOk68 "inspect-feature-specs.ps1 -CheckConceptReadiness catches ARCHIVED, <7 items, Open Points, FEAT-*-XXX, broken/abs links" "exit=$hardBadExit68 issues=$hardBadIssuesStr68"
+
+    # 3g. -ArchiveConcept rewrites drafts/ -> archive/ links inside docs/features/*.md
+    $archRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -ArchiveConcept "CONCEPT-OK-001" -JsonOutput 2>$null | Out-String)
+    $archExit68 = $LASTEXITCODE
+    $archObj68 = $archRaw68 | ConvertFrom-Json
+    $featOkTxt68 = Get-Content -Path (Join-Path $tempGov68 "docs\features\FEAT-OK-001-ready-feature.md") -Raw -Encoding UTF8
+    $archRewriteOk68 = ($archExit68 -eq 0 -and $archObj68.status -eq "archived" -and $featOkTxt68 -match '\.\./concepts/archive/CONCEPT-OK-001-ready\.md' -and $featOkTxt68 -notmatch '\.\./concepts/drafts/CONCEPT-OK-001-ready\.md')
+    Assert-Condition $archRewriteOk68 "inspect-feature-specs.ps1 -ArchiveConcept automatically rewrites draft->archive links in FEAT-*.md" "exit=$archExit68 updated=$($archObj68.updated_links_files -join ',')"
+
+    # 3h. -ValidateFeature blocks incomplete/inconsistent FEAT-*.md and passes on clean complete FEAT-*.md
+    $badFeat68 = @'
+# Feature Specification: Bad Feature
+```yaml
+---
+id: FEAT-BADVAL-001
+title: "Bad Feature"
+phase: 1
+status: PROPOSED
+target_release: "v0.1.0"
+scope: "GOV"
+depends_on: ["FEAT-DOES-NOT-EXIST"]
+---
+```
+## 1. Executive Summary
+Incomplete with TBD and [broken](../missing/doc.md) and [abs](file:///tmp/x.md).
+## 5. Open Questions
+- [ ] **Q-1**: Still open
+'@
+    [System.IO.File]::WriteAllText((Join-Path $tempGov68 "docs\features\FEAT-BADVAL-001-bad.md"), ($badFeat68 -replace "`r?`n", "`r`n"), $utf8NoBom68)
+    $valBadRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -ValidateFeature -Id "FEAT-BADVAL-001" -JsonOutput 2>$null | Out-String)
+    $valBadExit68 = $LASTEXITCODE
+    $valBadObj68 = $valBadRaw68 | ConvertFrom-Json
+
+    $goodFeat68 = @'
+# Feature Specification: Clean Feature
+```yaml
+---
+id: FEAT-CLEAN-001
+title: "Clean Feature"
+phase: 1
+status: PROPOSED
+target_release: "v0.1.0"
+scope: "GOV"
+depends_on: ["FEAT-OK-001"]
+---
+```
+> **Parent Hub / Index**: [ROADMAP.md](../ROADMAP.md)  
+> **Source Concept**: [CONCEPT-OK-001-ready.md](../concepts/archive/CONCEPT-OK-001-ready.md)
+
+## 1. Executive Summary & Objective
+Fully specified clean feature with zero open points.
+
+## 2. User Story
+> **As a** developer, **I want** validated specs, **so that** implementation proceeds without guessing.
+
+## 3. Acceptance Criteria (Given-When-Then)
+- [ ] **AC-1**: **Given** a clean feature spec, **When** validated, **Then** it returns ready with exit 0.
+
+## 4. Non-Goals / Out of Scope
+- No external integrations.
+
+## 5. Architecture & Technical Constraints
+- Target Module: Governance scripts.
+
+## 7. Traceability & Verification
+- Target Test Suite: `scripts/test-skills.ps1`
+'@
+    [System.IO.File]::WriteAllText((Join-Path $tempGov68 "docs\features\FEAT-CLEAN-001-clean.md"), ($goodFeat68 -replace "`r?`n", "`r`n"), $utf8NoBom68)
+    Add-Content -Path (Join-Path $tempGov68 "docs\ROADMAP.md") -Value '| Phase 1 | `FEAT-CLEAN-001` | Clean Feature | PROPOSED | `GOV` | [features/FEAT-CLEAN-001-clean.md](features/FEAT-CLEAN-001-clean.md) | `v0.1.0` |'
+    $valGoodRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -ValidateFeature -Id "FEAT-CLEAN-001" -JsonOutput 2>$null | Out-String)
+    $valGoodExit68 = $LASTEXITCODE
+    $valGoodObj68 = $valGoodRaw68 | ConvertFrom-Json
+
+    $valFeatOk68 = ($valBadExit68 -eq 1 -and $valBadObj68.status -eq "blocked" -and $valBadObj68.open_questions_count -ge 1 -and $valBadObj68.placeholder_count -ge 1 -and $valBadObj68.broken_links_count -ge 1 -and $valBadObj68.absolute_violations_count -ge 1 -and $valBadObj68.broken_depends_count -ge 1 -and $valGoodExit68 -eq 0 -and $valGoodObj68.status -eq "ready")
+    Assert-Condition $valFeatOk68 "inspect-feature-specs.ps1 -ValidateFeature enforces completeness, zero open points/placeholders, valid links and depends_on" "badExit=$valBadExit68 badStatus=$($valBadObj68.status) deps=$($valBadObj68.broken_depends_count) goodExit=$valGoodExit68 goodIssues=$($valGoodObj68.issues -join '; ')"
+
+    # 3i. Multiline depends_on (broken ref caught) and multiline AC-1 Given-When-Then (passes)
+    $mlFeat68 = @'
+# Feature Specification: Multiline Feature
+```yaml
+---
+id: FEAT-ML-001
+title: "Multiline Feature"
+phase: 1
+status: PROPOSED
+target_release: "v0.1.0"
+scope: "GOV"
+depends_on:
+  - FEAT-OK-001
+  - FEAT-MISSING-ML
+---
+```
+## 1. Executive Summary
+Tests multiline YAML depends_on and multiline AC parsing.
+
+## 2. User Story
+> **As a** developer, **I want** multiline specs parsed accurately, **so that** valid ACs pass and broken dependencies fail.
+
+## 3. Acceptance Criteria
+- [ ] **AC-1**: Multiline behavior
+  - **Given** a multiline AC block
+  - **When** validation executes
+  - **Then** the AC is accepted as concrete.
+
+## 4. Non-Goals / Out of Scope
+- None.
+
+## 5. Architecture & Technical Constraints
+- Target Module: Governance scripts.
+
+## 6. Traceability & Verification
+- Target Test Suite: `scripts/test-skills.ps1`
+'@
+    [System.IO.File]::WriteAllText((Join-Path $tempGov68 "docs\features\FEAT-ML-001-ml.md"), ($mlFeat68 -replace "`r?`n", "`r`n"), $utf8NoBom68)
+    Add-Content -Path (Join-Path $tempGov68 "docs\ROADMAP.md") -Value '| Phase 1 | `FEAT-ML-001` | Multiline Feature | PROPOSED | `GOV` | [features/FEAT-ML-001-ml.md](features/FEAT-ML-001-ml.md) | `v0.1.0` |'
+    $mlRaw68 = (& $psExe -NoProfile -ExecutionPolicy Bypass -File $specScript68 -RepoRoot $tempGov68 -ValidateFeature -Id "FEAT-ML-001" -JsonOutput 2>$null | Out-String)
+    $mlExit68 = $LASTEXITCODE
+    $mlObj68 = $mlRaw68 | ConvertFrom-Json
+    $mlIssues68 = ($mlObj68.issues -join ' | ')
+    $mlOk68 = ($mlExit68 -eq 1 -and $mlObj68.broken_depends_count -eq 1 -and $mlIssues68 -match 'FEAT-MISSING-ML' -and $mlIssues68 -notmatch 'No concrete Given-When-Then')
+    Assert-Condition $mlOk68 "inspect-feature-specs.ps1 -ValidateFeature handles multiline depends_on and multiline AC blocks" "exit=$mlExit68 deps=$($mlObj68.broken_depends_count) issues=$mlIssues68"
 } finally {
     $ErrorActionPreference = $prevEap68
     if (Test-Path $tempGov68) { Remove-Item -LiteralPath $tempGov68 -Recurse -Force -ErrorAction SilentlyContinue }

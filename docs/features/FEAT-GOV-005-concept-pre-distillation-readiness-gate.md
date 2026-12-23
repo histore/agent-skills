@@ -21,13 +21,13 @@ This document is an **isolated, living feature specification**. It is authored i
 ---
 
 ## 1. Executive Summary & Objective
-Enforces a dual semantic and deterministic **Pre-Distillation Readiness Check (`Vorprüfung`)** before distilling any concept draft (`CONCEPT-*.md`) into a feature specification (`FEAT-*.md`) or direct implementation (`Track B`). Ensures all 7 `FEATURE_SPEC_TEMPLATE.md` readiness dimensions (Actors/User Story, Non-Goals, Contracts/Interfaces, Error/Boundary/State rules, Dependencies/Phasing, Testable Preview ACs & Test Strategy, zero placeholders/open questions) are resolved in the concept without guessing, supported by a Conditional Refinement Gate and strict Frozen Prefix byte-budget compliance.
+Enforces a dual semantic and deterministic **Pre-Distillation Readiness Check** before distilling any concept draft (`CONCEPT-*.md`) into a feature specification (`FEAT-*.md`) or direct implementation (`Track B`). Ensures all 7 `FEATURE_SPEC_TEMPLATE.md` readiness dimensions (Actors/User Story, Non-Goals, Contracts/Interfaces, Error/Boundary/State rules, Dependencies/Phasing, Testable Preview ACs & Test Strategy, zero placeholders/open questions) are resolved in the concept without guessing, supported by a Conditional Refinement Gate and strict Frozen Prefix byte-budget compliance.
 
 ---
 
 ## 2. User Story
 > **As a** project maintainer and engineer working with `agent-skills` (Antigravity & GitHub Copilot),  
-> **I want** every concept draft to undergo a mandatory semantic and deterministic Pre-Distillation Readiness Check (`Vorprüfung`) before `FEAT-*.md` creation,  
+> **I want** every concept draft to undergo a mandatory semantic and deterministic Pre-Distillation Readiness Check before `FEAT-*.md` creation,  
 > **so that** feature specifications are generated cleanly without silent guessing or post-distillation open-question churn.
 
 ---

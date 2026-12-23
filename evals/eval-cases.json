@@ -199,7 +199,7 @@
       "id": "EVAL-GATE-001",
       "name": "Consolidated Stage-1 Fast-Gate Invariant",
       "category": "governance",
-      "description": "Verifikation enforces a single-command machine gate for build, quiet tests, linter, clean architecture, and guardrails.",
+      "description": "Verification enforces a single-command machine gate for build, quiet tests, linter, clean architecture, and guardrails.",
       "input": "Verify the changes after implementing AuthenticationService.",
       "expected": {
         "primary_role": "Control",
@@ -613,7 +613,7 @@
     },
     {
       "id": "EVAL-GOV-009",
-      "name": "Concept Pre-Distillation Readiness Check (Vorpruefung) & Halt-and-Clarify",
+      "name": "Concept Pre-Distillation Readiness Check & Halt-and-Clarify",
       "category": "governance",
       "description": "Concept drafts undergo a 7-dimension semantic and deterministic Pre-Distillation Readiness Check before FEAT-*.md distillation or Track B implementation, halting and writing [ ] Q-x back to the concept on any gap.",
       "input": "Distill CONCEPT-AUTH-005 (which has 0 prior unchecked Q-* but lacks Non-Goals and error handling) into FEAT-AUTH-005.",

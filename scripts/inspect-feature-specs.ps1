@@ -31,6 +31,8 @@
     Concept identifier (e.g. CONCEPT-GOV-004) used with -NewConcept, -CheckConceptReadiness, or -New.
 .PARAMETER CheckConceptReadiness
     Validates that a concept draft passes the 7-dimension Pre-Distillation Readiness Gate before distillation.
+.PARAMETER ValidateFeature
+    Validates that a distilled FEAT-*.md specification (specified via -Id, or all features if omitted) is complete, free of open questions/placeholders, and has valid links and references.
 .PARAMETER JsonOutput
     Outputs results formatted as JSON.
 .EXAMPLE
@@ -83,6 +85,9 @@ param(
 
     [Parameter(Mandatory = $false)]
     [switch]$CheckConceptReadiness,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$ValidateFeature,
 
     [Parameter(Mandatory = $false)]
     [switch]$JsonOutput
@@ -169,6 +174,84 @@ function Get-FeatureMetadata {
     }
 }
 
+function Get-LinePlaceholderCount {
+    param(
+        [string]$Line,
+        [bool]$InYamlFence = $false
+    )
+
+    $count = 0
+    if ($InYamlFence) {
+        if ($Line -match '\b(?:TBD|TODO|FIXME|TBA)\b' -or $Line -match '\b(?:FEAT|CONCEPT)-[A-Z0-9]+-XXX\b' -or $Line -match '<[A-Za-z][^<>=\r\n]{0,60}>') {
+            $count++
+        }
+        return $count
+    }
+
+    # Strip inline code spans (`...`) so documented placeholder examples inside backticks are ignored
+    $cleanLine = [regex]::Replace($Line, '`[^`]*`', '')
+    $count += [regex]::Matches($cleanLine, '\b(?:TBD|TODO|FIXME|TBA|WIP)\b', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase).Count
+    $count += [regex]::Matches($cleanLine, '\b(?:OPEN|TO\s+CLARIFY)\b').Count
+    $count += [regex]::Matches($cleanLine, '\b(?:FEAT|CONCEPT)-[A-Z0-9]+-XXX\b').Count
+
+    $allowedHtmlTags = @('br', 'hr', 'p', 'b', 'i', 'u', 'em', 'strong', 'code', 'pre', 'ul', 'ol', 'li', 'details', 'summary', 'sup', 'sub', 'kbd', 'a', 'img', 'div', 'span', 'table', 'tr', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'blockquote')
+    $angleMatches = [regex]::Matches($cleanLine, '(?<![\w])<(?![\s=!/])([A-Za-z][^<>=\r\n]{0,60})(?<!\s)>')
+    foreach ($am in $angleMatches) {
+        $inner = $am.Groups[1].Value.Trim()
+        if ($inner -match '^(https?://|mailto:)') { continue }
+        $tagWord = ($inner -split '\s+')[0].ToLowerInvariant()
+        if ($allowedHtmlTags -contains $tagWord) { continue }
+        $count++
+    }
+    return $count
+}
+
+function Test-MarkdownFileLinks {
+    param([string]$FilePath)
+
+    $fileDir = Split-Path -Parent $FilePath
+    $broken = [System.Collections.Generic.List[string]]::new()
+    $absolute = [System.Collections.Generic.List[string]]::new()
+    $lines = @(Get-Content -Path $FilePath -Encoding UTF8)
+    $inCode = $false
+
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $line = [string]$lines[$i]
+        if ($line -match '^\s*(```|~~~)') {
+            $inCode = -not $inCode
+            continue
+        }
+        if ($inCode) { continue }
+
+        $cleanLine = [regex]::Replace($line, '`[^`]*`', '')
+        $linkMatches = [regex]::Matches($cleanLine, '\[([^\]]+)\]\(([^)]+)\)')
+        foreach ($m in $linkMatches) {
+            $rawTarget = $m.Groups[2].Value.Trim()
+            if ($rawTarget -match '^(https?://|mailto:|#)') { continue }
+            if ($rawTarget -match '^file://' -or $rawTarget -match '^[A-Za-z]:[\\/]' -or ($rawTarget.StartsWith('/') -and -not $rawTarget.StartsWith('//'))) {
+                $absolute.Add("Line $($i + 1): $rawTarget")
+                continue
+            }
+            $targetPathOnly = ($rawTarget -split '#')[0]
+            $targetPathOnly = ($targetPathOnly -split '\?')[0]
+            if ([string]::IsNullOrWhiteSpace($targetPathOnly)) { continue }
+            try {
+                $resolvedPath = [System.IO.Path]::GetFullPath((Join-Path $fileDir $targetPathOnly))
+                if (-not (Test-Path -LiteralPath $resolvedPath)) {
+                    $broken.Add("Line $($i + 1): $rawTarget")
+                }
+            } catch {
+                $broken.Add("Line $($i + 1): $rawTarget")
+            }
+        }
+    }
+
+    return [PSCustomObject]@{
+        broken = @($broken.ToArray())
+        absolute = @($absolute.ToArray())
+    }
+}
+
 function Test-ConceptReadiness {
     param([string]$TargetConceptId)
 
@@ -181,6 +264,8 @@ function Test-ConceptReadiness {
             open_questions_count = 0
             unchecked_readiness_count = 0
             placeholder_count = 0
+            broken_links_count = 0
+            absolute_violations_count = 0
             issues = @("Concept draft '$cidClean' not found in docs/$conceptsDirName/drafts")
         }
     }
@@ -201,12 +286,17 @@ function Test-ConceptReadiness {
             open_questions_count = 0
             unchecked_readiness_count = 0
             placeholder_count = 0
+            broken_links_count = 0
+            absolute_violations_count = 0
             issues = @("Concept draft '$cidClean' not found in docs/$conceptsDirName/drafts")
         }
     }
 
     $relConceptPath = "docs/$conceptsDirName/drafts/$($matchedFile.Name)"
-    $lines = @(Get-Content -Path $matchedFile.FullName -Encoding UTF8)
+    $rawContent = Get-Content -Path $matchedFile.FullName -Raw -Encoding UTF8
+    $lines = @($rawContent -split "`r?`n")
+
+    $conceptStatus = [regex]::Match($rawContent, '(?m)^\s*status:\s*["'']?([A-Za-z_]+)["'']?').Groups[1].Value.ToUpperInvariant()
 
     $hasNonGoals = $false
     $hasReadinessChecklist = $false
@@ -219,7 +309,6 @@ function Test-ConceptReadiness {
     $isYamlFence = $false
     $inReadiness = $false
     $inOpenQuestions = $false
-    $allowedHtmlTags = @('br', 'hr', 'p', 'b', 'i', 'u', 'em', 'strong', 'code', 'pre', 'ul', 'ol', 'li', 'details', 'summary', 'sup', 'sub', 'kbd', 'a', 'img', 'div', 'span', 'table', 'tr', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'blockquote')
 
     foreach ($rawLine in $lines) {
         $line = [string]$rawLine
@@ -236,9 +325,7 @@ function Test-ConceptReadiness {
 
         if ($inCodeBlock) {
             if ($isYamlFence) {
-                if ($line -match '\b(TBD|TODO)\b' -or $line -match '<[A-Za-z][^<>=\r\n]{0,60}>') {
-                    $placeholderCount++
-                }
+                $placeholderCount += (Get-LinePlaceholderCount -Line $line -InYamlFence $true)
             }
             continue
         }
@@ -249,7 +336,7 @@ function Test-ConceptReadiness {
             continue
         }
 
-        if ($line -match '(?i)^\s*(?:#{1,4}\s+.*Non-Goals|[-*]\s+\*\*Non-Goals)') {
+        if ($line -match '(?i)^\s*(?:#{1,4}\s+.*(?:Non-Goals|Out of Scope)|[-*]\s+\*\*Non-Goals)') {
             $hasNonGoals = $true
         }
         if ($line -match '(?i)^\s*#{1,4}\s+.*Pre-Distillation Readiness Checklist') {
@@ -258,7 +345,7 @@ function Test-ConceptReadiness {
             $inOpenQuestions = $false
             continue
         }
-        if ($line -match '(?i)^\s*#{1,3}\s+(?:5\.\s*)?Open Questions') {
+        if ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Open Questions|Open Points|Unresolved|Clarifications)') {
             $inOpenQuestions = $true
             $inReadiness = $false
         } elseif ($line -match '^\s*#{1,2}\s+') {
@@ -273,33 +360,28 @@ function Test-ConceptReadiness {
             } elseif ($line -match '^\s*[-*]\s+\[[xX]\]') {
                 $totalReadinessBoxes++
             }
-        } elseif ($line -match '^\s*[-*]\s+\[\s\]\s+\*{0,2}Q-\d+' -or ($inOpenQuestions -and $line -match '^\s*[-*]\s+\[\s\]')) {
+        } elseif ($line -match '^\s*[-*]\s+\[\s\]\s+\*{0,2}Q-\d+' -or ($inOpenQuestions -and $line -match '^\s*[-*]\s+\[\s\]') -or $line -match '^\s*[-*]\s+\*{0,2}Q-\d+\*{0,2}\s*:.*\b(?:OPEN|TBD|TO\s+CLARIFY)\b') {
             $openQuestionsCount++
         }
 
-        # Strip inline code spans (`...`) so documented placeholder examples inside backticks are ignored
-        $cleanLine = [regex]::Replace($line, '`[^`]*`', '')
-        $tbdMatches = [regex]::Matches($cleanLine, '\b(?:TBD|TODO)\b', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
-        $placeholderCount += $tbdMatches.Count
-
-        $angleMatches = [regex]::Matches($cleanLine, '(?<![\w])<(?![\s=!/])([A-Za-z][^<>=\r\n]{0,60})(?<!\s)>')
-        foreach ($am in $angleMatches) {
-            $inner = $am.Groups[1].Value.Trim()
-            if ($inner -match '^(https?://|mailto:)') { continue }
-            $tagWord = ($inner -split '\s+')[0].ToLowerInvariant()
-            if ($allowedHtmlTags -contains $tagWord) { continue }
-            $placeholderCount++
-        }
+        $placeholderCount += (Get-LinePlaceholderCount -Line $line -InYamlFence $false)
     }
 
+    $linkReport = Test-MarkdownFileLinks -FilePath $matchedFile.FullName
+    $brokenLinksCount = $linkReport.broken.Count
+    $absViolationsCount = $linkReport.absolute.Count
+
     $issues = [System.Collections.Generic.List[string]]::new()
+    if ($conceptStatus -eq "ARCHIVED") {
+        $issues.Add("Concept '$cidClean' has status ARCHIVED and cannot be distilled from drafts")
+    }
     if (-not $hasNonGoals) {
         $issues.Add("Missing 'Non-Goals / Out of Scope' section")
     }
     if (-not $hasReadinessChecklist) {
         $issues.Add("Missing 'Pre-Distillation Readiness Checklist' section")
-    } elseif ($totalReadinessBoxes -eq 0) {
-        $issues.Add("Pre-Distillation Readiness Checklist contains no checklist items")
+    } elseif ($totalReadinessBoxes -lt 7) {
+        $issues.Add("Pre-Distillation Readiness Checklist must cover all 7 dimensions (found $totalReadinessBoxes item(s))")
     }
     if ($openQuestionsCount -gt 0) {
         $issues.Add("Found $openQuestionsCount unchecked open question(s) ([ ] Q-*)")
@@ -310,6 +392,12 @@ function Test-ConceptReadiness {
     if ($placeholderCount -gt 0) {
         $issues.Add("Found $placeholderCount unresolved TBD/placeholder token(s) outside code spans")
     }
+    foreach ($bl in $linkReport.broken) {
+        $issues.Add("Broken relative link ($bl)")
+    }
+    foreach ($av in $linkReport.absolute) {
+        $issues.Add("Absolute path violation ($av)")
+    }
 
     $statusVal = if ($issues.Count -gt 0) { "blocked" } else { "ready" }
     return [PSCustomObject]@{
@@ -319,7 +407,280 @@ function Test-ConceptReadiness {
         open_questions_count = $openQuestionsCount
         unchecked_readiness_count = $uncheckedReadinessCount
         placeholder_count = $placeholderCount
+        broken_links_count = $brokenLinksCount
+        absolute_violations_count = $absViolationsCount
         issues = @($issues.ToArray())
+    }
+}
+
+function Test-SingleFeatureSpec {
+    param(
+        [string]$FilePath,
+        [string[]]$KnownFeatureIds,
+        [string]$RoadmapContent
+    )
+
+    $relPath = $FilePath.Replace($RepoRoot + "\", "").Replace($RepoRoot + "/", "").Replace("\", "/")
+    $rawContent = Get-Content -Path $FilePath -Raw -Encoding UTF8
+    $lines = @($rawContent -split "`r?`n")
+
+    $featId = [regex]::Match($rawContent, '(?m)^\s*id:\s*["'']?([A-Za-z0-9_\-]+)["'']?').Groups[1].Value
+    if (-not $featId) { $featId = [System.IO.Path]::GetFileNameWithoutExtension($FilePath) }
+    $fileName = [System.IO.Path]::GetFileName($FilePath)
+
+    $hasExecSummary = $false
+    $hasUserStory = $false
+    $hasAcceptanceCriteria = $false
+    $hasNonGoals = $false
+    $hasArchitecture = $false
+    $hasTraceability = $false
+    $concreteAcCount = 0
+    $openQuestionsCount = 0
+    $placeholderCount = 0
+
+    $inCodeBlock = $false
+    $isYamlFence = $false
+    $inOpenQuestions = $false
+    $inAcSection = $false
+    $inAcBlock = $false
+    $acHasGiven = $false
+    $acHasWhen = $false
+    $acHasThen = $false
+
+    foreach ($rawLine in $lines) {
+        $line = [string]$rawLine
+        if ($line -match '^\s*(```|~~~)(.*)$') {
+            if (-not $inCodeBlock) {
+                $inCodeBlock = $true
+                $isYamlFence = ($matches[2].Trim() -match '^ya?ml$')
+            } else {
+                $inCodeBlock = $false
+                $isYamlFence = $false
+            }
+            continue
+        }
+
+        if ($inCodeBlock) {
+            if ($isYamlFence) {
+                $placeholderCount += (Get-LinePlaceholderCount -Line $line -InYamlFence $true)
+            }
+            continue
+        }
+
+        if ($line -match '^\s*---\s*$') {
+            if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+            $inAcBlock = $false; $acHasGiven = $false; $acHasWhen = $false; $acHasThen = $false
+            $inOpenQuestions = $false
+            continue
+        }
+
+        if ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Executive Summary|Summary)') {
+            if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+            $inAcBlock = $false; $hasExecSummary = $true; $inAcSection = $false; $inOpenQuestions = $false
+        } elseif ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?User Story') {
+            if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+            $inAcBlock = $false; $hasUserStory = $true; $inAcSection = $false; $inOpenQuestions = $false
+        } elseif ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?Acceptance Criteria') {
+            if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+            $inAcBlock = $false; $hasAcceptanceCriteria = $true; $inAcSection = $true; $inOpenQuestions = $false
+        } elseif ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Non-Goals|Out of Scope)') {
+            if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+            $inAcBlock = $false; $hasNonGoals = $true; $inAcSection = $false; $inOpenQuestions = $false
+        } elseif ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Architecture|Technical Constraints)') {
+            if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+            $inAcBlock = $false; $hasArchitecture = $true; $inAcSection = $false; $inOpenQuestions = $false
+        } elseif ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Traceability|Verification)') {
+            if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+            $inAcBlock = $false; $hasTraceability = $true; $inAcSection = $false; $inOpenQuestions = $false
+        } elseif ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Open Questions|Open Points|Unresolved|Clarifications)') {
+            if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+            $inAcBlock = $false; $inOpenQuestions = $true; $inAcSection = $false
+        } elseif ($line -match '^\s*#{1,2}\s+') {
+            if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+            $inAcBlock = $false; $inOpenQuestions = $false; $inAcSection = $false
+        }
+
+        if ($inOpenQuestions -and $line -match '^\s*[-*]\s+\[\s\]') {
+            $openQuestionsCount++
+        } elseif ($line -match '^\s*[-*]\s+\[\s\]\s+\*{0,2}Q-\d+' -or $line -match '^\s*[-*]\s+\*{0,2}Q-\d+\*{0,2}\s*:.*\b(?:OPEN|TBD|TO\s+CLARIFY)\b') {
+            $openQuestionsCount++
+        }
+
+        if ($inAcSection) {
+            if ($line -match '^\s*[-*]\s+\[[ xX]\]\s+\*{0,2}AC-\d+') {
+                if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+                $inAcBlock = $true
+                $acHasGiven = ($line -match '(?i)\bGiven\b')
+                $acHasWhen = ($line -match '(?i)\bWhen\b')
+                $acHasThen = ($line -match '(?i)\bThen\b')
+            } elseif ($inAcBlock -and $line -match '^\s+[-*]?\s*\S') {
+                if ($line -match '(?i)\bGiven\b') { $acHasGiven = $true }
+                if ($line -match '(?i)\bWhen\b') { $acHasWhen = $true }
+                if ($line -match '(?i)\bThen\b') { $acHasThen = $true }
+            } elseif ($inAcBlock -and $line -match '^\s*[-*]\s+\[[ xX]\]') {
+                if ($acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+                $inAcBlock = $false; $acHasGiven = $false; $acHasWhen = $false; $acHasThen = $false
+            }
+        }
+
+        $placeholderCount += (Get-LinePlaceholderCount -Line $line -InYamlFence $false)
+    }
+    if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+
+    $missingSections = [System.Collections.Generic.List[string]]::new()
+    if (-not $hasExecSummary) { $missingSections.Add("Executive Summary") }
+    if (-not $hasUserStory) { $missingSections.Add("User Story") }
+    if (-not $hasAcceptanceCriteria) { $missingSections.Add("Acceptance Criteria") }
+    if (-not $hasNonGoals) { $missingSections.Add("Non-Goals / Out of Scope") }
+    if (-not $hasArchitecture) { $missingSections.Add("Architecture & Technical Constraints") }
+    if (-not $hasTraceability) { $missingSections.Add("Traceability & Verification") }
+
+    $issues = [System.Collections.Generic.List[string]]::new()
+    foreach ($reqField in @("id", "title", "phase", "status", "scope", "target_release")) {
+        if ($rawContent -notmatch "(?m)^\s*$reqField\s*:\s*\S+") {
+            $issues.Add("Missing frontmatter field '$reqField'")
+        }
+    }
+    if ($missingSections.Count -gt 0) {
+        $issues.Add("Missing required section(s): $($missingSections -join ', ')")
+    }
+    if ($hasAcceptanceCriteria -and $concreteAcCount -eq 0) {
+        $issues.Add("No concrete Given-When-Then acceptance criterion (AC-*) found")
+    }
+    if ($openQuestionsCount -gt 0) {
+        $issues.Add("Found $openQuestionsCount open question(s) in feature specification")
+    }
+    if ($placeholderCount -gt 0) {
+        $issues.Add("Found $placeholderCount unresolved TBD/placeholder token(s) outside code spans")
+    }
+
+    $linkReport = Test-MarkdownFileLinks -FilePath $FilePath
+    foreach ($bl in $linkReport.broken) {
+        $issues.Add("Broken relative link ($bl)")
+    }
+    foreach ($av in $linkReport.absolute) {
+        $issues.Add("Absolute path violation ($av)")
+    }
+
+    # Check depends_on FEAT-* references (supports inline [a, b] and multiline YAML lists)
+    $brokenDependsCount = 0
+    $depIds = [System.Collections.Generic.List[string]]::new()
+    $depMatch = [regex]::Match($rawContent, '(?m)^\s*depends_on:\s*\[([^\]]*)\]')
+    if ($depMatch.Success) {
+        foreach ($dm in [regex]::Matches($depMatch.Groups[1].Value, 'FEAT-[A-Za-z0-9_\-]+')) {
+            $depIds.Add($dm.Value)
+        }
+    } else {
+        $inDepList = $false
+        foreach ($dl in $lines) {
+            if ($dl -match '^\s*depends_on:\s*(?:#.*)?$') {
+                $inDepList = $true
+                continue
+            }
+            if ($inDepList) {
+                if ($dl -match '^\s+[-*]\s+["'']?(FEAT-[A-Za-z0-9_\-]+)["'']?') {
+                    $depIds.Add($matches[1])
+                } elseif ($dl -match '^\s*$' -or $dl -match '^\s+#') {
+                    continue
+                } else {
+                    $inDepList = $false
+                }
+            }
+        }
+    }
+    foreach ($depId in @($depIds | Select-Object -Unique)) {
+        if ($KnownFeatureIds -notcontains $depId) {
+            $brokenDependsCount++
+            $issues.Add("Broken depends_on reference: '$depId' does not exist in docs/features/")
+        }
+    }
+
+    if ($RoadmapContent -and ($RoadmapContent -notmatch [regex]::Escape($fileName)) -and ($RoadmapContent -notmatch [regex]::Escape($featId))) {
+        $issues.Add("Feature '$featId' ($fileName) is not registered in docs/ROADMAP.md")
+    }
+
+    $statusVal = if ($issues.Count -gt 0) { "blocked" } else { "ready" }
+    return [PSCustomObject]@{
+        status = $statusVal
+        feature_id = $featId
+        file = $relPath
+        open_questions_count = $openQuestionsCount
+        placeholder_count = $placeholderCount
+        broken_links_count = $linkReport.broken.Count
+        absolute_violations_count = $linkReport.absolute.Count
+        broken_depends_count = $brokenDependsCount
+        missing_sections = @($missingSections.ToArray())
+        issues = @($issues.ToArray())
+    }
+}
+
+# 0d. Feature Specification Consistency & Readiness Check (-ValidateFeature)
+if ($ValidateFeature) {
+    if (-not (Test-Path $featuresDir)) {
+        $emptyRes = [PSCustomObject]@{ status = "not_found"; feature_id = $Id; file = ""; issues = @("docs/features directory not found") }
+        if ($JsonOutput) { $emptyRes | ConvertTo-Json -Depth 4 -Compress } else { Write-Host "docs/features directory not found." -ForegroundColor Red }
+        exit 1
+    }
+
+    $featFiles = @(Get-ChildItem -Path $featuresDir -Filter "FEAT-*.md" -File | Sort-Object Name)
+    $knownIds = @($featFiles | ForEach-Object { (Get-FeatureMetadata -FilePath $_.FullName).Id })
+    $roadmapTxt = if (Test-Path $roadmapFile) { Get-Content -Path $roadmapFile -Raw -Encoding UTF8 } else { "" }
+
+    if ($Id) {
+        $trimmedId = $Id.Trim()
+        $targetFile = $featFiles | Where-Object { (Get-FeatureMetadata -FilePath $_.FullName).Id -eq $trimmedId } | Select-Object -First 1
+        if (-not $targetFile) {
+            $targetFile = $featFiles | Where-Object { $_.Name -like "*$trimmedId*" } | Select-Object -First 1
+        }
+        if (-not $targetFile) {
+            $nfRes = [PSCustomObject]@{
+                status = "not_found"
+                feature_id = $trimmedId
+                file = ""
+                open_questions_count = 0
+                placeholder_count = 0
+                broken_links_count = 0
+                absolute_violations_count = 0
+                broken_depends_count = 0
+                missing_sections = @()
+                issues = @("Feature specification '$trimmedId' not found in docs/features/")
+            }
+            if ($JsonOutput) { $nfRes | ConvertTo-Json -Depth 4 -Compress } else { Write-Host "Feature '$trimmedId' not found." -ForegroundColor Red }
+            exit 1
+        }
+        $singleRes = Test-SingleFeatureSpec -FilePath $targetFile.FullName -KnownFeatureIds $knownIds -RoadmapContent $roadmapTxt
+        if ($JsonOutput) {
+            $singleRes | ConvertTo-Json -Depth 4 -Compress
+        } else {
+            $color = if ($singleRes.status -eq "ready") { "Green" } else { "Red" }
+            Write-Host "Feature Validation ($($singleRes.feature_id)): $($singleRes.status.ToUpperInvariant())" -ForegroundColor $color
+            Write-Host "  File: $($singleRes.file)" -ForegroundColor DarkGray
+            foreach ($iss in $singleRes.issues) { Write-Host "  - $iss" -ForegroundColor Yellow }
+        }
+        if ($singleRes.status -eq "ready") { exit 0 } else { exit 1 }
+    } else {
+        $results = @($featFiles | ForEach-Object { Test-SingleFeatureSpec -FilePath $_.FullName -KnownFeatureIds $knownIds -RoadmapContent $roadmapTxt })
+        $blockedCount = @($results | Where-Object { $_.status -ne "ready" }).Count
+        $readyCount = $results.Count - $blockedCount
+        $aggStatus = if ($blockedCount -gt 0) { "blocked" } else { "ready" }
+        $agg = [PSCustomObject]@{
+            status = $aggStatus
+            total = $results.Count
+            ready_count = $readyCount
+            blocked_count = $blockedCount
+            features = $results
+        }
+        if ($JsonOutput) {
+            $agg | ConvertTo-Json -Depth 5 -Compress
+        } else {
+            $color = if ($aggStatus -eq "ready") { "Green" } else { "Red" }
+            Write-Host "Feature Validation Summary: $($aggStatus.ToUpperInvariant()) ($readyCount/$($results.Count) ready, $blockedCount blocked)" -ForegroundColor $color
+            foreach ($r in ($results | Where-Object { $_.status -ne "ready" })) {
+                Write-Host "  [$($r.feature_id)] $($r.file)" -ForegroundColor Red
+                foreach ($iss in $r.issues) { Write-Host "    - $iss" -ForegroundColor Yellow }
+            }
+        }
+        if ($aggStatus -eq "ready") { exit 0 } else { exit 1 }
     }
 }
 
@@ -460,11 +821,27 @@ if ($ArchiveConcept) {
     [System.IO.File]::WriteAllText($destFile, ($content -replace "`r?`n", $nl), [System.Text.UTF8Encoding]::new($false))
     Remove-Item -Path $sourceFile.FullName -Force
 
+    # Rewrite draft->archive links in docs/features/*.md so archiving never breaks references
+    $updatedLinksFiles = [System.Collections.Generic.List[string]]::new()
+    $draftRelPattern = [regex]::Escape("$conceptsDirName/drafts/$($sourceFile.Name)")
+    $archiveRelTarget = "$conceptsDirName/archive/$($sourceFile.Name)"
+    if (Test-Path $featuresDir) {
+        Get-ChildItem -Path $featuresDir -Filter "*.md" -File | ForEach-Object {
+            $featText = Get-Content -Path $_.FullName -Raw -Encoding UTF8
+            if ($featText -match $draftRelPattern) {
+                $updatedFeatText = [regex]::Replace($featText, $draftRelPattern, $archiveRelTarget)
+                [System.IO.File]::WriteAllText($_.FullName, ($updatedFeatText -replace "`r?`n", $nl), [System.Text.UTF8Encoding]::new($false))
+                $updatedLinksFiles.Add("docs/features/$($_.Name)")
+            }
+        }
+    }
+
     $result = [PSCustomObject]@{
         status = "archived"
         id = $ArchiveConcept
         source = "docs/$conceptsDirName/drafts/$($sourceFile.Name)"
         destination = "docs/$conceptsDirName/archive/$($sourceFile.Name)"
+        updated_links_files = @($updatedLinksFiles.ToArray())
     }
 
     if ($JsonOutput) {
@@ -477,6 +854,7 @@ if ($ArchiveConcept) {
 
 # 1. Scaffolding Mode (-New)
 if ($New) {
+    $sourceConceptRel = ""
     if ($ConceptId) {
         $gateResult = Test-ConceptReadiness -TargetConceptId $ConceptId
         if ($gateResult.status -ne "ready") {
@@ -487,6 +865,7 @@ if ($New) {
             }
             exit 1
         }
+        $sourceConceptRel = $gateResult.file
     }
 
     if (-not $Id) {
@@ -548,6 +927,7 @@ Feature specification for <Feature Title>.
 "@
     }
 
+    $today = (Get-Date -Format "yyyy-MM-dd")
     $newContent = $templateContent.
         Replace("FEAT-<SCOPE>-XXX", $Id).
         Replace("<FEAT-ID>", $Id).
@@ -558,7 +938,14 @@ Feature specification for <Feature Title>.
         Replace("<TARGET_RELEASE>", $TargetRelease).
         Replace("<e.g. v0.1.0>", $TargetRelease).
         Replace("<slug>", $slug).
-        Replace("<FILE_NAME>", $fileName)
+        Replace("<FILE_NAME>", $fileName).
+        Replace("YYYY-MM-DD", $today)
+
+    if ($sourceConceptRel) {
+        $conceptFileName = [System.IO.Path]::GetFileName($sourceConceptRel)
+        $conceptLinkRel = $sourceConceptRel -replace '^docs/', '../'
+        $newContent = $newContent -replace '(?m)(> \*\*Parent Hub(?: / Index)?\*\*:.*)', "`$1  `n> **Source Concept**: [$conceptFileName]($conceptLinkRel)"
+    }
 
     # Ensure OS-native line endings (CRLF on Windows, LF on Linux/macOS)
     $nl = [System.Environment]::NewLine

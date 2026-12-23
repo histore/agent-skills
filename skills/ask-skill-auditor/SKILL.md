@@ -106,7 +106,7 @@ Before proposing any change to the user, `SkillAuditor` must pass every candidat
 | :--- | :--- | :--- |
 | **Correctness (`[K]`)** | Fixes a reproducible bug, edge-case failure, `.ps1`/`.sh` mismatch, or contradiction. | Stylistic rewording of already accurate and unambiguous rules. |
 | **Efficiency (`[R]` / `[V]`)** | Saves $\ge 200\text{ B}$ in Frozen Prefix files without invariant loss, or eliminates a measurable subprocess/scan in scripts. | Micro-edits saving $< 50\text{ B}$ in non-prompt docs, or swapping equivalent synonyms back and forth. |
-| **Architecture** | Preserves the saturated `1 + 5` V2 capability pack structure (`ask-control` + 5 specialists). | Splitting internal phases (`Developer`, `Architekt`, `Verifikation`, `CommitManager`) into standalone skills or inventing speculative roles. |
+| **Architecture** | Preserves the saturated `1 + 5` V2 capability pack structure (`ask-control` + 5 specialists). | Splitting internal phases (`Developer`, `Architect`, `Verification`, `CommitManager`) into standalone skills or inventing speculative roles. |
 | **Testability** | Can be locked in deterministically via an assertion in `test-skills.ps1/.sh` or `run-evals.ps1/.sh`. | Subjective preference that would flip back on the next review. |
 
 ### Gate 3: The Convergence Stop Rule (`STATUS: CONVERGED`)

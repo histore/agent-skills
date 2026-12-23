@@ -13,7 +13,7 @@ All workflows leverage deterministic zero-token helper scripts ([`scripts/`](scr
 | **Customization Root** | **`_agents`** (`./_agents/` project, `~/_agents/` user, optional `.agent/hooks.json` / `~/.gemini/config/hooks.json`; AGY `v1.5.16+` also discovers `~/.agents/skills` where `~/.gemini` wins on collision) | **`.agents`** (`./.agents/` project, `~/.agents/` user, `.github/instructions/*.instructions.md`, `.github/agents/*.agent.md` with `reasoning-effort:`, optional `.github/hooks/` & Agent Plugins 1.1 portable hooks) |
 | **Execution Mode** | Compound Execution (default) + 4-tier orchestration (`invoke_subagent`, `/boost`, `/swarm`, `/teamwork`), `run_workflow`, `update_steps`, `agy agentview`, `agy server` (`/detach`, `--hub`), `/fork` worktrees, `--mode` (`accept-edits|auto|plan`), `--json-schema`, `--effort`, `usageIndicators`, BYOK Gemini API keys, `Orchestrator` Planner+Executor, `agy usage`, `agy /changelog --print` | Compound Execution (default) + native `/plan` (`Shift+Tab`), `/autopilot`, `Explore`/`Task`, `/agent`, `/fleet`, `/worktree`, `/fork worktree`, `/rewind`, `/delegate` (`&`), `/compact`, `--auto-tier`, Fusion (`--model fusion --fusion-tier`), `--reasoning-effort`, `--max-ai-credits`/`/limits`, `--usage-output-file`, `/review`, `/security-review`, `/rubber-duck` |
 | **Default Entry Point** | `/ask-control <task>` or automatic via `~/.gemini/GEMINI.md` | Start conversation directly; governed by `.github/copilot-instructions.md` (`/instructions` for scope, `/agent` for specialists) |
-| **Zero-Reload Invariant** | Core roles (`Developer`, `Verifikation`, `CommitManager`) are embedded (24 KB/file cap, 20k-token aggregate budget) | Core rules are embedded in `copilot-instructions.md`; rare/stack rules load via `applyTo` in `.github/instructions/` |
+| **Zero-Reload Invariant** | Core roles (`Developer`, `Verification`, `CommitManager`) are embedded (24 KB/file cap, 20k-token aggregate budget) | Core rules are embedded in `copilot-instructions.md`; rare/stack rules load via `applyTo` in `.github/instructions/` |
 | **On-Demand Specialists** | Loaded dynamically per slash command or subagent dispatch (`_agents/skills/`) | Native `/agent` profiles (`.github/agents/*.agent.md`, `~/.copilot/agents/`) or `.agents/skills/<name>/SKILL.md` (`/skills`) |
 | **Quality Gates & Hooks** | Stage-1 script (`./_agents/scripts/run-fast-gate.ps1`) + optional `PreToolUse` (`Edits`-aware) / `PostToolUse` hooks (`hooks.json`) | Stage-1 script (`./.agents/scripts/run-fast-gate.ps1`) + optional `preToolUse` / `postToolUse` hooks (`.github/hooks/` & Agent Plugins 1.1) |
 
@@ -47,7 +47,7 @@ Small fixes, compiler warning resolutions, minor documentation updates.
 ```text
 /ask-control Fix the NullReferenceException in UserMapper when email is null.
 ```
-*Workflow*: `Developer` writes failing reproduction test $\rightarrow$ fixes root cause $\rightarrow$ runs Stage-1 fast gate $\rightarrow$ hands off to `Verifikation` $\rightarrow$ `CommitManager`.
+*Workflow*: `Developer` writes failing reproduction test $\rightarrow$ fixes root cause $\rightarrow$ runs Stage-1 fast gate $\rightarrow$ hands off to `Verification` $\rightarrow$ `CommitManager`.
 
 ### GitHub Copilot
 ```text
@@ -60,7 +60,7 @@ Fix the NullReferenceException in UserMapper when email is null.
 - Implement null-safe fallback in src/UserMapper.cs
 - Validate: pwsh -NoProfile -File ./.agents/scripts/run-fast-gate.ps1
 
-### [Phase: Verifikation]
+### [Phase: Verification]
 - Assert 100% test pass rate and Clean Code compliance.
 ```
 
@@ -76,9 +76,9 @@ Typical domain or application service features requiring contracts, unit tests, 
 ```
 *Workflow*:
 1. `ContractSpecialist` / `Control`: Acceptance criteria (Given-When-Then).
-2. `Architekt` (Phase): Service interfaces and Clean Architecture boundary contracts.
+2. `Architect` (Phase): Service interfaces and Clean Architecture boundary contracts.
 3. `Developer` (Phase): Inner-Loop TDD authoring unit tests before production code.
-4. `Verifikation` (Phase): Stage 1 machine checks + Stage 2 traceability review.
+4. `Verification` (Phase): Stage 1 machine checks + Stage 2 traceability review.
 5. `CommitManager` (Phase): Conventional commit proposal & interactive confirmation.
 
 ### GitHub Copilot
@@ -87,9 +87,9 @@ Implement a new ExportService supporting JSON and CSV formats.
 ```
 *Workflow*:
 Copilot executes in sequential phases:
-1. `### [Phase: Architekt]`: Outlines contracts in `IExportService`.
+1. `### [Phase: Architect]`: Outlines contracts in `IExportService`.
 2. `### [Phase: Developer]`: Inner-Loop TDD, runs `pwsh -NoProfile -File ./.agents/scripts/run-fast-gate.ps1`.
-3. `### [Phase: Verifikation]`: Two-stage verification sign-off.
+3. `### [Phase: Verification]`: Two-stage verification sign-off.
 4. Proactively suggests commit command.
 
 ---
@@ -154,9 +154,9 @@ Depending on task complexity and governance needs, teams choose between two iden
                         |                                                 |
                         v                                                 v
            Step 3: Implementation Gate                       Step 3: Quality Verification
-     - Architekt defines contracts                      - Stage-1 Fast Gate (run-fast-gate.ps1)
+     - Architect defines contracts                      - Stage-1 Fast Gate (run-fast-gate.ps1)
      - Developer Inner-Loop TDD                         - Zero-reload verification audit
-     - Verifikation against FEAT-*.md AC
+     - Verification against FEAT-*.md AC
 ```
 
 ---

@@ -2518,17 +2518,170 @@ NO_FEAT_BAD_68=true
 [ -f "$TEMP_GOV68/docs/features/FEAT-BAD-001-blocked-feature.md" ] && NO_FEAT_BAD_68=false
 ROADMAP_FINAL_68=$(cat "$TEMP_GOV68/docs/ROADMAP.md" 2>/dev/null || true)
 LINT_DOCS_68=$(bash "$REPO_ROOT/scripts/lint-docs.sh" --repo-root "$TEMP_GOV68" --json 2>/dev/null || true)
+
+# 3f. Hardened concept readiness checks (ARCHIVED, <7 items, Open Points, FEAT-*-XXX, broken/abs links)
+cat << 'EOF' > "$TEMP_GOV68/docs/concepts/drafts/CONCEPT-HARD-001-blocked.md"
+# Concept: Hardened Blocked
+```yaml
+---
+id: CONCEPT-HARD-001
+title: "Hardened Blocked Concept"
+status: ARCHIVED
+scope: "GOV"
+target_feature: "FEAT-GOV-XXX"
+author: "User / Agent"
+created: "2026-12-23"
+---
+```
+## 1. Problem Statement & Motivation
+See [missing](../other/missing.md) and [abs](C:\temp\file.md). Still TO CLARIFY.
+### Non-Goals / Out of Scope
+- Excluded.
+## 5. Open Points
+- [ ] Unresolved open point
+### Pre-Distillation Readiness Checklist
+- [x] **1. Actors & User Story**: Done
+EOF
+HARD_BAD_EXIT_68=0
+HARD_BAD_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --check-concept-readiness --concept-id "CONCEPT-HARD-001" --json 2>/dev/null) || HARD_BAD_EXIT_68=$?
+
+# 3g. --archive-concept rewrites drafts/ -> archive/ links inside docs/features/*.md
+ARCH_EXIT_68=0
+ARCH_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --archive-concept "CONCEPT-OK-001" --json 2>/dev/null) || ARCH_EXIT_68=$?
+FEAT_OK_TXT_68=$(cat "$TEMP_GOV68/docs/features/FEAT-OK-001-ready-feature.md" 2>/dev/null || true)
+
+# 3h. --validate-feature blocks bad FEAT and passes clean FEAT
+cat << 'EOF' > "$TEMP_GOV68/docs/features/FEAT-BADVAL-001-bad.md"
+# Feature Specification: Bad Feature
+```yaml
+---
+id: FEAT-BADVAL-001
+title: "Bad Feature"
+phase: 1
+status: PROPOSED
+target_release: "v0.1.0"
+scope: "GOV"
+depends_on: ["FEAT-DOES-NOT-EXIST"]
+---
+```
+## 1. Executive Summary
+Incomplete with TBD and [broken](../missing/doc.md) and [abs](file:///tmp/x.md).
+## 5. Open Questions
+- [ ] **Q-1**: Still open
+EOF
+VAL_BAD_EXIT_68=0
+VAL_BAD_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --validate-feature --id "FEAT-BADVAL-001" --json 2>/dev/null) || VAL_BAD_EXIT_68=$?
+
+cat << 'EOF' > "$TEMP_GOV68/docs/features/FEAT-CLEAN-001-clean.md"
+# Feature Specification: Clean Feature
+```yaml
+---
+id: FEAT-CLEAN-001
+title: "Clean Feature"
+phase: 1
+status: PROPOSED
+target_release: "v0.1.0"
+scope: "GOV"
+depends_on: ["FEAT-OK-001"]
+---
+```
+> **Parent Hub / Index**: [ROADMAP.md](../ROADMAP.md)  
+> **Source Concept**: [CONCEPT-OK-001-ready.md](../concepts/archive/CONCEPT-OK-001-ready.md)
+
+## 1. Executive Summary & Objective
+Fully specified clean feature with zero open points.
+
+## 2. User Story
+> **As a** developer, **I want** validated specs, **so that** implementation proceeds without guessing.
+
+## 3. Acceptance Criteria (Given-When-Then)
+- [ ] **AC-1**: **Given** a clean feature spec, **When** validated, **Then** it returns ready with exit 0.
+
+## 4. Non-Goals / Out of Scope
+- No external integrations.
+
+## 5. Architecture & Technical Constraints
+- Target Module: Governance scripts.
+
+## 7. Traceability & Verification
+- Target Test Suite: `scripts/test-skills.sh`
+EOF
+echo '| Phase 1 | `FEAT-CLEAN-001` | Clean Feature | PROPOSED | `GOV` | [features/FEAT-CLEAN-001-clean.md](features/FEAT-CLEAN-001-clean.md) | `v0.1.0` |' >> "$TEMP_GOV68/docs/ROADMAP.md"
+VAL_GOOD_EXIT_68=0
+VAL_GOOD_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --validate-feature --id "FEAT-CLEAN-001" --json 2>/dev/null) || VAL_GOOD_EXIT_68=$?
+
+# 3i. Multiline depends_on (broken ref caught) and multiline AC-1 Given-When-Then (passes)
+cat << 'EOF' > "$TEMP_GOV68/docs/features/FEAT-ML-001-ml.md"
+# Feature Specification: Multiline Feature
+```yaml
+---
+id: FEAT-ML-001
+title: "Multiline Feature"
+phase: 1
+status: PROPOSED
+target_release: "v0.1.0"
+scope: "GOV"
+depends_on:
+  - FEAT-OK-001
+  - FEAT-MISSING-ML
+---
+```
+## 1. Executive Summary
+Tests multiline YAML depends_on and multiline AC parsing.
+
+## 2. User Story
+> **As a** developer, **I want** multiline specs parsed accurately, **so that** valid ACs pass and broken dependencies fail.
+
+## 3. Acceptance Criteria
+- [ ] **AC-1**: Multiline behavior
+  - **Given** a multiline AC block
+  - **When** validation executes
+  - **Then** the AC is accepted as concrete.
+
+## 4. Non-Goals / Out of Scope
+- None.
+
+## 5. Architecture & Technical Constraints
+- Target Module: Governance scripts.
+
+## 6. Traceability & Verification
+- Target Test Suite: `scripts/test-skills.sh`
+EOF
+echo '| Phase 1 | `FEAT-ML-001` | Multiline Feature | PROPOSED | `GOV` | [features/FEAT-ML-001-ml.md](features/FEAT-ML-001-ml.md) | `v0.1.0` |' >> "$TEMP_GOV68/docs/ROADMAP.md"
+VAL_ML_EXIT_68=0
+VAL_ML_OUT_68=$(bash "$SPEC_SH_68" --repo-root "$TEMP_GOV68" --validate-feature --id "FEAT-ML-001" --json 2>/dev/null) || VAL_ML_EXIT_68=$?
 rm -rf "$TEMP_GOV68"
 
+NEW_OK_LINES_68=$(printf '%s\n' "$NEW_OK_OUT_68" | grep -c .)
 if [ "$MISS_EXIT_68" -eq 1 ] && echo "$MISS_OUT_68" | grep -q '"status":"not_found"' && \
    [ "$BAD_EXIT_68" -eq 1 ] && echo "$BAD_OUT_68" | grep -q '"status":"blocked"' && \
    [ "$NEW_BAD_EXIT_68" -eq 1 ] && [ "$NO_FEAT_BAD_68" = true ] && \
    [ "$OK_EXIT_68" -eq 0 ] && echo "$OK_OUT_68" | grep -q '"status":"ready"' && \
-   [ "$NEW_OK_EXIT_68" -eq 0 ] && echo "$NEW_OK_OUT_68" | grep -q '"status":"created"' && \
+   [ "$NEW_OK_EXIT_68" -eq 0 ] && [ "$NEW_OK_LINES_68" -eq 1 ] && echo "$NEW_OK_OUT_68" | grep -q '"status":"created"' && \
    [ "$NEW_COMPAT_EXIT_68" -eq 0 ] && echo "$NEW_COMPAT_OUT_68" | grep -q '"status":"created"'; then
-    assert_condition 0 "FEAT-GOV-005 AC-3: inspect-feature-specs.sh --check-concept-readiness and --new --concept-id enforce readiness deterministically" "AC-3 ok"
+    assert_condition 0 "FEAT-GOV-005 AC-3: inspect-feature-specs.sh --check-concept-readiness and --new --concept-id enforce readiness deterministically (single JSON)" "AC-3 ok"
 else
-    assert_condition 1 "FEAT-GOV-005 AC-3: inspect-feature-specs.sh --check-concept-readiness and --new --concept-id enforce readiness deterministically" "miss=$MISS_EXIT_68 bad=$BAD_EXIT_68 ok=$OK_EXIT_68 newOk=$NEW_OK_EXIT_68 compat=$NEW_COMPAT_EXIT_68"
+    assert_condition 1 "FEAT-GOV-005 AC-3: inspect-feature-specs.sh --check-concept-readiness and --new --concept-id enforce readiness deterministically (single JSON)" "miss=$MISS_EXIT_68 bad=$BAD_EXIT_68 ok=$OK_EXIT_68 newOk=$NEW_OK_EXIT_68 lines=$NEW_OK_LINES_68 compat=$NEW_COMPAT_EXIT_68"
+fi
+if [ "$HARD_BAD_EXIT_68" -eq 1 ] && echo "$HARD_BAD_OUT_68" | grep -q 'ARCHIVED' && echo "$HARD_BAD_OUT_68" | grep -q 'all 7 dimensions' && echo "$HARD_BAD_OUT_68" | grep -q '"broken_links_count":1' && echo "$HARD_BAD_OUT_68" | grep -q '"absolute_violations_count":1' && echo "$HARD_BAD_OUT_68" | grep -q '"open_questions_count":1'; then
+    assert_condition 0 "inspect-feature-specs.sh --check-concept-readiness catches ARCHIVED, <7 items, Open Points, FEAT-*-XXX, broken/abs links" "hardBad ok"
+else
+    assert_condition 1 "inspect-feature-specs.sh --check-concept-readiness catches ARCHIVED, <7 items, Open Points, FEAT-*-XXX, broken/abs links" "exit=$HARD_BAD_EXIT_68 out=$HARD_BAD_OUT_68"
+fi
+if [ "$ARCH_EXIT_68" -eq 0 ] && echo "$ARCH_OUT_68" | grep -q '"status":"archived"' && printf '%s' "$FEAT_OK_TXT_68" | grep -Fq '../concepts/archive/CONCEPT-OK-001-ready.md' && ! printf '%s' "$FEAT_OK_TXT_68" | grep -Fq '../concepts/drafts/CONCEPT-OK-001-ready.md'; then
+    assert_condition 0 "inspect-feature-specs.sh --archive-concept automatically rewrites draft->archive links in FEAT-*.md" "archive rewrite ok"
+else
+    assert_condition 1 "inspect-feature-specs.sh --archive-concept automatically rewrites draft->archive links in FEAT-*.md" "exit=$ARCH_EXIT_68 out=$ARCH_OUT_68"
+fi
+if [ "$VAL_BAD_EXIT_68" -eq 1 ] && echo "$VAL_BAD_OUT_68" | grep -q '"status":"blocked"' && echo "$VAL_BAD_OUT_68" | grep -q '"broken_depends_count":1' && [ "$VAL_GOOD_EXIT_68" -eq 0 ] && echo "$VAL_GOOD_OUT_68" | grep -q '"status":"ready"'; then
+    assert_condition 0 "inspect-feature-specs.sh --validate-feature enforces completeness, zero open points/placeholders, valid links and depends_on" "validate-feature ok"
+else
+    assert_condition 1 "inspect-feature-specs.sh --validate-feature enforces completeness, zero open points/placeholders, valid links and depends_on" "badExit=$VAL_BAD_EXIT_68 badOut=$VAL_BAD_OUT_68 goodExit=$VAL_GOOD_EXIT_68 goodOut=$VAL_GOOD_OUT_68"
+fi
+if [ "$VAL_ML_EXIT_68" -eq 1 ] && echo "$VAL_ML_OUT_68" | grep -q '"broken_depends_count":1' && echo "$VAL_ML_OUT_68" | grep -q 'FEAT-MISSING-ML' && ! echo "$VAL_ML_OUT_68" | grep -q 'No concrete Given-When-Then'; then
+    assert_condition 0 "inspect-feature-specs.sh --validate-feature handles multiline depends_on and multiline AC blocks" "multiline ok"
+else
+    assert_condition 1 "inspect-feature-specs.sh --validate-feature handles multiline depends_on and multiline AC blocks" "exit=$VAL_ML_EXIT_68 out=$VAL_ML_OUT_68"
 fi
 if printf '%s' "$ROADMAP_FINAL_68" | grep -Fq '[features/FEAT-OK-001-ready-feature.md](features/FEAT-OK-001-ready-feature.md)' && \
    ! printf '%s' "$ROADMAP_FINAL_68" | grep -Fq 'docs/features/FEAT-OK-001' && \
