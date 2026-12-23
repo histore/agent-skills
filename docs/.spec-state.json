@@ -15,7 +15,7 @@
                                                                                   "phase":  "1",
                                                                                   "status":  "IMPLEMENTED",
                                                                                   "id":  "FEAT-GOV-005",
-                                                                                  "hash":  "0ab6570604735c41799a4fd0245ecb44a0e0c4f8c228b0d264987355c5cbe4f6"
+                                                                                  "hash":  "0cc347851f7c297803c1e8effb156b2bac9c267d943b1f394b84736eed02da10"
                                                                               },
     "docs/features/FEAT-GOV-002-pareto-autonomy-verification.md":  {
                                                                        "phase":  "1",
@@ -39,7 +39,7 @@
                                                                       "phase":  "1",
                                                                       "status":  "IMPLEMENTED",
                                                                       "id":  "FEAT-EFF-002",
-                                                                      "hash":  "0f3436a5f6081324069040b8b347516c2c39104dda297df37c04710cfa7c8be0"
+                                                                      "hash":  "104a6876185ecbecc7aea98023c3c0c991d9f8c4d21ccb4d12e8550bdb1e18da"
                                                                   },
     "docs/features/FEAT-TOOL-005-decoupled-c-c-and-qml-support.md":  {
                                                                          "phase":  "1",
