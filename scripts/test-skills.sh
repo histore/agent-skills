@@ -2801,17 +2801,17 @@ scope: "DEMO"
 - [x] 7. Zero Open Questions
 EOF71
 sed -e 's/CONCEPT-DEMO-710/CONCEPT-DEMO-711/g' -e 's/- \[x\] \*\*Q-1 \[P2\]\*\*/- [ ] **Q-1 [P2]**/' "$TMP71/docs/concepts/drafts/CONCEPT-DEMO-710-ready.md" > "$TMP71/docs/concepts/drafts/CONCEPT-DEMO-711-blocked.md"
-R71_READY=$(bash "$REPO_ROOT/scripts/inspect-feature-specs.sh" --repo-root "$TMP71" --check-concept-readiness --concept-id "CONCEPT-DEMO-710" --json)
-R71_READY_RC=$?
-R71_BLK=$(bash "$REPO_ROOT/scripts/inspect-feature-specs.sh" --repo-root "$TMP71" --check-concept-readiness --concept-id "CONCEPT-DEMO-711" --json)
-R71_BLK_RC=$?
+R71_READY_RC=0
+R71_READY=$(bash "$REPO_ROOT/scripts/inspect-feature-specs.sh" --repo-root "$TMP71" --check-concept-readiness --concept-id "CONCEPT-DEMO-710" --json) || R71_READY_RC=$?
+R71_BLK_RC=0
+R71_BLK=$(bash "$REPO_ROOT/scripts/inspect-feature-specs.sh" --repo-root "$TMP71" --check-concept-readiness --concept-id "CONCEPT-DEMO-711" --json) || R71_BLK_RC=$?
 rm -rf "$TMP71"
-if [ "$R71_READY_RC" -eq 0 ] && echo "$R71_READY" | grep -Fq '"status": "ready"' && echo "$R71_READY" | grep -Fq '"open_questions_count": 0'; then
+if [ "$R71_READY_RC" -eq 0 ] && echo "$R71_READY" | grep -Fq '"status":"ready"' && echo "$R71_READY" | grep -Fq '"open_questions_count":0'; then
     assert_condition 0 "FEAT-GOV-007 AC-4: Deferred subsection excluded from open_questions_count (ready)" "ok"
 else
     assert_condition 1 "FEAT-GOV-007 AC-4: Deferred subsection excluded from open_questions_count (ready)" "rc=$R71_READY_RC out=$R71_READY"
 fi
-if [ "$R71_BLK_RC" -eq 1 ] && echo "$R71_BLK" | grep -Fq '"status": "blocked"' && echo "$R71_BLK" | grep -Fq '"open_questions_count": 1'; then
+if [ "$R71_BLK_RC" -eq 1 ] && echo "$R71_BLK" | grep -Fq '"status":"blocked"' && echo "$R71_BLK" | grep -Fq '"open_questions_count":1'; then
     assert_condition 0 "FEAT-GOV-007 AC-4: Blocking [ ] Q-1 [P2] still halts readiness check alongside deferred subsection" "ok"
 else
     assert_condition 1 "FEAT-GOV-007 AC-4: Blocking [ ] Q-1 [P2] still halts readiness check alongside deferred subsection" "rc=$R71_BLK_RC out=$R71_BLK"
