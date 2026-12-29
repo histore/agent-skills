@@ -345,7 +345,10 @@ function Test-ConceptReadiness {
             $inOpenQuestions = $false
             continue
         }
-        if ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Open Questions|Open Points|Unresolved|Clarifications)') {
+        if ($line -match '(?i)^\s*#{1,4}\s+.*(?:Deferred|Safe Defaults|Low-Priority|Non-Blocking)') {
+            $inOpenQuestions = $false
+            $inReadiness = $false
+        } elseif ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Open Questions|Open Points|Unresolved|Clarifications)') {
             $inOpenQuestions = $true
             $inReadiness = $false
         } elseif ($line -match '^\s*#{1,2}\s+') {
@@ -492,6 +495,9 @@ function Test-SingleFeatureSpec {
         } elseif ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Traceability|Verification)') {
             if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
             $inAcBlock = $false; $hasTraceability = $true; $inAcSection = $false; $inOpenQuestions = $false
+        } elseif ($line -match '(?i)^\s*#{1,4}\s+.*(?:Deferred|Safe Defaults|Low-Priority|Non-Blocking)') {
+            if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
+            $inAcBlock = $false; $inOpenQuestions = $false; $inAcSection = $false
         } elseif ($line -match '(?i)^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Open Questions|Open Points|Unresolved|Clarifications)') {
             if ($inAcBlock -and $acHasGiven -and $acHasWhen -and $acHasThen) { $concreteAcCount++ }
             $inAcBlock = $false; $inOpenQuestions = $true; $inAcSection = $false

@@ -360,7 +360,10 @@ for line in lines:
         in_readiness = True
         in_open_q = False
         continue
-    if re.match(r'^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Open Questions|Open Points|Unresolved|Clarifications)', line, re.I):
+    if re.match(r'^\s*#{1,4}\s+.*(?:Deferred|Safe Defaults|Low-Priority|Non-Blocking)', line, re.I):
+        in_open_q = False
+        in_readiness = False
+    elif re.match(r'^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Open Questions|Open Points|Unresolved|Clarifications)', line, re.I):
         in_open_q = True
         in_readiness = False
     elif re.match(r'^\s*#{1,2}\s+', line):
@@ -563,6 +566,8 @@ def validate_one(fname):
             flush_ac(); has_arch = True; in_ac = False; in_open_q = False
         elif re.match(r'^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Traceability|Verification)', line, re.I):
             flush_ac(); has_trace = True; in_ac = False; in_open_q = False
+        elif re.match(r'^\s*#{1,4}\s+.*(?:Deferred|Safe Defaults|Low-Priority|Non-Blocking)', line, re.I):
+            flush_ac(); in_open_q = False; in_ac = False
         elif re.match(r'^\s*#{1,3}\s+(?:\d+\.\s*)?(?:Open Questions|Open Points|Unresolved|Clarifications)', line, re.I):
             flush_ac(); in_open_q = True; in_ac = False
         elif re.match(r'^\s*#{1,2}\s+', line):

@@ -602,6 +602,25 @@ for c in cases:
         elif inv == 'proposed_only_remediation_handoff':
             if 'Doc-Parity Backfill Handoff' not in contract_content or 'PROPOSED' not in contract_content or 'handoff to `ask-contract-specialist`' not in control_content:
                 failures.append("Invariant 'proposed_only_remediation_handoff' missing PROPOSED-only handoff contract")
+        elif inv == 'concept_priority_triage_and_no_round_limit':
+            ct = open(os.path.join(repo_root, 'docs', 'templates', 'CONCEPT_TEMPLATE.md'), 'r', encoding='utf-8', errors='ignore').read()
+            ci = open(os.path.join(repo_root, '.github', 'instructions', 'concepts.instructions.md'), 'r', encoding='utf-8', errors='ignore').read()
+            ca = open(os.path.join(repo_root, '.github', 'agents', 'ask-contract-specialist.agent.md'), 'r', encoding='utf-8', errors='ignore').read()
+            ok_targets = all(('[P1-BLOCKER]' in t and '[P2-DECISION]' in t and '[P3-LOW / DEFERRED]' in t and 'Deferred Decisions & Safe Defaults' in t and re.search(r'no (?:arbitrary )?round limit', t, re.I)) for t in (ci, contract_content, ca, control_content, copilot_content))
+            ok_template = ('Deferred Decisions & Safe Defaults' in ct and '[P3-LOW / DEFERRED]' in ct and re.search(r'no round limit', ct, re.I))
+            if not (ok_targets and ok_template):
+                failures.append("Invariant 'concept_priority_triage_and_no_round_limit' missing [P1]/[P2]/[P3] triage, Deferred Decisions & Safe Defaults, or no-round-limit rule")
+        elif inv == 'concept_delta_scope_and_convergence_verdict':
+            ci = open(os.path.join(repo_root, '.github', 'instructions', 'concepts.instructions.md'), 'r', encoding='utf-8', errors='ignore').read()
+            ca = open(os.path.join(repo_root, '.github', 'agents', 'ask-contract-specialist.agent.md'), 'r', encoding='utf-8', errors='ignore').read()
+            if any(('Delta-Scope' not in t or 'CONCEPT STATUS: READY FOR DISTILLATION' not in t or 'CONCEPT STATUS: NEEDS CLARIFICATION' not in t) for t in (ci, contract_content, ca, control_content, copilot_content)):
+                failures.append("Invariant 'concept_delta_scope_and_convergence_verdict' missing Delta-Scope or CONCEPT STATUS convergence verdicts")
+        elif inv == 'concept_deferred_heading_script_isolation':
+            sp_ps1 = open(os.path.join(repo_root, 'scripts', 'inspect-feature-specs.ps1'), 'r', encoding='utf-8', errors='ignore').read()
+            sp_sh = open(os.path.join(repo_root, 'scripts', 'inspect-feature-specs.sh'), 'r', encoding='utf-8', errors='ignore').read()
+            pat = 'Deferred|Safe Defaults|Low-Priority|Non-Blocking'
+            if pat not in sp_ps1 or pat not in sp_sh:
+                failures.append("Invariant 'concept_deferred_heading_script_isolation' missing deferred heading reset in inspect-feature-specs.ps1/.sh")
         else:
             failures.append(f"Unhandled required_invariant '{inv}' in eval case '{cid}' (must be explicitly asserted in run-evals.sh)")
 

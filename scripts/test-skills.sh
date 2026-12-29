@@ -2750,6 +2750,78 @@ else
     assert_condition 1 "FEAT-CLI-004 AC-4: evals/eval-cases.json registers EVAL-CLI-004" "Missing EVAL-CLI-004"
 fi
 
+# 71. Validating FEAT-GOV-007 Convergent Concept Readiness Gate & Priority Triage (AC-1 through AC-5)
+echo -e "\n\033[33m71. Validating FEAT-GOV-007 Convergent Concept Readiness Gate & Priority Triage...\033[0m"
+GOV71_OK=1
+for f71 in "$REPO_ROOT/.github/instructions/concepts.instructions.md" "$REPO_ROOT/.github/agents/ask-contract-specialist.agent.md" "$REPO_ROOT/skills/ask-contract-specialist/SKILL.md" "$REPO_ROOT/skills/ask-control/SKILL.md" "$REPO_ROOT/.github/copilot-instructions.md"; do
+    if ! (grep -Fq "[P1-BLOCKER]" "$f71" && grep -Fq "[P2-DECISION]" "$f71" && grep -Fq "[P3-LOW / DEFERRED]" "$f71" && grep -Fq "Delta-Scope" "$f71" && grep -Fq "CONCEPT STATUS: READY FOR DISTILLATION" "$f71" && grep -Fq "CONCEPT STATUS: NEEDS CLARIFICATION" "$f71" && grep -Eiq "no (arbitrary )?round limit" "$f71"); then
+        GOV71_OK=0
+    fi
+done
+if ! (grep -Fq "Deferred Decisions & Safe Defaults" "$REPO_ROOT/docs/templates/CONCEPT_TEMPLATE.md" && grep -Fq "[P3-LOW / DEFERRED]" "$REPO_ROOT/docs/templates/CONCEPT_TEMPLATE.md"); then
+    GOV71_OK=0
+fi
+if [ "$GOV71_OK" -eq 1 ]; then
+    assert_condition 0 "FEAT-GOV-007 AC-1..AC-3/AC-5: Priority triage, Delta-Scope, no round limit, and verdict tokens synced across template/skills/agents" "ok"
+else
+    assert_condition 1 "FEAT-GOV-007 AC-1..AC-3/AC-5: Priority triage, Delta-Scope, no round limit, and verdict tokens synced across template/skills/agents" "Missing required FEAT-GOV-007 tokens"
+fi
+AGENTS_B71=$(wc -c < "$REPO_ROOT/AGENTS.md" | tr -d ' ')
+COP_B71=$(wc -c < "$REPO_ROOT/.github/copilot-instructions.md" | tr -d ' ')
+INSTR_CNT71=$(find "$REPO_ROOT/.github/instructions" -maxdepth 1 -name '*.instructions.md' | wc -l | tr -d ' ')
+if [ "$AGENTS_B71" -le 18500 ] && [ "$COP_B71" -le 18500 ] && [ "$INSTR_CNT71" -eq 5 ]; then
+    assert_condition 0 "FEAT-GOV-007 AC-5: Frozen Prefix budgets intact (AGENTS=${AGENTS_B71}B, copilot=${COP_B71}B <= 18500B, instructions=${INSTR_CNT71})" "ok"
+else
+    assert_condition 1 "FEAT-GOV-007 AC-5: Frozen Prefix budgets intact" "agents=${AGENTS_B71} copilot=${COP_B71} instr=${INSTR_CNT71}"
+fi
+TMP71=$(mktemp -d)
+mkdir -p "$TMP71/docs/concepts/drafts"
+cat > "$TMP71/docs/concepts/drafts/CONCEPT-DEMO-710-ready.md" <<'EOF71'
+---
+id: CONCEPT-DEMO-710
+title: "Deferred Ready Concept"
+status: APPROVED
+scope: "DEMO"
+---
+## 1. Problem Statement
+### Non-Goals / Out of Scope
+- Out of scope item.
+## 5. Open Questions
+- [x] **Q-1 [P2]**: Resolved decision.
+### Deferred Decisions & Safe Defaults (Non-Blocking)
+- **`[P3]` Log format** - Default: ISO-8601 UTC | Rationale: Standard default.
+- [ ] Non-blocking unchecked note under deferred heading must not trigger blocker count.
+### Pre-Distillation Readiness Checklist
+- [x] 1. Actors
+- [x] 2. Non-Goals
+- [x] 3. Contracts
+- [x] 4. Errors
+- [x] 5. Dependencies
+- [x] 6. Preview ACs
+- [x] 7. Zero Open Questions
+EOF71
+sed -e 's/CONCEPT-DEMO-710/CONCEPT-DEMO-711/g' -e 's/- \[x\] \*\*Q-1 \[P2\]\*\*/- [ ] **Q-1 [P2]**/' "$TMP71/docs/concepts/drafts/CONCEPT-DEMO-710-ready.md" > "$TMP71/docs/concepts/drafts/CONCEPT-DEMO-711-blocked.md"
+R71_READY=$(bash "$REPO_ROOT/scripts/inspect-feature-specs.sh" --repo-root "$TMP71" --check-concept-readiness --concept-id "CONCEPT-DEMO-710" --json)
+R71_READY_RC=$?
+R71_BLK=$(bash "$REPO_ROOT/scripts/inspect-feature-specs.sh" --repo-root "$TMP71" --check-concept-readiness --concept-id "CONCEPT-DEMO-711" --json)
+R71_BLK_RC=$?
+rm -rf "$TMP71"
+if [ "$R71_READY_RC" -eq 0 ] && echo "$R71_READY" | grep -Fq '"status": "ready"' && echo "$R71_READY" | grep -Fq '"open_questions_count": 0'; then
+    assert_condition 0 "FEAT-GOV-007 AC-4: Deferred subsection excluded from open_questions_count (ready)" "ok"
+else
+    assert_condition 1 "FEAT-GOV-007 AC-4: Deferred subsection excluded from open_questions_count (ready)" "rc=$R71_READY_RC out=$R71_READY"
+fi
+if [ "$R71_BLK_RC" -eq 1 ] && echo "$R71_BLK" | grep -Fq '"status": "blocked"' && echo "$R71_BLK" | grep -Fq '"open_questions_count": 1'; then
+    assert_condition 0 "FEAT-GOV-007 AC-4: Blocking [ ] Q-1 [P2] still halts readiness check alongside deferred subsection" "ok"
+else
+    assert_condition 1 "FEAT-GOV-007 AC-4: Blocking [ ] Q-1 [P2] still halts readiness check alongside deferred subsection" "rc=$R71_BLK_RC out=$R71_BLK"
+fi
+if grep -Fq '"EVAL-GOV-011"' "$REPO_ROOT/evals/eval-cases.json"; then
+    assert_condition 0 "FEAT-GOV-007 AC-5: evals/eval-cases.json registers EVAL-GOV-011" "ok"
+else
+    assert_condition 1 "FEAT-GOV-007 AC-5: evals/eval-cases.json registers EVAL-GOV-011" "Missing EVAL-GOV-011"
+fi
+
 # Summary
 echo -e "\n\033[36m=============================================\033[0m"
 echo -e "\033[36mTest Suite Summary\033[0m"

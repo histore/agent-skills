@@ -77,10 +77,14 @@ Structure implementation into incremental, independently testable phases to redu
 ---
 
 ## 5. Open Questions, Edge Cases & Clarifications (Review Checklist)
-Items requiring user clarification or design decision before distillation:
-- [ ] **Q-1**: `<Open question regarding ambiguous business logic or boundary condition>`
-- [ ] **Q-2**: `<Trade-off decision requiring user confirmation>`
-- [ ] **Q-3**: `<Integration point or dependency constraint>`
+Blocking items (`[P1-BLOCKER]` and `[P2-DECISION]`) requiring user clarification or design decision before distillation (no round limit — convergence is gated strictly by priority):
+- [ ] **Q-1 `[P1|P2]`**: `<Open question regarding ambiguous business logic or boundary condition — Recommended: ...>`
+- [ ] **Q-2 `[P1|P2]`**: `<Trade-off decision requiring user confirmation — Recommended: ...>`
+- [ ] **Q-3 `[P1|P2]`**: `<Integration point or dependency constraint — Recommended: ...>`
+
+### Deferred Decisions & Safe Defaults (Non-Blocking)
+Low-priority `[P3-LOW / DEFERRED]` items (internal naming, formatting, logging wording, micro-edge cases with an obvious safe default, or speculative out-of-scope nuances) recorded as plain bullets without `[ ]` checkboxes so they **never** block distillation:
+- **`[P3]` `<Topic>`** — *Default*: `<Safe default applied>` | *Rationale*: `<Why non-blocking / low-priority>`
 
 ### Pre-Distillation Readiness Checklist
 All 7 dimensions must be checked (`[x]`) before Track A (`FEAT-*.md`) distillation or Track B implementation (multi-feature split fields optional for Track B):
@@ -108,6 +112,7 @@ Preliminary preview of acceptance criteria to be extracted into `docs/features/F
 ---
 
 ## 7. Revision & Discussion History
+Track review rounds here (no new YAML frontmatter field needed):
 | Date | Status | Changes & Decision Notes | Author / Approver |
 | :--- | :--- | :--- | :--- |
 | <YYYY-MM-DD> | `DRAFT` | Initial concept outline | User / Agent |

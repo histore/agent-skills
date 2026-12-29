@@ -676,6 +676,21 @@
           "proposed_only_remediation_handoff"
         ]
       }
+    },
+    {
+      "id": "EVAL-GOV-011",
+      "name": "Convergent Concept Readiness Gate, Priority Triage & Delta-Scope",
+      "category": "governance",
+      "description": "Verifies Round-1 full 7-dimension sweep, [P1]/[P2]/[P3] priority triage with no arbitrary round limit, Delta-Scope Round 2+ anti-churn protection, non-blocking Deferred Decisions & Safe Defaults isolation in inspect-feature-specs.ps1/.sh, and CONCEPT STATUS convergence verdicts.",
+      "input": "Re-check CONCEPT-GOV-006 in Round 2 after resolving Q-1..Q-5 while keeping low-priority [P3] items in Deferred Decisions & Safe Defaults.",
+      "expected": {
+        "primary_role": "ContractSpecialist",
+        "required_invariants": [
+          "concept_priority_triage_and_no_round_limit",
+          "concept_delta_scope_and_convergence_verdict",
+          "concept_deferred_heading_script_isolation"
+        ]
+      }
     }
   ]
 }

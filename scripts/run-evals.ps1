@@ -797,6 +797,38 @@ foreach ($tc in $cases) {
                     $failures.Add("Invariant 'proposed_only_remediation_handoff' missing PROPOSED-only handoff contract")
                 }
             }
+            "concept_priority_triage_and_no_round_limit" {
+                $ct = Get-Content -Path (Join-Path $repoRoot "docs\templates\CONCEPT_TEMPLATE.md") -Raw -Encoding UTF8
+                $ci = Get-Content -Path (Join-Path $repoRoot ".github\instructions\concepts.instructions.md") -Raw -Encoding UTF8
+                $ca = Get-Content -Path (Join-Path $repoRoot ".github\agents\ask-contract-specialist.agent.md") -Raw -Encoding UTF8
+                $targets = @($ci, $contractContent, $ca, $controlContent, $copilotContent)
+                $okTargets = (@($targets | Where-Object {
+                    ($_ -notmatch '\[P1-BLOCKER\]') -or ($_ -notmatch '\[P2-DECISION\]') -or ($_ -notmatch '\[P3-LOW / DEFERRED\]') -or ($_ -notmatch 'Deferred Decisions & Safe Defaults') -or ($_ -notmatch '(?i)no (?:arbitrary )?round limit')
+                }).Count -eq 0)
+                $okTemplate = ($ct -match 'Deferred Decisions & Safe Defaults' -and $ct -match '\[P3-LOW / DEFERRED\]' -and $ct -match '(?i)no round limit')
+                if (-not ($okTargets -and $okTemplate)) {
+                    $failures.Add("Invariant 'concept_priority_triage_and_no_round_limit' missing [P1]/[P2]/[P3] triage, Deferred Decisions & Safe Defaults, or no-round-limit rule")
+                }
+            }
+            "concept_delta_scope_and_convergence_verdict" {
+                $ci = Get-Content -Path (Join-Path $repoRoot ".github\instructions\concepts.instructions.md") -Raw -Encoding UTF8
+                $ca = Get-Content -Path (Join-Path $repoRoot ".github\agents\ask-contract-specialist.agent.md") -Raw -Encoding UTF8
+                $targets = @($ci, $contractContent, $ca, $controlContent, $copilotContent)
+                $ok = (@($targets | Where-Object {
+                    ($_ -notmatch 'Delta-Scope') -or ($_ -notmatch 'CONCEPT STATUS: READY FOR DISTILLATION') -or ($_ -notmatch 'CONCEPT STATUS: NEEDS CLARIFICATION')
+                }).Count -eq 0)
+                if (-not $ok) {
+                    $failures.Add("Invariant 'concept_delta_scope_and_convergence_verdict' missing Delta-Scope or CONCEPT STATUS convergence verdicts")
+                }
+            }
+            "concept_deferred_heading_script_isolation" {
+                $spPs1 = Get-Content -Path (Join-Path $repoRoot "scripts\inspect-feature-specs.ps1") -Raw -Encoding UTF8
+                $spSh = Get-Content -Path (Join-Path $repoRoot "scripts\inspect-feature-specs.sh") -Raw -Encoding UTF8
+                $pat = 'Deferred\|Safe Defaults\|Low-Priority\|Non-Blocking'
+                if ($spPs1 -notmatch $pat -or $spSh -notmatch $pat) {
+                    $failures.Add("Invariant 'concept_deferred_heading_script_isolation' missing deferred heading reset in inspect-feature-specs.ps1/.sh")
+                }
+            }
             default {
                 $failures.Add("Unhandled required_invariant '$inv' in eval case '$caseId' (must be explicitly asserted in run-evals.ps1)")
             }

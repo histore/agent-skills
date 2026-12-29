@@ -59,6 +59,12 @@
                                                                   "id":  "FEAT-EFF-001",
                                                                   "hash":  "4124b07ccc607ba4f11b06fc98ca74965deadc9db2cca43f692a9e37b000d154"
                                                               },
+    "docs/features/FEAT-GOV-007-convergent-concept-readiness-gate-and-priority-triage.md":  {
+                                                                                                "phase":  "1",
+                                                                                                "status":  "IMPLEMENTED",
+                                                                                                "id":  "FEAT-GOV-007",
+                                                                                                "hash":  "d4578f5c018cc7f69bf3ec8bbe6c297ca542a0064fe732e530f3bd2353b995fe"
+                                                                                            },
     "docs/features/FEAT-SPEC-001-living-modular-docs.md":  {
                                                                "phase":  "0",
                                                                "status":  "VERIFIED",

@@ -2739,6 +2739,69 @@ $evals70 = Get-Content -Path (Join-Path $repoRoot "evals\eval-cases.json") -Raw 
 $hasEvalRev003 = (@($evals70.eval_cases | Where-Object { $_.id -eq "EVAL-REV-003" }).Count -eq 1)
 Assert-Condition $hasEvalRev003 "FEAT-GOV-006: evals/eval-cases.json registers EVAL-REV-003" "Missing EVAL-REV-003"
 
+# 71. Validating FEAT-GOV-007 Convergent Concept Readiness Gate & Priority Triage (AC-1 through AC-5)
+Write-Host "`n71. Validating FEAT-GOV-007 Convergent Concept Readiness Gate & Priority Triage..." -ForegroundColor Yellow
+$ct71 = Get-Content -Path (Join-Path $repoRoot "docs\templates\CONCEPT_TEMPLATE.md") -Raw -Encoding UTF8
+$ci71 = Get-Content -Path (Join-Path $repoRoot ".github\instructions\concepts.instructions.md") -Raw -Encoding UTF8
+$ca71 = Get-Content -Path (Join-Path $repoRoot ".github\agents\ask-contract-specialist.agent.md") -Raw -Encoding UTF8
+$cs71 = Get-Content -Path (Join-Path $repoRoot "skills\ask-contract-specialist\SKILL.md") -Raw -Encoding UTF8
+$ctrl71 = Get-Content -Path (Join-Path $repoRoot "skills\ask-control\SKILL.md") -Raw -Encoding UTF8
+$cop71 = Get-Content -Path (Join-Path $repoRoot ".github\copilot-instructions.md") -Raw -Encoding UTF8
+$gov71Targets = @($ci71, $ca71, $cs71, $ctrl71, $cop71)
+$gov71Ok = ($ct71 -match 'Deferred Decisions & Safe Defaults' -and $ct71 -match '\[P3-LOW / DEFERRED\]') -and (@($gov71Targets | Where-Object {
+    ($_ -notmatch '\[P1-BLOCKER\]') -or ($_ -notmatch '\[P2-DECISION\]') -or ($_ -notmatch '\[P3-LOW / DEFERRED\]') -or ($_ -notmatch 'Delta-Scope') -or ($_ -notmatch 'CONCEPT STATUS: READY FOR DISTILLATION') -or ($_ -notmatch 'CONCEPT STATUS: NEEDS CLARIFICATION') -or ($_ -notmatch '(?i)no (?:arbitrary )?round limit')
+}).Count -eq 0)
+Assert-Condition $gov71Ok "FEAT-GOV-007 AC-1..AC-3/AC-5: Priority triage, Delta-Scope, no round limit, and verdict tokens synced across template/skills/agents" "gov71Ok=$gov71Ok"
+
+$agentsB71 = (Get-Item (Join-Path $repoRoot "AGENTS.md")).Length
+$copB71 = (Get-Item (Join-Path $repoRoot ".github\copilot-instructions.md")).Length
+$instrCount71 = @(Get-ChildItem -Path (Join-Path $repoRoot ".github\instructions") -Filter "*.instructions.md" -File).Count
+Assert-Condition ($agentsB71 -le 18500 -and $copB71 -le 18500 -and $instrCount71 -eq 5) "FEAT-GOV-007 AC-5: Frozen Prefix budgets intact (AGENTS=${agentsB71}B, copilot=${copB71}B <= 18500B, instructions=$instrCount71)" "agents=$agentsB71 copilot=$copB71 instr=$instrCount71"
+
+$tempGov71 = Join-Path ([System.IO.Path]::GetTempPath()) ("agent-skills-gov71-" + [guid]::NewGuid().ToString("N"))
+try {
+    $draftDir71 = Join-Path $tempGov71 "docs\concepts\drafts"
+    New-Item -ItemType Directory -Path $draftDir71 -Force | Out-Null
+    $readyWithDef71 = @"
+---
+id: CONCEPT-DEMO-710
+title: "Deferred Ready Concept"
+status: APPROVED
+scope: "DEMO"
+---
+## 1. Problem Statement
+### Non-Goals / Out of Scope
+- Out of scope item.
+## 5. Open Questions
+- [x] **Q-1 [P2]**: Resolved decision.
+### Deferred Decisions & Safe Defaults (Non-Blocking)
+- **`[P3]` Log format** - Default: ISO-8601 UTC | Rationale: Standard default.
+- [ ] Non-blocking unchecked note under deferred heading must not trigger blocker count.
+### Pre-Distillation Readiness Checklist
+- [x] 1. Actors
+- [x] 2. Non-Goals
+- [x] 3. Contracts
+- [x] 4. Errors
+- [x] 5. Dependencies
+- [x] 6. Preview ACs
+- [x] 7. Zero Open Questions
+"@
+    $blockedWithDef71 = $readyWithDef71 -replace 'CONCEPT-DEMO-710', 'CONCEPT-DEMO-711' -replace '- \[x\] \*\*Q-1 \[P2\]\*\*', '- [ ] **Q-1 [P2]**'
+    [System.IO.File]::WriteAllText((Join-Path $draftDir71 "CONCEPT-DEMO-710-ready.md"), $readyWithDef71, [System.Text.UTF8Encoding]::new($false))
+    [System.IO.File]::WriteAllText((Join-Path $draftDir71 "CONCEPT-DEMO-711-blocked.md"), $blockedWithDef71, [System.Text.UTF8Encoding]::new($false))
+
+    $r71Ready = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\inspect-feature-specs.ps1") -RepoRoot $tempGov71 -CheckConceptReadiness -ConceptId "CONCEPT-DEMO-710" -JsonOutput | Out-String) | ConvertFrom-Json
+    Assert-Condition ($r71Ready.status -eq "ready" -and $r71Ready.open_questions_count -eq 0) "FEAT-GOV-007 AC-4: Deferred subsection excluded from open_questions_count (ready)" "status=$($r71Ready.status) open=$($r71Ready.open_questions_count) issues=$($r71Ready.issues -join '; ')"
+
+    $r71Blocked = (& $psExe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "scripts\inspect-feature-specs.ps1") -RepoRoot $tempGov71 -CheckConceptReadiness -ConceptId "CONCEPT-DEMO-711" -JsonOutput | Out-String) | ConvertFrom-Json
+    Assert-Condition ($r71Blocked.status -eq "blocked" -and $r71Blocked.open_questions_count -eq 1) "FEAT-GOV-007 AC-4: Blocking [ ] Q-1 [P2] still halts readiness check alongside deferred subsection" "status=$($r71Blocked.status) open=$($r71Blocked.open_questions_count)"
+} finally {
+    if (Test-Path $tempGov71) { Remove-Item -LiteralPath $tempGov71 -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+$hasEvalGov011 = (@($evals70.eval_cases | Where-Object { $_.id -eq "EVAL-GOV-011" }).Count -eq 1)
+Assert-Condition $hasEvalGov011 "FEAT-GOV-007 AC-5: evals/eval-cases.json registers EVAL-GOV-011" "Missing EVAL-GOV-011"
+
 # Summary Report
 Write-Host "`n=============================================" -ForegroundColor Cyan
 Write-Host "Test Suite Summary" -ForegroundColor Cyan
